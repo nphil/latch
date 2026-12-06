@@ -1,6 +1,6 @@
 # Latch status
 
-Updated 2026-12-06 01:20 EST. Resume point: **end of Phase 3 -> G3**. Waiting for HyperTweaks to release the tablet, then install build 11eedf9 (warn Nitin first), then ask G3.
+Updated 2026-12-06 01:45 EST. Resume point: **Phase 5 trial**. v0.1.0 released (G3 granted 01:22). Collect Nitin's feedback here; fix in batches; one release per batch (G3 each).
 
 ## Done
 - G1 granted; Phase 0 (refs, scaffold, fixtures, parity maps).
@@ -19,6 +19,7 @@ Updated 2026-12-06 01:20 EST. Resume point: **end of Phase 3 -> G3**. Waiting fo
 - WebUI X extras not built: MM-55, MM-65..MM-70, MM-72. VX-26 (stop apps hiding icons) not built. MG-51 custom channel URL not offered (D4).
 
 ## Decisions
+- v0.1.0: https://github.com/nphil/latch/releases/tag/v0.1.0, signer SHA-256 96ba35fb...600d (matches release.jks). Release workflow runs debug-variant unit tests (screenshot harness is debug-only).
 - Never test or design for 200% text (Nitin never uses it).
 - Nav: Home, Root, Modules, Settings. Xposed scope from Modules; Vector logs/settings under Engines.
 - D3 changed by Nitin 2026-12-05: Remember is ticked by default (Always allow / Always deny); unticked = "Allow this time" (10-min grant hidden) / "Deny this time".
