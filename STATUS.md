@@ -1,6 +1,6 @@
 # Latch status
 
-Updated 2026-12-06 00:17 EST. Resume point: **end of Phase 3 -> G3**. If a restart killed the CI helper: check `gh run list -R nphil/latch -L3`; if red, fix ci.yml (Robolectric android-all download flakiness in `build`; emulator-smoke 36 adb/KVM; 37 image name, may stay continue-on-error). When green: ask G3 (release v0.1.0 via release.yml workflow_dispatch).
+Updated 2026-12-06 01:20 EST. Resume point: **end of Phase 3 -> G3**. Waiting for HyperTweaks to release the tablet, then install build 11eedf9 (warn Nitin first), then ask G3.
 
 ## Done
 - G1 granted; Phase 0 (refs, scaffold, fixtures, parity maps).
@@ -8,9 +8,9 @@ Updated 2026-12-06 00:17 EST. Resume point: **end of Phase 3 -> G3**. If a resta
 - Phase 2: all slices S1-S10 built; full build, unit tests, lint, brand check green (commit a520532). Parity status column in `docs/parity/*`.
 
 ## In flight (Phase 3, nearly done)
-- Done: reviewer fixes, Loading hang, two design rounds, compact one-header Ask window (installed on tablet), six Ask cases pass on tablet (p3d), HyperOS 6/8 pass (`docs/hyperos.md`), tablet settings restored.
-- Open: GitHub CI green (helper CiFix); Nitin: split-screen look by hand, helper alive after a day idle.
-- Release keystore: `~/.config/latch-release/release.jks` + `store.pass` (0600); secrets ROOTMGR_KEYSTORE(_PASSWORD) set.
+- Done tonight from Nitin's hand-testing: selection-on-scroll bug, Xposed tab merged into Modules+Engines, Vector update/repair, flat M3 (no gradient), Discover same panes per tab, screen motion, overlay check removed, UX consistency round (`docs/ux-review-p3.md`, Words in `ui/DESIGN.md`). CI green.
+- Tablet sharing: coordinate with chat "HyperTweaks Batch Runbook" before any tablet action; announce installs to Nitin (install closes the app).
+- Open: Nitin's split-screen check and helper-alive-after-a-day.
 
 ## Next
 - Join build; tablet checkpoint with one announced reboot; HyperOS checklist; accessibility; then Phase 4 and G3.
@@ -19,6 +19,8 @@ Updated 2026-12-06 00:17 EST. Resume point: **end of Phase 3 -> G3**. If a resta
 - WebUI X extras not built: MM-55, MM-65..MM-70, MM-72. VX-26 (stop apps hiding icons) not built. MG-51 custom channel URL not offered (D4).
 
 ## Decisions
+- Never test or design for 200% text (Nitin never uses it).
+- Nav: Home, Root, Modules, Settings. Xposed scope from Modules; Vector logs/settings under Engines.
 - D3 changed by Nitin 2026-12-05: Remember is ticked by default (Always allow / Always deny); unticked = "Allow this time" (10-min grant hidden) / "Deny this time".
 - Builds run on this server (`nice`): workers lack the Android SDK. `JAVA_HOME=/data/home/toolchains/jdk21 ANDROID_HOME=/data/home/.cache/android-sdk`.
 - Lint ignores test sources (screenshot harnesses), aborts on errors in shipped code for app and libraries.
