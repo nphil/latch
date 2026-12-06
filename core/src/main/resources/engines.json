@@ -1,0 +1,23 @@
+{
+  "schema": 1,
+  "plugins": [
+    {
+      "id": "magisk",
+      "kind": "engine",
+      "name": "Magisk",
+      "repo": "topjohnwu/Magisk",
+      "releasesUrl": "https://api.github.com/repos/topjohnwu/Magisk/releases",
+      "assetPattern": "Magisk-v*.apk",
+      "tested": { "min": "31.1", "max": "31.1" }
+    },
+    {
+      "id": "vector",
+      "kind": "framework",
+      "name": "Vector",
+      "repo": "JingMatrix/Vector",
+      "releasesUrl": "https://api.github.com/repos/JingMatrix/Vector/releases",
+      "assetPattern": "*.zip",
+      "tested": { "min": "2.2", "max": "2.2" }
+    }
+  ]
+}

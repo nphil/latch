@@ -1,0 +1,66 @@
+package net.nateshome.rootmanager.ui.components
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.unit.dp
+import net.nateshome.rootmanager.ui.icons.AppIcons
+import net.nateshome.rootmanager.ui.theme.StatusColors
+import net.nateshome.rootmanager.ui.theme.status
+
+/** What a pill reports. Each kind has its own glyph, so colour is never the only signal. */
+enum class StatusKind(val glyph: ImageVector) {
+	Ok(AppIcons.Check),
+	Bad(AppIcons.Close),
+	Warn(AppIcons.Warning),
+	Info(AppIcons.Info),
+	Off(AppIcons.Dash)
+}
+
+private fun StatusColors.container(kind: StatusKind): Color = when (kind) {
+	StatusKind.Ok -> ok
+	StatusKind.Bad -> bad
+	StatusKind.Warn -> warn
+	StatusKind.Info -> info
+	StatusKind.Off -> off
+}
+
+private fun StatusColors.onContainer(kind: StatusKind): Color = when (kind) {
+	StatusKind.Ok -> onOk
+	StatusKind.Bad -> onBad
+	StatusKind.Warn -> onWarn
+	StatusKind.Info -> onInfo
+	StatusKind.Off -> onOff
+}
+
+/** Glyph, then a short word. Grows with its text (never a fixed height). */
+@Composable
+fun StatusPill(kind: StatusKind, label: String, modifier: Modifier = Modifier) {
+	val colors = MaterialTheme.status
+	Row(
+		modifier
+			.heightIn(min = 28.dp)
+			.background(colors.container(kind), CircleShape)
+			.padding(horizontal = Space.S3, vertical = Space.S1),
+		verticalAlignment = Alignment.CenterVertically
+	) {
+		Icon(kind.glyph, contentDescription = null, Modifier.size(16.dp), tint = colors.onContainer(kind))
+		Text(
+			label,
+			Modifier.padding(start = Space.S1),
+			style = MaterialTheme.typography.labelLarge,
+			color = colors.onContainer(kind)
+		)
+	}
+}

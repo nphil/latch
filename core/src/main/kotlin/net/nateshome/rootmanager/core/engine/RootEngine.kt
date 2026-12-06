@@ -1,0 +1,84 @@
+package net.nateshome.rootmanager.core.engine
+
+import kotlinx.coroutines.flow.Flow
+import net.nateshome.rootmanager.core.Outcome
+import net.nateshome.rootmanager.core.shell.ShellEvent
+
+/**
+ * A root tool the app can drive (Magisk today). Adapters implement this over [net.nateshome.rootmanager.core.shell.RootShell].
+ *
+ * Every operation is guarded by [capabilities]: when one is missing the call returns
+ * `Outcome.Err(OpError.Unsupported)` (see [guarded]) and the UI hides the control.
+ * Methods returning [Flow] are consoles: lines, then one [ShellEvent.Exit].
+ */
+interface RootEngine {
+    /** Registry id, for example `magisk`. */
+    val id: String
+    val displayName: String
+    val capabilities: Set<Capability>
+
+    suspend fun status(): Outcome<EngineStatus>
+
+    // Grants (GRANTS)
+    suspend fun grants(): Outcome<List<Grant>>
+
+    /** Insert or replace the row for [Grant.uid]. */
+    suspend fun setGrant(grant: Grant): Outcome<Unit>
+
+    /** Delete the row so the app must ask again. */
+    suspend fun revokeGrant(uid: Int): Outcome<Unit>
+
+    // Settings (SU_SETTINGS, ZYGISK); keys in [SettingKey], values are the engine's ints
+    suspend fun settings(): Outcome<Map<String, Int>>
+    suspend fun setSetting(key: String, value: Int): Outcome<Unit>
+
+    // DenyList (DENYLIST)
+    suspend fun denyList(): Outcome<List<DenyEntry>>
+    suspend fun addDeny(entry: DenyEntry): Outcome<Unit>
+    suspend fun removeDeny(entry: DenyEntry): Outcome<Unit>
+    suspend fun setDenylistEnforced(enforced: Boolean): Outcome<Unit>
+
+    // Modules (MODULES)
+    suspend fun modules(): Outcome<List<Module>>
+    suspend fun setModuleEnabled(id: String, enabled: Boolean): Outcome<Unit>
+
+    /** Mark for removal (true) or undo (false). Takes effect at next boot. */
+    suspend fun setModuleRemoved(id: String, removed: Boolean): Outcome<Unit>
+
+    /** MODULE_ACTION: run the module's action script. */
+    fun runAction(id: String): Flow<ShellEvent>
+
+    /** MODULE_INSTALL: install a module zip at [zipPath] with the engine's installer. */
+    fun installModule(zipPath: String): Flow<ShellEvent>
+
+    /** SYSTEMLESS_HOSTS */
+    suspend fun createSystemlessHosts(): Outcome<Unit>
+
+    // Logs
+    /** SU_LOG, newest first. */
+    suspend fun suLog(): Outcome<List<SuLogEntry>>
+    suspend fun clearSuLog(): Outcome<Unit>
+
+    /** ENGINE_LOG, oldest first. */
+    suspend fun engineLog(): Outcome<List<LogLine>>
+    suspend fun clearEngineLog(): Outcome<Unit>
+
+    /** REFUSED_ATTEMPTS: hot stream, one item per refused request. */
+    fun refusedAttempts(): Flow<RefusedAttempt>
+
+    // Engine install, repair, removal (official scripts only; boot image writes need hold-to-confirm)
+    /** INSTALL_PATCH, INSTALL_DIRECT or INSTALL_INACTIVE_SLOT by [InstallOptions.method]. */
+    fun install(options: InstallOptions): Flow<ShellEvent>
+
+    /** RESTORE_STOCK */
+    fun restoreStock(): Flow<ShellEvent>
+
+    /** UNINSTALL */
+    fun uninstall(): Flow<ShellEvent>
+
+    /** FIX_ENVIRONMENT */
+    fun fixEnvironment(): Flow<ShellEvent>
+
+    // Reboot (SYSTEM always; REBOOT_SOFT, REBOOT_SAFE_MODE by capability; no EDL by decision)
+    suspend fun reboot(target: RebootTarget): Outcome<Unit>
+}
