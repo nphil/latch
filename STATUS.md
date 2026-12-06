@@ -1,6 +1,6 @@
 # Latch status
 
-Updated 2026-12-06 17:35 EST. Resume point: **Phase 6 done; trial continues (Phase 5 loop)**. Next release (v0.1.1, needs G3) carries the helper-sync fix below.
+Updated 2026-12-06 18:25 EST. Resume point: **Phase 5 trial**. v0.1.1 (security) out; v0.1.2 (root-use history) approved and releasing.
 
 ## Done
 - G1 granted; Phase 0 (refs, scaffold, fixtures, parity maps).
@@ -21,6 +21,8 @@ Updated 2026-12-06 17:35 EST. Resume point: **Phase 6 done; trial continues (Pha
 - WebUI X extras not built: MM-55, MM-65..MM-70, MM-72. VX-26 (stop apps hiding icons) not built. MG-51 custom channel URL not offered (D4).
 
 ## Decisions
+- 7a (root-use log): official Magisk 31.1 app reinstalled as hidden recorder (launcher activity disabled; `pm enable com.topjohnwu.magisk/com.topjohnwu.magisk.ui.MainActivity` restores icon). All policies notification=0, logging=1 (no toasts). Latch reads `/data/user_de/0/com.topjohnwu.magisk/databases/sulogs.db*` via `nsenter -t 1 -m` (app namespaces hide other apps' data). su latency unchanged (median 26 ms vs 32 ms). No su wrapper (`docs/7a-root-use-log.md`).
+- Security: full review `docs/security-review-full.md`, all High/Medium fixed in v0.1.1; root_access=1 (apps only); orphan grants auto-removed (helper 1.1 + app); KSU WebUI removed; Vector status notification off.
 - v0.1.0: https://github.com/nphil/latch/releases/tag/v0.1.0, signer SHA-256 96ba35fb...600d (matches release.jks). Release workflow runs debug-variant unit tests (screenshot harness is debug-only).
 - Never test or design for 200% text (Nitin never uses it).
 - Nav: Home, Root, Modules, Settings. Xposed scope from Modules; Vector logs/settings under Engines.
