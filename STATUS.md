@@ -1,17 +1,16 @@
 # Latch status
 
-Updated 2026-12-05 23:35 EST. Resume point: **Phase 3** (Ask cases on tablet, HyperOS checklist, then Phase 4 / G3).
+Updated 2026-12-06 00:17 EST. Resume point: **end of Phase 3 -> G3**. If a restart killed the CI helper: check `gh run list -R nphil/latch -L3`; if red, fix ci.yml (Robolectric android-all download flakiness in `build`; emulator-smoke 36 adb/KVM; 37 image name, may stay continue-on-error). When green: ask G3 (release v0.1.0 via release.yml workflow_dispatch).
 
 ## Done
 - G1 granted; Phase 0 (refs, scaffold, fixtures, parity maps).
 - Phase 1 + G2: icon A; look approved with changes (one-row Install/Browse, simplicity, glyphs, Material You). Rules in `ui/DESIGN.md`.
 - Phase 2: all slices S1-S10 built; full build, unit tests, lint, brand check green (commit a520532). Parity status column in `docs/parity/*`.
 
-## In flight (Phase 3)
-- Done: reviewer fixes, on-device Loading hang (one libsu shell blocked by `tail -F`; streams now own shells + watchdog), two design-review rounds (`docs/design-review-p3.md`), compact Ask window, tablet screen checkpoint p3b (all screens real content).
-- Running: Ask six cases via `tools/tablet-check.sh ask-cases` (window appears with app closed after reboot: confirmed).
-- Tablet kept awake for tests: restore `stay_on_while_plugged_in`=0 and `screen_off_timeout`=120000 when testing ends (originals in /data/local/tmp/rm_*_orig).
-- Release keystore: `~/.config/latch-release/release.jks` + `store.pass` (0600); GitHub secrets ROOTMGR_KEYSTORE(_PASSWORD) set.
+## In flight (Phase 3, nearly done)
+- Done: reviewer fixes, Loading hang, two design rounds, compact one-header Ask window (installed on tablet), six Ask cases pass on tablet (p3d), HyperOS 6/8 pass (`docs/hyperos.md`), tablet settings restored.
+- Open: GitHub CI green (helper CiFix); Nitin: split-screen look by hand, helper alive after a day idle.
+- Release keystore: `~/.config/latch-release/release.jks` + `store.pass` (0600); secrets ROOTMGR_KEYSTORE(_PASSWORD) set.
 
 ## Next
 - Join build; tablet checkpoint with one announced reboot; HyperOS checklist; accessibility; then Phase 4 and G3.
