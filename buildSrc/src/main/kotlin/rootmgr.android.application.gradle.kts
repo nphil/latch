@@ -9,6 +9,7 @@ plugins {
 	id("org.jetbrains.kotlin.android")
 	id("org.jetbrains.kotlin.plugin.serialization")
 	id("org.jetbrains.kotlin.plugin.compose")
+	id("rootmgr.robolectric")
 }
 
 val libs = extensions.getByType<VersionCatalogsExtension>().named("libs")

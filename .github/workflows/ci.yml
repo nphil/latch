@@ -68,8 +68,11 @@ jobs:
         include:
           - api-level: 36
             experimental: false
-          # API 37 image name is not confirmed yet; a failure here must not block merges.
-          - api-level: 37
+          # Android 17 is published as "android-37.0" (there is no plain "android-37" package).
+          # Its x86_64 emulator image crashes SurfaceFlinger while SystemUI runs (an upstream
+          # Google gralloc bug, still open), so this leg switches SystemUI off first. It stays
+          # advisory: a failure here must not block merges.
+          - api-level: '37.0'
             experimental: true
     continue-on-error: ${{ matrix.experimental }}
     steps:
@@ -85,22 +88,28 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
+      # The action runs each script line as its own `sh -c`, so there is no multi-line shell logic here.
       - uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: ${{ matrix.api-level }}
           target: google_apis
           arch: x86_64
           disable-animations: true
+          emulator-boot-timeout: 900
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
           script: |
             mkdir -p smoke
+            timeout 300 sh -c 'until adb shell service check package | grep -q "Service package: found"; do sleep 2; done'
+            timeout 300 sh -c 'until adb shell service check activity | grep -q "Service activity: found"; do sleep 2; done'
+            ${{ matrix.experimental && 'adb shell pm disable-user --user 0 com.android.systemui' || 'true' }}
             adb install -r app/build/outputs/apk/debug/*-debug-*.apk
             adb logcat -c
-            adb shell monkey -p net.nateshome.rootmanager -c android.intent.category.LAUNCHER 1
+            adb shell monkey -p net.nateshome.rootmanager.debug -c android.intent.category.LAUNCHER 1
             sleep 20
             adb exec-out screencap -p > smoke/home-api${{ matrix.api-level }}.png
             adb logcat -d > smoke/logcat.txt
-            ! grep -q "FATAL EXCEPTION" smoke/logcat.txt
-            adb shell pidof net.nateshome.rootmanager
+            ! grep -A3 "FATAL EXCEPTION" smoke/logcat.txt | grep -q "Process: net.nateshome.rootmanager"
+            adb shell pidof net.nateshome.rootmanager.debug
       - uses: actions/upload-artifact@v4
         if: always()
         with:

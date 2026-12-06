@@ -30,6 +30,9 @@ libsu = "6.0.0"
 adaptive = "1.1.0"
 roborazzi = "1.52.0"
 robolectric = "4.14.1"
+# The Android 15 (SDK 35) framework jar Robolectric 4.14.1 runs its tests on (robolectric.properties: sdk=35).
+# Bump it together with robolectric: the artifact version is Robolectric's own SDK build id.
+robolectricAndroidAll = "15-robolectric-12650502-i7"
 
 [libraries]
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
@@ -69,6 +72,7 @@ roborazzi-gradle-plugin = { group = "io.github.takahirom.roborazzi", name = "io.
 roborazzi = { group = "io.github.takahirom.roborazzi", name = "roborazzi", version.ref = "roborazzi" }
 roborazzi-compose = { group = "io.github.takahirom.roborazzi", name = "roborazzi-compose", version.ref = "roborazzi" }
 robolectric = { group = "org.robolectric", name = "robolectric", version.ref = "robolectric" }
+robolectric-android-all = { group = "org.robolectric", name = "android-all-instrumented", version.ref = "robolectricAndroidAll" }
 agp-gradle-plugin = { group = "com.android.tools.build", name = "gradle", version.ref = "agp" }
 kotlin-gradle-plugin = { group = "org.jetbrains.kotlin", name = "kotlin-gradle-plugin", version.ref = "kotlin" }
 kotlin-compose-gradle-plugin = { group = "org.jetbrains.kotlin", name = "compose-compiler-gradle-plugin", version.ref = "kotlin" }
