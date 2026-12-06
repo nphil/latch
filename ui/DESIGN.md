@@ -26,3 +26,4 @@ Screens are stateless composables taking core models. Compact: one pane and a bo
 
 ## Ask window
 Remember is ticked by default: buttons read "Always allow" / "Always deny". Unticked: "Allow this time" / "Deny this time". No minutes are shown. Package name sits behind "Details" (+N chip for shared uids).
+A plain 400 dp M3 dialog (28 dp corners, 24 dp padding). Header: the app's own 48 dp icon, name, "wants root access". Everything under it (Details, countdown, Remember) starts on the header's text column; the two text-only buttons are right-aligned on the dialog's end edge. No window or brand glyph.

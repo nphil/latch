@@ -105,20 +105,35 @@ del_row() {      # uid
   magisk --sqlite "DELETE FROM policies WHERE uid=$1" >&2
 }
 
-dump_ui() { uiautomator dump "$W/ui.xml" >/dev/null 2>&1 || true; }
+dump_ui() { uiautomator dump --windows "$W/ui.xml" >/dev/null 2>&1 || uiautomator dump "$W/ui.xml" >/dev/null 2>&1 || true; }
 center_of() {
   sed 's/<node/\n<node/g' "$W/ui.xml" | grep -F "text=\"$1\"" | head -n1 |
     sed -n 's/.*bounds="\[\([0-9]*\),\([0-9]*\)\]\[\([0-9]*\),\([0-9]*\)\]".*/\1 \2 \3 \4/p'
 }
-tap_text() {
-  dump_ui
-  c=$(center_of "$1")
-  if [ -z "$c" ]; then say "no node with text '$1'"; return 1; fi
+tap_text() {   # polls up to ~12 s: uiautomator only sees a window once it has focus
+  _try=0
+  while :; do
+    dump_ui
+    c=$(center_of "$1")
+    [ -z "$c" ] || break
+    _try=$((_try + 1))
+    if [ "$_try" -ge 6 ]; then say "no node with text '$1'"; return 1; fi
+    sleep 1
+  done
   set -- $c
   input tap $(( ($1 + $3) / 2 )) $(( ($2 + $4) / 2 ))
 }
 shot() { screencap -p "$OUT/screens/$1.png"; }
-has_text() { dump_ui; grep -qF "text=\"$1\"" "$W/ui.xml"; }
+has_text() {
+  _try=0
+  while :; do
+    dump_ui
+    if grep -qF "text=\"$1\"" "$W/ui.xml"; then return 0; fi
+    _try=$((_try + 1))
+    [ "$_try" -lt 6 ] || return 1
+    sleep 1
+  done
+}
 
 case "$MODE" in
 screens)
@@ -159,7 +174,12 @@ ask-cases)
   if [ -z "$PUID" ]; then say "rootprobe not installed (use --install)"; exit 3; fi
   echo "probe uid=$PUID" >> "$OUT/device.txt"
   SUM=$OUT/ask-summary.txt; : > "$SUM"
+  clear_state() {   # helper's per-uid rate-limit and remembered-deny files for the probe uid only
+    write_note "rm -f /data/adb/rootmanager/asked/$PUID /data/adb/rootmanager/deny/$PUID"
+    rm -f "/data/adb/rootmanager/asked/$PUID" "/data/adb/rootmanager/deny/$PUID"
+  }
   run_probe() {   # name
+    clear_state
     say "force-stop $APPPKG and $PROBEPKG (the app must not be running)"
     am force-stop "$APPPKG" || true
     am force-stop "$PROBEPKG" || true
@@ -171,30 +191,35 @@ ask-cases)
     if has_text "Remember"; then echo "$1: ask window visible=yes" >> "$SUM"; else echo "$1: ask window visible=NO" >> "$SUM"; fi
     cp "$W/ui.xml" "$OUT/$1-window.ui.xml"
   }
-  case_run() {    # name remember label
+  case_run() {    # name untick(0/1) label   (Remember is ticked by default)
     del_row "$PUID"
     run_probe "$1"
     if [ "$2" = 1 ]; then tap_text "Remember" || echo "$1: Remember not found" >> "$SUM"; sleep 1; fi
+    t0=$(date +%s)
     tap_text "$3" || echo "$1: button '$3' not found" >> "$SUM"
     sleep 3
     shot "$1-after"
     dump_ui; cp "$W/ui.xml" "$OUT/$1-after.ui.xml"
-    echo "$1: tapped '$3'; row=[$(policy_row "$PUID")]" >> "$SUM"
+    echo "$1: tapped '$3' at epoch $t0; row=[$(policy_row "$PUID")]" >> "$SUM"
   }
-  case_run allow10 0 "Allow for 10 min"
-  case_run deny 0 "Deny"
-  case_run always_allow 1 "Always allow"
-  case_run always_deny 1 "Always deny"
+  case_run allow_this_time 1 "Allow this time"
+  case_run deny_this_time 1 "Deny this time"
+  case_run always_allow 0 "Always allow"
+  case_run always_deny 0 "Always deny"
   # revoke: start from an always-allow grant, delete the row, the next su must ask again
-  case_run revoke_setup 1 "Always allow"
+  case_run revoke_setup 0 "Always allow"
   del_row "$PUID"
   echo "revoke: row after delete=[$(policy_row "$PUID")]" >> "$SUM"
   run_probe revoke_asks_again
-  tap_text "Deny" || true
-  sleep 2
+  tap_text "Always deny" || echo "revoke_asks_again: button not found" >> "$SUM"
+  sleep 3
+  shot revoke_asks_again-after
+  echo "revoke_asks_again: tapped Always deny; row=[$(policy_row "$PUID")] top=[$(dumpsys activity top | grep -m1 ACTIVITY)]" >> "$SUM"
   # persistent grant for the after-reboot read-back
-  case_run persist 1 "Always allow"
+  case_run persist 0 "Always allow"
   if [ "$REBOOT" != 1 ]; then del_row "$PUID"; fi
+  clear_state
+  cat "$SUM" >&2
   cat "$SUM" >&2
   ;;
 after-reboot)

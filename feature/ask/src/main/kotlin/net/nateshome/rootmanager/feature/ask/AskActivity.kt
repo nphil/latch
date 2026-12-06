@@ -10,11 +10,8 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.Image
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.collectAsState
-import androidx.compose.ui.Modifier
+import androidx.compose.runtime.getValue
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.viewmodel.initializer
@@ -58,7 +55,6 @@ class AskActivity : ComponentActivity() {
 			val settings by model.settings.collectAsState(AppSettings())
 			AppTheme(UiThemeMode.valueOf(settings.themeMode.name), settings.dynamicColor) {
 				val state by model.controller.state.collectAsState()
-				val brand = model.brandIcon
 				// Every tap belongs to the request drawn now; once the window moves on, its old taps are dropped.
 				val token = state.token
 				BackHandler { model.controller.dismiss() }
@@ -68,7 +64,6 @@ class AskActivity : ComponentActivity() {
 					onChoice = { model.controller.choose(token, it) },
 					onReopen = { model.controller.reopen(token) },
 					onClose = { model.controller.done(token) },
-					brandMark = if (brand != null) ({ Image(brand, contentDescription = null, Modifier.fillMaxSize()) }) else null,
 				)
 			}
 		}

@@ -127,28 +127,10 @@ fun GithubBanner() {
 	}
 }
 
-private val iconAsk = AskRequest("Probe", "com.example.probe", 10357)
 
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [35], qualifiers = Devices.PHONE)
 class LauncherIconOnPhone : ScreenshotTest("phone") {
 	@Test fun home() = shoot("icons", "launcher-home", dark = true) { MockHomeScreen() }
-
-	@Test fun ask() = shoot("icons", "launcher-ask", dark = false) {
-		AskStage {
-			AskWindow(
-				iconAsk, AskPhase.Asking(secondsLeft = 24), remember = false, onRememberChange = {}, onChoice = {}, onReopen = {}, onClose = {},
-				brandMark = { AdaptiveIcon(28.dp, squircle) }
-			)
-		}
-	}
-}
-
-/** The 1280x640 GitHub banner is written straight to `brand/github-banner.png`. */
-@RunWith(RobolectricTestRunner::class)
-@GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [35], qualifiers = "w1280dp-h640dp-mdpi")
-class GithubBannerAsset : ScreenshotTest("banner") {
-	@Test fun banner() = shoot("icons", "github-banner", dark = true, path = "../brand/github-banner.png") { GithubBanner() }
 }

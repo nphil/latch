@@ -44,7 +44,6 @@ internal fun AskScreen(
 	onReopen: () -> Unit,
 	onClose: () -> Unit,
 	modifier: Modifier = Modifier,
-	brandMark: (@Composable () -> Unit)? = null,
 ) {
 	Box(
 		modifier
@@ -55,7 +54,7 @@ internal fun AskScreen(
 		contentAlignment = Alignment.Center,
 	) {
 		if (ui != null) {
-			AskWindow(ui.request, ui.phase, ui.remember, onRememberChange, onChoice, onReopen, onClose, brandMark = brandMark)
+			AskWindow(ui.request, ui.phase, ui.remember, onRememberChange, onChoice, onReopen, onClose)
 		}
 	}
 }

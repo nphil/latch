@@ -1,13 +1,6 @@
 package net.nateshome.rootmanager.feature.ask
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -72,7 +65,6 @@ abstract class AskScreenshots(private val device: String) {
 		remember: Boolean = true,
 		canReopen: Boolean = true,
 		icon: Painter? = null,
-		brand: Boolean = false,
 	) {
 		compose.setContent {
 			val d = LocalDensity.current
@@ -85,7 +77,6 @@ abstract class AskScreenshots(private val device: String) {
 							onChoice = {},
 							onReopen = {},
 							onClose = {},
-							brandMark = if (brand) ({ Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.primary, RoundedCornerShape(8.dp))) }) else null,
 						)
 					}
 				}
@@ -99,8 +90,8 @@ abstract class AskScreenshots(private val device: String) {
 	@Test fun asking_dark() = shoot("asking", probe, asking(), dark = true)
 	@Test fun asking_light_200() = shoot("asking", probe, asking(), dark = false, fontScale = 2f)
 
-	@Test fun askingWithIcon_light() = shoot("asking-icon", terminal, asking(), dark = false, icon = FakeIcon, brand = true)
-	@Test fun askingWithIcon_dark() = shoot("asking-icon", terminal, asking(), dark = true, icon = FakeIcon, brand = true)
+	@Test fun askingWithIcon_light() = shoot("asking-icon", terminal, asking(), dark = false, icon = FakeIcon)
+	@Test fun askingWithIcon_dark() = shoot("asking-icon", terminal, asking(), dark = true, icon = FakeIcon)
 
 	@Test fun thisTime_light() = shoot("this-time", probe, asking(9), dark = false, remember = false)
 	@Test fun thisTime_dark() = shoot("this-time", probe, asking(9), dark = true, remember = false)

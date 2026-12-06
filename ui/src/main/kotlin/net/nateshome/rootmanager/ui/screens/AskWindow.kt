@@ -4,6 +4,14 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.requiredSize
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.TextButton
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -73,10 +81,15 @@ sealed interface AskPhase {
 	data class Allowed(val always: Boolean, val canReopen: Boolean) : AskPhase
 }
 
+/** The text column of the window: the app icon (48 dp) plus its gap. Everything under the header starts here. */
+private val Gutter = 64.dp
+
 /**
- * The Ask window: an app tried to use root and was refused. Stateless; the Ask activity
- * owns the countdown and the remember flag (ticked by default, so the buttons read
- * "Always allow" / "Always deny"). [brandMark] draws this app's own mark in the header.
+ * The Ask window, a plain M3 dialog: an app tried to use root and was refused. Stateless; the Ask
+ * activity owns the countdown and the remember flag (ticked by default, so the buttons read
+ * "Always allow" / "Always deny"). One left text column (the header text, Details, the countdown
+ * and Remember all start on it) and one right edge for the buttons.
+ * The requesting app's own icon is the only picture.
  */
 @Composable
 fun AskWindow(
@@ -88,40 +101,48 @@ fun AskWindow(
 	onReopen: () -> Unit,
 	onClose: () -> Unit,
 	modifier: Modifier = Modifier,
-	brandMark: (@Composable () -> Unit)? = null
 ) {
 	val colors = MaterialTheme.colorScheme
 	Surface(
 		modifier.widthIn(max = 400.dp).fillMaxWidth(),
-		shape = MaterialTheme.shapes.extraLarge,
-		color = colors.surfaceContainerHighest,
-		tonalElevation = 6.dp,
-		shadowElevation = 6.dp,
-		border = BorderStroke(1.dp, colors.outlineVariant)
+		shape = RoundedCornerShape(28.dp),
+		color = colors.surfaceContainerHigh,
+		shadowElevation = 6.dp
 	) {
-		Column(Modifier.padding(Space.S6), verticalArrangement = Arrangement.spacedBy(Space.S4)) {
+		Column(Modifier.padding(Space.S6)) {
 			// TalkBack order: who is asking, then the countdown, Remember, and the buttons.
-			Column(Modifier.traversalSlot(0f), verticalArrangement = Arrangement.spacedBy(Space.S2)) {
-				Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.S2)) {
-					if (brandMark != null) Box(Modifier.size(28.dp)) { brandMark() }
-					Text("Root request", Modifier.semantics { heading() }, style = MaterialTheme.typography.labelLarge, color = colors.onSurfaceVariant)
-				}
-				Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.S3)) {
-					AppIconSlot(request)
+			Row(
+				Modifier.traversalSlot(0f),
+				verticalAlignment = Alignment.CenterVertically,
+				horizontalArrangement = Arrangement.spacedBy(Space.S4)
+			) {
+				AppIconSlot(request)
+				Column(Modifier.weight(1f)) {
 					Text(
 						request.appLabel,
-						Modifier.weight(1f).semantics { heading() },
+						Modifier.semantics { heading() },
 						style = MaterialTheme.typography.titleMedium,
 						color = colors.onSurface,
-						maxLines = 2,
+						maxLines = 1,
 						overflow = TextOverflow.Ellipsis
 					)
+					Text("wants root access", style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
 				}
-				Details(request.packageName)
 			}
-			when (phase) {
-				is AskPhase.Asking -> AskingBody(phase, remember, onRememberChange, onChoice)
-				is AskPhase.Allowed -> AllowedBody(request, phase, onReopen, onClose)
+			Column(Modifier.padding(start = Gutter)) {
+				Spacer(Modifier.height(Space.S2))
+				Details(request.packageName)
+				when (phase) {
+					is AskPhase.Asking -> AskingFields(phase, remember, onRememberChange)
+					is AskPhase.Allowed -> AllowedStatus(phase)
+				}
+				Spacer(Modifier.height(Space.S6))
+				Box(Modifier.traversalSlot(3f)) {
+					when (phase) {
+						is AskPhase.Asking -> AskingButtons(remember, onChoice)
+						is AskPhase.Allowed -> AllowedButtons(phase, onReopen, onClose)
+					}
+				}
 			}
 		}
 	}
@@ -143,17 +164,15 @@ private fun Details(packageText: String) {
 	val all = remember(packageText) { packageText.split(',').map { it.trim() }.filter { it.isNotEmpty() } }
 	var open by rememberSaveable { mutableStateOf(false) }
 	var listAll by rememberSaveable { mutableStateOf(false) }
-	Column(verticalArrangement = Arrangement.spacedBy(Space.S2)) {
-		Row(
-			Modifier
-				.heightIn(min = Tokens.ButtonHeight)
-				.clickable(role = Role.Button, onClick = { open = !open })
-				.semantics { stateDescription = if (open) "Expanded" else "Collapsed" },
-			verticalAlignment = Alignment.CenterVertically,
-			horizontalArrangement = Arrangement.spacedBy(Space.S1)
+	Column(Modifier.traversalSlot(0.5f)) {
+		TextButton(
+			onClick = { open = !open },
+			contentPadding = PaddingValues(end = Space.S2),
+			modifier = Modifier.semantics { stateDescription = if (open) "Expanded" else "Collapsed" },
+			colors = ButtonDefaults.textButtonColors(contentColor = colors.onSurfaceVariant)
 		) {
-			Text("Details", style = MaterialTheme.typography.labelLarge, color = colors.onSurfaceVariant)
-			Icon(if (open) AppIcons.ChevronDown else AppIcons.ChevronRight, null, Modifier.size(18.dp), tint = colors.onSurfaceVariant)
+			Text("Details", style = MaterialTheme.typography.labelLarge)
+			Icon(if (open) AppIcons.ChevronDown else AppIcons.ChevronRight, null, Modifier.padding(start = Space.S1).size(18.dp))
 		}
 		if (open) {
 			Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.S2)) {
@@ -186,30 +205,26 @@ private fun Details(packageText: String) {
 	}
 }
 
-/** The app's own icon; without one, a neutral glyph on a tonal disc. */
+/** The app's own icon at 48 dp; without one, a neutral glyph tile. */
 @Composable
 private fun AppIconSlot(request: AskRequest) {
 	if (request.icon != null) {
-		Image(request.icon, contentDescription = null, Modifier.size(40.dp))
+		Image(request.icon, contentDescription = null, Modifier.size(48.dp))
 	} else {
-		Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.primary, modifier = Modifier.size(40.dp)) {
+		Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.primary, modifier = Modifier.size(48.dp)) {
 			Box(contentAlignment = Alignment.Center) {
-				Icon(AppIcons.Modules, null, Modifier.size(22.dp), tint = MaterialTheme.colorScheme.onPrimary)
+				Icon(AppIcons.Modules, null, Modifier.size(24.dp), tint = MaterialTheme.colorScheme.onPrimary)
 			}
 		}
 	}
 }
 
 @Composable
-private fun AskingBody(
-	phase: AskPhase.Asking,
-	remember: Boolean,
-	onRememberChange: (Boolean) -> Unit,
-	onChoice: (AskChoice) -> Unit
-) {
+private fun AskingFields(phase: AskPhase.Asking, remember: Boolean, onRememberChange: (Boolean) -> Unit) {
 	val colors = MaterialTheme.colorScheme
+	Spacer(Modifier.height(Space.S2))
 	Row(
-		Modifier.traversalSlot(1f).semantics(mergeDescendants = true) {
+		Modifier.traversalSlot(1f).fillMaxWidth().semantics(mergeDescendants = true) {
 			contentDescription = "Denies itself in ${phase.secondsLeft} seconds"
 		},
 		verticalAlignment = Alignment.CenterVertically,
@@ -224,6 +239,7 @@ private fun AskingBody(
 		)
 		Text("${phase.secondsLeft} s", style = MaterialTheme.typography.labelLarge, color = colors.onSurfaceVariant)
 	}
+	Spacer(Modifier.height(Space.S2))
 	Row(
 		Modifier
 			.traversalSlot(2f)
@@ -232,47 +248,62 @@ private fun AskingBody(
 			.toggleable(value = remember, role = Role.Checkbox, onValueChange = onRememberChange),
 		verticalAlignment = Alignment.CenterVertically
 	) {
-		Checkbox(checked = remember, onCheckedChange = null, modifier = Modifier.padding(end = Space.S3))
-		Text("Remember", style = MaterialTheme.typography.bodyLarge, color = colors.onSurface)
-	}
-	val allowLabel = if (remember) "Always allow" else "Allow this time"
-	val denyLabel = if (remember) "Always deny" else "Deny this time"
-	val allow = { onChoice(if (remember) AskChoice.ALWAYS_ALLOW else AskChoice.ALLOW_10_MIN) }
-	val deny = { onChoice(if (remember) AskChoice.ALWAYS_DENY else AskChoice.DENY) }
-	Box(Modifier.traversalSlot(3f)) {
-		if (LocalDensity.current.fontScale <= 1.3f) {
-			// Side by side while the labels fit on one line; stacked at large text.
-			EqualButtonRow(
-				{ m -> ActionButton(denyLabel, deny, m, ActionStyle.DangerTonal, AppIcons.Close) },
-				{ m -> ActionButton(allowLabel, allow, m, ActionStyle.Primary, AppIcons.Check, height = Tokens.ButtonHeight) }
-			)
-		} else {
-			Column(verticalArrangement = Arrangement.spacedBy(Space.S2)) {
-				ActionButton(allowLabel, allow, Modifier.fillMaxWidth(), ActionStyle.Primary, AppIcons.Check, height = Tokens.ButtonHeight)
-				ActionButton(denyLabel, deny, Modifier.fillMaxWidth(), ActionStyle.DangerTonal, AppIcons.Close)
-			}
+		// The 48 dp touch box of a checkbox hides a 18 dp square; line that square up with the text column.
+		Box(Modifier.size(width = 18.dp, height = Tokens.ButtonHeight), contentAlignment = Alignment.Center) {
+			Checkbox(checked = remember, onCheckedChange = null, modifier = Modifier.requiredSize(Tokens.ButtonHeight))
 		}
+		Text("Remember", Modifier.padding(start = Space.S3), style = MaterialTheme.typography.bodyLarge, color = colors.onSurface)
+	}
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun AskingButtons(remember: Boolean, onChoice: (AskChoice) -> Unit) {
+	// Text-only pair, right-aligned inside the text column; wraps onto two right-aligned lines at large text.
+	FlowRow(
+		Modifier.fillMaxWidth(),
+		horizontalArrangement = Arrangement.spacedBy(Space.S2, Alignment.End),
+		verticalArrangement = Arrangement.spacedBy(Space.S2)
+	) {
+		ActionButton(
+			if (remember) "Always deny" else "Deny this time",
+			{ onChoice(if (remember) AskChoice.ALWAYS_DENY else AskChoice.DENY) },
+			style = ActionStyle.DangerTonal
+		)
+		ActionButton(
+			if (remember) "Always allow" else "Allow this time",
+			{ onChoice(if (remember) AskChoice.ALWAYS_ALLOW else AskChoice.ALLOW_10_MIN) },
+			style = ActionStyle.Primary, height = Tokens.ButtonHeight
+		)
 	}
 }
 
 @Composable
-private fun AllowedBody(request: AskRequest, phase: AskPhase.Allowed, onReopen: () -> Unit, onClose: () -> Unit) {
-	Row(Modifier.traversalSlot(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.S2)) {
+private fun AllowedStatus(phase: AskPhase.Allowed) {
+	Spacer(Modifier.height(Space.S2))
+	Row(
+		Modifier.traversalSlot(1f).heightIn(min = Tokens.ButtonHeight),
+		verticalAlignment = Alignment.CenterVertically,
+		horizontalArrangement = Arrangement.spacedBy(Space.S2)
+	) {
 		Icon(AppIcons.Check, null, Modifier.size(20.dp), tint = MaterialTheme.status.ok)
 		Text(
 			if (phase.always) "Always allowed" else "Allowed this time",
-			style = MaterialTheme.typography.titleMedium,
+			style = MaterialTheme.typography.titleSmall,
 			color = MaterialTheme.colorScheme.onSurface
 		)
 	}
-	Column(Modifier.traversalSlot(2f)) {
-		if (phase.canReopen) {
-			EqualButtonRow(
-				{ m -> ActionButton("Reopen", onReopen, m, ActionStyle.Tonal, AppIcons.OpenOut, height = Tokens.ButtonHeight) },
-				{ m -> ActionButton("Done", onClose, m, ActionStyle.Tonal, AppIcons.Check, height = Tokens.ButtonHeight) }
-			)
-		} else {
-			ActionButton("Done", onClose, Modifier.fillMaxWidth(), ActionStyle.Tonal, AppIcons.Check, height = Tokens.ButtonHeight)
-		}
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun AllowedButtons(phase: AskPhase.Allowed, onReopen: () -> Unit, onClose: () -> Unit) {
+	FlowRow(
+		Modifier.fillMaxWidth(),
+		horizontalArrangement = Arrangement.spacedBy(Space.S2, Alignment.End),
+		verticalArrangement = Arrangement.spacedBy(Space.S2)
+	) {
+		if (phase.canReopen) ActionButton("Reopen", onReopen, style = ActionStyle.Tonal)
+		ActionButton("Done", onClose, style = ActionStyle.Tonal)
 	}
 }

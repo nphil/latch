@@ -22,13 +22,6 @@ internal class AskViewModel(host: AskHost, engine: RootEngine, context: Context)
 	)
 	val settings: Flow<AppSettings> = host.askSettings.flow
 
-	/** The app's own icon, drawn small in the window header. */
-	val brandIcon: Painter? = try {
-		context.packageManager.getApplicationIcon(context.packageName).toPainter()
-	} catch (_: android.content.pm.PackageManager.NameNotFoundException) {
-		null
-	}
-
 	init {
 		controller.startTicker()
 	}

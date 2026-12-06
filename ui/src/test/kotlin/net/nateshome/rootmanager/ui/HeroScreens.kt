@@ -49,6 +49,21 @@ class PhoneHeroScreens : HeroScreens("phone") {
 		}
 	}
 
+	@Test fun ask_allowed_dark() = shoot("ask", "allowed", true) {
+		AskStage {
+			AskWindow(askRequest, AskPhase.Allowed(always = true, canReopen = true), remember = true, onRememberChange = {}, onChoice = {}, onReopen = {}, onClose = {})
+		}
+	}
+
+	@Test fun ask_sharedUid_dark() = shoot("ask", "shared-uid", true, before = { compose.onNodeWithText("Details").performClick(); compose.onNodeWithText("+2").performClick() }) {
+		AskStage {
+			AskWindow(
+				AskRequest("Files", "com.example.files, com.example.files.sync, com.example.files.ui", 10412),
+				AskPhase.Asking(secondsLeft = 24), remember = true, onRememberChange = {}, onChoice = {}, onReopen = {}, onClose = {}
+			)
+		}
+	}
+
 	@Test fun ask_allowed_light() = shoot("ask", "allowed", false) {
 		AskStage {
 			AskWindow(askRequest, AskPhase.Allowed(always = false, canReopen = true), remember = false, onRememberChange = {}, onChoice = {}, onReopen = {}, onClose = {})
