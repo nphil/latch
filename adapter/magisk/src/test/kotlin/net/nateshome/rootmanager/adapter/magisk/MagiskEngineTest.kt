@@ -7,6 +7,8 @@ import net.nateshome.rootmanager.core.Outcome
 import net.nateshome.rootmanager.core.engine.Capability
 import net.nateshome.rootmanager.core.engine.DenyEntry
 import net.nateshome.rootmanager.core.engine.Grant
+import net.nateshome.rootmanager.core.engine.InstallMethod
+import net.nateshome.rootmanager.core.engine.InstallOptions
 import net.nateshome.rootmanager.core.engine.Policy
 import net.nateshome.rootmanager.core.engine.RebootTarget
 import net.nateshome.rootmanager.core.engine.SettingKey
@@ -420,6 +422,14 @@ class MagiskEngineTest {
         )
     }
 
+    @Test fun refusedLogSpecNamesTheLogAndReadsTheUidTheEngineReads() {
+        val spec = engine.refusedLogSpec!!
+        assertEquals("/cache/magisk.log", spec.path)
+        assertEquals(10357, spec.uidOf("12-05 15:35:04.073  1574  1596 W : su: request rejected (10357)"))
+        assertEquals(null, spec.uidOf("12-05 15:35:04.073  1574  1596 W : su: request rejected (x)"))
+        assertEquals(null, spec.uidOf("12-05 15:35:05.000  1574  1596 I : * Running service scripts"))
+    }
+
     // ---- reboot ----
 
     @Test fun rebootTargets() = runBlocking {
@@ -454,14 +464,22 @@ class MagiskEngineTest {
 
     // ---- scope ----
 
-    @Test fun bootImageWorkIsNotOffered() = runBlocking {
+    @Test fun bootImageWorkIsNotOfferedWithoutTheScriptRunner() = runBlocking {
         for (c in listOf(Capability.INSTALL_PATCH, Capability.INSTALL_DIRECT, Capability.INSTALL_INACTIVE_SLOT,
             Capability.RESTORE_STOCK, Capability.UNINSTALL, Capability.FIX_ENVIRONMENT)) {
             assertFalse(c in engine.capabilities)
         }
-        for (flow in listOf(engine.restoreStock(), engine.uninstall(), engine.fixEnvironment())) {
+        for (flow in listOf(
+            engine.restoreStock(APK), engine.uninstall(APK), engine.fixEnvironment(APK),
+            engine.install(InstallOptions(InstallMethod.DIRECT, APK)),
+        )) {
             assertEquals(ShellEvent.Exit(MagiskEngine.EXIT_UNSUPPORTED), flow.toList().last())
         }
         assertEquals(emptyList<String>(), shell.commands)
+        assertTrue(engine.bootTarget().err() is OpError.Unsupported)
+    }
+
+    private companion object {
+        const val APK = "/data/local/tmp/Magisk.apk"
     }
 }

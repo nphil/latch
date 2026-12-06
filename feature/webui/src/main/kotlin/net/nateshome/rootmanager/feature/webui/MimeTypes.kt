@@ -14,7 +14,7 @@
  * limitations under the License.
  *
  * Ported from the KernelSU manager's MimeUtil.java (https://github.com/tiann/KernelSU), itself
- * derived from AndroidX WebKit. Adapted for Latch (Kotlin, text types get a charset).
+ * derived from AndroidX WebKit. Adapted for this app (Kotlin, text types get a charset).
  */
 package net.nateshome.rootmanager.feature.webui
 
@@ -25,6 +25,9 @@ object MimeTypes {
 
     /** MIME type from the file name, as Chromium maps it; [DEFAULT] when unknown. */
     fun guess(fileName: String): String = URLConnection.guessContentTypeFromName(fileName) ?: hardcoded(fileName) ?: DEFAULT
+
+    /** Like [guess] but null when the extension is unknown. */
+    fun guessOrNull(fileName: String): String? = URLConnection.guessContentTypeFromName(fileName) ?: hardcoded(fileName)
 
     /** Charset to declare for [mime]: UTF-8 for text-like types, none for binary. */
     fun encodingFor(mime: String): String? = when {

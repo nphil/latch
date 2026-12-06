@@ -2,7 +2,7 @@
  * Command building and JavaScript callback text for `ksu.exec` and `ksu.spawn`.
  *
  * Derived from the KernelSU manager's WebViewInterface.kt (https://github.com/tiann/KernelSU),
- * Copyright (C) KernelSU contributors, licensed GPL-3.0. Adapted for Latch: options and
+ * Copyright (C) KernelSU contributors, licensed GPL-3.0. Adapted for this app: options and
  * arguments are quoted with the shared helper instead of being spliced into the command.
  */
 package net.nateshome.rootmanager.feature.webui
@@ -85,6 +85,13 @@ object ExecCommands {
             require(it is JsonPrimitive && it !is JsonNull) { "Arguments must be strings or numbers" }
             it.content
         }
+    }
+
+    /** [block]'s value, or null when it rejects its input (the page gets nothing back). */
+    inline fun <T> runCatchingOrNull(block: () -> T): T? = try {
+        block()
+    } catch (_: IllegalArgumentException) {
+        null
     }
 
     private fun plain(command: String): String {

@@ -100,8 +100,8 @@ configure<BaseAppModuleExtension> {
 		resources.excludes += setOf("/META-INF/{AL2.0,LGPL2.1}", "DebugProbesKt.bin", "kotlin-tooling-metadata.json")
 	}
 	lint {
-		abortOnError = false
 		checkReleaseBuilds = false
+		ignoreTestSources = true
 	}
 	applicationVariants.all {
 		outputs.all {

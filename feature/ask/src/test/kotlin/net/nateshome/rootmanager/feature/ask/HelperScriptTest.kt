@@ -1,0 +1,227 @@
+package net.nateshome.rootmanager.feature.ask
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import java.io.File
+import java.util.concurrent.TimeUnit
+
+/**
+ * Runs the helper's real `service.sh` under `/bin/sh` against a fake log and a fake `am`.
+ * Skipped where there is no `/bin/sh` or no GNU-style `stat -c`.
+ */
+class HelperScriptTest {
+	@get:Rule val tmp = TemporaryFolder()
+
+	private val service = File("src/helper/service.sh").absoluteFile
+	private lateinit var base: File
+	private lateinit var am: File
+	private lateinit var amLog: File
+	private lateinit var log: File
+
+	private val activity = "net.nateshome.rootmanager/net.nateshome.rootmanager.feature.ask.AskActivity"
+
+	@Before fun setUp() {
+		assumeTrue("needs /bin/sh", File("/bin/sh").canExecute())
+		assumeTrue("needs stat -c", ProcessBuilder("/bin/sh", "-c", "stat -c '%i %s' /bin/sh").start().waitFor() == 0)
+		base = tmp.newFolder("rootmanager")
+		log = File(tmp.root, "magisk.log")
+		amLog = File(tmp.root, "am.log")
+		am = File(tmp.root, "am").apply {
+			// Drains stdin like a careless `am`: it must be given /dev/null, not the log stream.
+			writeText(
+				"""
+				#!/bin/sh
+				cat > /dev/null
+				printf '%s\n' "${'$'}*" >> "${'$'}ASK_AM_LOG"
+				if [ -n "${'$'}ASK_AM_FAIL" ]; then echo "Error: Activity class does not exist"; exit 1; fi
+				""".trimIndent() + "\n"
+			)
+			setExecutable(true)
+		}
+	}
+
+	private fun env(): Map<String, String> =
+		mapOf("ASK_BASE" to base.path, "ASK_AM" to am.path, "ASK_AM_LOG" to amLog.path, "ASK_POLL" to "0.1")
+
+	/** Sources the service in library mode and runs [script] after it. */
+	private fun sh(script: String, extra: Map<String, String> = emptyMap()): String {
+		val pb = ProcessBuilder("/bin/sh", "-c", ". '${service.path}'\n$script").redirectErrorStream(true)
+		pb.environment().putAll(env() + mapOf("ASK_LIB_ONLY" to "1") + extra)
+		val p = pb.start()
+		val out = p.inputStream.bufferedReader().readText()
+		assertTrue("script timed out", p.waitFor(30, TimeUnit.SECONDS))
+		assertEquals("script failed:\n$out", 0, p.exitValue())
+		return out
+	}
+
+	private fun calls(): List<String> = if (amLog.exists()) amLog.readLines() else emptyList()
+	private fun call(user: Int, uid: Int, app: String = activity) = "start --user $user -n $app --ei uid $uid"
+	private fun line(uid: Any) = "12-05 15:34:53.035  1574  1596 W : su: request rejected ($uid)"
+	private fun writeConf(conf: AskConf) = File(base, "ask.conf").writeText(conf.render())
+
+	@Test fun aRefusedLineOpensTheWindowForThatUid() {
+		sh("load_conf; now() { echo 1000; }; handle_line '${line(10357)}'")
+		assertEquals(listOf(call(0, 10357)), calls())
+		assertEquals("1000", File(base, "asked/10357").readText().trim())
+	}
+
+	@Test fun anotherAndroidUserGetsItsOwnUserFlag() {
+		sh("load_conf; handle_line '${line(1010357)}'; handle_line '${line(1110358)}'")
+		assertEquals(listOf(call(10, 1010357), call(11, 1110358)), calls())
+	}
+
+	@Test fun leadingZerosDoNotChangeTheUid() {
+		sh("load_conf; handle_line '${line("010357")}'")
+		assertEquals(listOf(call(0, 10357)), calls())
+	}
+
+	@Test fun uidsThatAreNotAppsAreSkippedBeforeAnyWindow() {
+		for (uid in listOf(0, 1000, 2000, 9999, 20000, 90001, 100000, 99999999999)) sh("load_conf; handle_line '${line(uid)}'")
+		assertEquals(emptyList<String>(), calls())
+		assertFalse(File(base, "asked").list().orEmpty().isNotEmpty())
+	}
+
+	@Test fun linesThatAreNotARefusedAttemptAreIgnored() {
+		val lines = listOf(
+			"12-05 15:34:50.001  1574  1574 I : Magisk 31.1(31100) daemon started",
+			"su: request rejected (10357",
+			"su: request rejected (abc)",
+			"su: request rejected ()",
+			"su: request rejected (10357x)",
+			"su: request granted (10357)",
+			"",
+		)
+		for (l in lines) sh("load_conf; handle_line '$l'")
+		assertEquals(emptyList<String>(), calls())
+	}
+
+	@Test fun aRememberedDenySkipsTheWindow() {
+		File(base, "deny").mkdirs()
+		File(base, "deny/10357").writeText("")
+		sh("load_conf; handle_line '${line(10357)}'; handle_line '${line(10358)}'")
+		assertEquals(listOf(call(0, 10358)), calls())
+	}
+
+	@Test fun aUidAskedInTheLastSixtySecondsIsSkipped() {
+		sh(
+			"""
+			load_conf
+			now() { echo 1000; }; handle_line '${line(10357)}'
+			now() { echo 1059; }; handle_line '${line(10357)}'
+			now() { echo 1001; }; handle_line '${line(10358)}'
+			now() { echo 1060; }; handle_line '${line(10357)}'
+			now() { echo 900; }; handle_line '${line(10357)}'
+			""".trimIndent()
+		)
+		assertEquals(listOf(call(0, 10357), call(0, 10358), call(0, 10357), call(0, 10357)), calls())
+	}
+
+	@Test fun aBurstOfRefusalsOpensOneWindow() {
+		val burst = log.apply { writeText(File("../../core/src/test/resources/fixtures/magisk_log.txt").readText()) }
+		sh("load_conf; now() { echo 1000; }; while IFS= read -r l; do handle_line \"\$l\"; done < '${burst.path}'")
+		assertEquals(listOf(call(0, 10357)), calls())
+	}
+
+	@Test fun aFailedStartIsNotRememberedSoTheNextAttemptTriesAgain() {
+		sh("load_conf; now() { echo 1000; }; handle_line '${line(10357)}'; handle_line '${line(10357)}'", mapOf("ASK_AM_FAIL" to "1"))
+		assertEquals(2, calls().size)
+		assertFalse(File(base, "asked/10357").exists())
+		assertTrue(File(base, "helper.log").readText().contains("start failed uid=10357 user=0"))
+	}
+
+	@Test fun theConfigNamesTheLogLineAndTheApp() {
+		val conf = AskConf(logPath = "/data/x/su.log", pattern = "denied uid <uid> for su", appPackage = "net.nateshome.rootmanager.debug")
+		writeConf(conf)
+		assertEquals("/data/x/su.log|denied uid <uid> for su|net.nateshome.rootmanager.debug", sh("load_conf; echo \"\$LOG|\$PATTERN|\$APP\"").trim())
+		sh("load_conf; handle_line 'x denied uid 10400 for su y'; handle_line '${line(10401)}'; handle_line 'denied uid 10402 for ls'")
+		assertEquals(listOf(call(0, 10400, "net.nateshome.rootmanager.debug/net.nateshome.rootmanager.feature.ask.AskActivity")), calls())
+	}
+
+	@Test fun missingOrInvalidConfigKeepsTheMagiskDefaults() {
+		assertEquals("/cache/magisk.log|su: request rejected (<uid>)|net.nateshome.rootmanager", sh("load_conf; echo \"\$LOG|\$PATTERN|\$APP\"").trim())
+		File(base, "ask.conf").writeText("log=relative/path\npattern=no placeholder\napp=bad name;touch x\nunknown=1\n")
+		assertEquals("/cache/magisk.log|su: request rejected (<uid>)|net.nateshome.rootmanager", sh("load_conf; echo \"\$LOG|\$PATTERN|\$APP\"").trim())
+	}
+
+	@Test fun followingTheLogHandlesNewLinesRotationAndTruncation() {
+		writeConf(AskConf(logPath = log.path))
+		log.writeText("${line(10401)}\n")
+		sh(
+			"""
+			load_conf
+			now() { echo 1000; }
+			follow_once
+			printf '%s\n' '${line(10402)}' '${line(10403)}' >> '${log.path}'
+			follow_once
+			follow_once
+			mv '${log.path}' '${log.path}.1'
+			printf '%s\n' '${line(10404)}' > '${log.path}'
+			follow_once
+			: > '${log.path}'
+			printf '%s\n' 'su: request rejected (10405)' >> '${log.path}'
+			follow_once
+			""".trimIndent()
+		)
+		// 10401 was in the log before the helper started: history is not replayed.
+		assertEquals(listOf(call(0, 10402), call(0, 10403), call(0, 10404), call(0, 10405)), calls())
+	}
+
+	@Test fun aLogThatAppearsLaterIsReadFromItsFirstLine() {
+		writeConf(AskConf(logPath = log.path))
+		sh(
+			"""
+			load_conf
+			follow_once
+			printf '%s\n' '${line(10401)}' > '${log.path}'
+			follow_once
+			""".trimIndent()
+		)
+		assertEquals(listOf(call(0, 10401)), calls())
+	}
+
+	@Test fun theRunningHelperFollowsTheLogAndSurvivesRotationAndASecondCopy() {
+		writeConf(AskConf(logPath = log.path))
+		log.writeText("")
+		val copy = File(tmp.newFolder("modules", "rootmanager_helper"), "service.sh").also { service.copyTo(it) }
+		fun start(): Process = ProcessBuilder("/bin/sh", copy.path).redirectErrorStream(true).apply { environment().putAll(env()) }.start()
+		val first = start()
+		try {
+			waitFor("helper.pid") { File(base, "helper.pid").exists() }
+			Thread.sleep(500) // the first poll has taken its starting position
+			log.appendText("${line(10401)}\n")
+			waitFor("first window") { calls() == listOf(call(0, 10401)) }
+
+			log.renameTo(File(tmp.root, "magisk.log.bak"))
+			log.writeText("${line(10402)}\n")
+			waitFor("window after rotation") { calls().size == 2 }
+			assertEquals(call(0, 10402), calls()[1])
+
+			File(base, "deny").mkdirs()
+			File(base, "deny/10403").writeText("")
+			log.appendText("${line(10403)}\n${line(10404)}\n")
+			waitFor("window after a skipped uid") { calls().size == 3 }
+			assertEquals(call(0, 10404), calls()[2])
+
+			val second = start()
+			assertTrue("a second copy must exit", second.waitFor(10, TimeUnit.SECONDS))
+			assertEquals(0, second.exitValue())
+			assertTrue(first.isAlive)
+		} finally {
+			first.destroyForcibly()
+		}
+	}
+
+	private fun waitFor(what: String, check: () -> Boolean) {
+		val end = System.nanoTime() + TimeUnit.SECONDS.toNanos(15)
+		while (!check()) {
+			assertTrue("timed out waiting for $what; am calls: ${calls()}", System.nanoTime() < end)
+			Thread.sleep(50)
+		}
+	}
+}

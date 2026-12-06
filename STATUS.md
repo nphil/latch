@@ -26,6 +26,8 @@ Updated 2026-12-05 21:15 EST. Resume point: **Phase 2** (wave 1 join pending; wa
 - Vector CLI is `/data/adb/modules/zygisk_vector/cli` (PLAN section 2 says `bin/cli`).
 - Shell destinations: Home, Root, Modules, Xposed, Settings; Discover reached from Modules > Browse.
 - Magisk boot-image flows (install/restore/uninstall/fix env) belong to S9.
+- `app` uses `androidx-biometric` + `androidx-fragment` (already in the catalog): BiometricPrompt for the require-auth-for-grants switch and boot-image flows needs a `FragmentActivity`. DNS over HTTPS is a small in-app `Dns` over Cloudflare's JSON endpoint (no `okhttp-dnsoverhttps`).
+- Home (hero, needs-attention list, reboot menu) lives in `app`, not `ui`; Setup checks, Audit log and Settings too. Deep links: `rootmanager://<home|root[/uid]|denylist|modules[/id]|xposed|scope/<pkg>|discover[/browse|repos|updates|xposed]|engines|settings|setup|audit|ask-preview>`; debug builds also take `demo/on|off`.
 
 ## Open contract requests
 - none

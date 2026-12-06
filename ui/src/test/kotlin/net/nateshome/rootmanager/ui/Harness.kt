@@ -13,14 +13,7 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import com.github.takahirom.roborazzi.captureRoboImage
-import kotlinx.coroutines.runBlocking
-import net.nateshome.rootmanager.core.fake.FakeData
-import net.nateshome.rootmanager.core.fake.FakeEngine
-import net.nateshome.rootmanager.core.fake.FakeFramework
 import net.nateshome.rootmanager.ui.components.Backdrop
-import net.nateshome.rootmanager.ui.components.Loadable
-import net.nateshome.rootmanager.ui.screens.HomeData
-import net.nateshome.rootmanager.ui.screens.ModulesData
 import net.nateshome.rootmanager.ui.shell.AdaptiveShell
 import net.nateshome.rootmanager.ui.shell.Destinations
 import net.nateshome.rootmanager.ui.theme.AppTheme
@@ -32,39 +25,6 @@ object Devices {
 	const val PHONE = "w412dp-h915dp-xhdpi"
 	const val TABLET_LANDSCAPE = "w1358dp-h906dp-xhdpi"
 	const val TABLET_PORTRAIT = "w906dp-h1358dp-xhdpi"
-}
-
-/** Fake data from core's FakeEngine and FakeFramework, read the way the app will read the real ones. */
-object Fixtures {
-	private val engine = FakeEngine()
-	private val framework = FakeFramework()
-
-	fun home(): HomeData = runBlocking {
-		HomeData(
-			engineName = engine.displayName,
-			engine = engine.status().getOrThrow(),
-			engineUpdate = FakeData.magiskUpdate,
-			capabilities = engine.capabilities,
-			frameworkName = framework.displayName,
-			framework = framework.status().getOrThrow(),
-			modules = engine.modules().getOrThrow(),
-			moduleUpdateCount = FakeData.moduleUpdates.size,
-			grants = engine.grants().getOrThrow(),
-			appVersion = "0.1.0"
-		)
-	}
-
-	fun modules(): ModulesData = runBlocking {
-		ModulesData(
-			modules = engine.modules().getOrThrow(),
-			updates = FakeData.moduleUpdates,
-			capabilities = engine.capabilities,
-			console = mapOf("encore" to FakeData.consoleLines("Encore Tweaks"))
-		)
-	}
-
-	fun homeReady() = Loadable.Ready(home())
-	fun modulesReady() = Loadable.Ready(modules())
 }
 
 /** Base for every screenshot test: one composition, themed, at a font scale, captured to `src/test/snapshots/<group>/<name>`. */

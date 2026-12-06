@@ -9,6 +9,7 @@ import net.nateshome.rootmanager.core.OpError
 import net.nateshome.rootmanager.core.Outcome
 import net.nateshome.rootmanager.core.engine.Capability
 import net.nateshome.rootmanager.core.engine.DenyEntry
+import net.nateshome.rootmanager.core.engine.BootTarget
 import net.nateshome.rootmanager.core.engine.EngineStatus
 import net.nateshome.rootmanager.core.engine.Grant
 import net.nateshome.rootmanager.core.engine.InstallOptions
@@ -16,6 +17,7 @@ import net.nateshome.rootmanager.core.engine.LogLine
 import net.nateshome.rootmanager.core.engine.Module
 import net.nateshome.rootmanager.core.engine.RebootTarget
 import net.nateshome.rootmanager.core.engine.RefusedAttempt
+import net.nateshome.rootmanager.core.engine.RefusedLogSpec
 import net.nateshome.rootmanager.core.engine.RootEngine
 import net.nateshome.rootmanager.core.engine.SettingKey
 import net.nateshome.rootmanager.core.engine.SuLogEntry
@@ -196,6 +198,9 @@ class FakeEngine(
 
     override fun refusedAttempts(): Flow<RefusedAttempt> = refused.asSharedFlow()
 
+    override val refusedLogSpec: RefusedLogSpec? =
+        if (Capability.REFUSED_ATTEMPTS in capabilities) RefusedLogSpec("/cache/magisk.log", """su: request rejected \((\d+)\)""") else null
+
     override fun install(options: InstallOptions): Flow<ShellEvent> {
         val cap = when (options.method) {
             net.nateshome.rootmanager.core.engine.InstallMethod.PATCH_FILE -> Capability.INSTALL_PATCH
@@ -205,13 +210,21 @@ class FakeEngine(
         return console(cap, "install:${options.method}") { FakeData.consoleLines("Install ${options.method}") to 0 }
     }
 
-    override fun restoreStock(): Flow<ShellEvent> =
+    /** What [bootTarget] returns; tests and previews can replace it. */
+    var bootTargetValue: BootTarget = FakeData.bootTarget
+
+    override suspend fun bootTarget(): Outcome<BootTarget> {
+        if (ENGINE_WRITES.none { it in capabilities }) return unsupported(Capability.INSTALL_DIRECT)
+        return Outcome.ok(bootTargetValue)
+    }
+
+    override fun restoreStock(engineZip: String): Flow<ShellEvent> =
         console(Capability.RESTORE_STOCK, "restoreStock") { FakeData.consoleLines("Restore stock images") to 0 }
 
-    override fun uninstall(): Flow<ShellEvent> =
+    override fun uninstall(engineZip: String): Flow<ShellEvent> =
         console(Capability.UNINSTALL, "uninstall") { FakeData.consoleLines("Uninstall") to 0 }
 
-    override fun fixEnvironment(): Flow<ShellEvent> =
+    override fun fixEnvironment(engineZip: String): Flow<ShellEvent> =
         console(Capability.FIX_ENVIRONMENT, "fixEnvironment") { FakeData.consoleLines("Fix environment") to 0 }
 
     override suspend fun reboot(target: RebootTarget): Outcome<Unit> {
@@ -248,5 +261,12 @@ class FakeEngine(
             emit(ShellEvent.Line(line, isError = code != 0))
         }
         emit(ShellEvent.Exit(code))
+    }
+
+    private companion object {
+        val ENGINE_WRITES = listOf(
+            Capability.INSTALL_PATCH, Capability.INSTALL_DIRECT, Capability.INSTALL_INACTIVE_SLOT,
+            Capability.RESTORE_STOCK, Capability.UNINSTALL, Capability.FIX_ENVIRONMENT,
+        )
     }
 }

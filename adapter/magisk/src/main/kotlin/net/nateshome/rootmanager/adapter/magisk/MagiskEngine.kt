@@ -7,15 +7,18 @@ import kotlinx.coroutines.flow.mapNotNull
 import net.nateshome.rootmanager.core.OpError
 import net.nateshome.rootmanager.core.Outcome
 import net.nateshome.rootmanager.core.engine.Capability
+import net.nateshome.rootmanager.core.engine.BootTarget
 import net.nateshome.rootmanager.core.engine.DenyEntry
 import net.nateshome.rootmanager.core.engine.EngineStatus
 import net.nateshome.rootmanager.core.engine.Grant
+import net.nateshome.rootmanager.core.engine.InstallMethod
 import net.nateshome.rootmanager.core.engine.InstallOptions
 import net.nateshome.rootmanager.core.engine.LogLine
 import net.nateshome.rootmanager.core.engine.Module
 import net.nateshome.rootmanager.core.engine.Policy
 import net.nateshome.rootmanager.core.engine.RebootTarget
 import net.nateshome.rootmanager.core.engine.RefusedAttempt
+import net.nateshome.rootmanager.core.engine.RefusedLogSpec
 import net.nateshome.rootmanager.core.engine.RootEngine
 import net.nateshome.rootmanager.core.engine.SettingKey
 import net.nateshome.rootmanager.core.engine.SuAction
@@ -39,13 +42,14 @@ import java.time.ZoneId
  * (`magisk --sqlite`) and its module folders. Every command goes through [shell] and is built with
  * [Quote]; ids, uids and numbers are validated before they reach a command string.
  *
- * Boot image work (install, restore, uninstall, fix environment) is a later slice: those
- * capabilities are not offered and their flows end with an error line and exit code
- * [EXIT_UNSUPPORTED].
+ * Boot image work (install, restore, uninstall, fix environment) runs Magisk's own scripts through
+ * [scripts]; without it those capabilities are not offered and their flows end with an error line
+ * and exit code [EXIT_UNSUPPORTED].
  */
 class MagiskEngine(
     private val shell: RootShell,
     private val clock: Clock = Clock.systemDefaultZone(),
+    private val scripts: MagiskScripts? = null,
 ) : RootEngine {
     override val id = "magisk"
     override val displayName = "Magisk"
@@ -55,6 +59,9 @@ class MagiskEngine(
         Capability.DENYLIST, Capability.ZYGISK,
         Capability.MODULES, Capability.MODULE_ACTION, Capability.MODULE_INSTALL, Capability.SYSTEMLESS_HOSTS,
         Capability.REBOOT_SOFT, Capability.REBOOT_SAFE_MODE,
+    ) + if (scripts == null) emptySet() else setOf(
+        Capability.INSTALL_PATCH, Capability.INSTALL_DIRECT, Capability.INSTALL_INACTIVE_SLOT,
+        Capability.RESTORE_STOCK, Capability.UNINSTALL, Capability.FIX_ENVIRONMENT,
     )
 
     // Status ---------------------------------------------------------------------------------
@@ -303,6 +310,9 @@ class MagiskEngine(
             .mapNotNull { if (it.isError) null else refused(it.text, zone) }
     }
 
+    override val refusedLogSpec: RefusedLogSpec? =
+        if (Capability.REFUSED_ATTEMPTS in capabilities) RefusedLogSpec(LOG_FILE, """su: request rejected \((\d+)\)""") else null
+
     // The log has no year: assume the current one, and the previous one for a December line read in January.
     private fun refused(line: String, zone: ZoneId): RefusedAttempt? {
         val now = clock.instant()
@@ -315,12 +325,52 @@ class MagiskEngine(
         }
     }
 
-    // Boot image work: later slice -------------------------------------------------------------
+    // Boot image work: Magisk's own scripts -------------------------------------------------------
 
-    override fun install(options: InstallOptions): Flow<ShellEvent> = refuse("install")
-    override fun restoreStock(): Flow<ShellEvent> = refuse("restore stock")
-    override fun uninstall(): Flow<ShellEvent> = refuse("uninstall")
-    override fun fixEnvironment(): Flow<ShellEvent> = refuse("fix environment")
+    override suspend fun bootTarget(): Outcome<BootTarget> {
+        val s = scripts ?: return unsupported(Capability.INSTALL_DIRECT)
+        if (!shell.isRootAvailable()) return Outcome.err(OpError.NoRoot())
+        return s.bootTarget()
+    }
+
+    override fun install(options: InstallOptions): Flow<ShellEvent> {
+        val capability = when (options.method) {
+            InstallMethod.PATCH_FILE -> Capability.INSTALL_PATCH
+            InstallMethod.DIRECT -> Capability.INSTALL_DIRECT
+            InstallMethod.INACTIVE_SLOT -> Capability.INSTALL_INACTIVE_SLOT
+        }
+        val s = scripts
+        if (s == null || capability !in capabilities) return refuse("install")
+        if (!validPath(options.engineZip)) return refuse("Invalid package path", EXIT_INVALID)
+        val image = options.sourceImage
+        if (options.method == InstallMethod.PATCH_FILE && (image == null || !validPath(image))) {
+            return refuse("Invalid boot image path", EXIT_INVALID)
+        }
+        return s.install(options)
+    }
+
+    override fun restoreStock(engineZip: String): Flow<ShellEvent> =
+        scriptFlow(Capability.RESTORE_STOCK, "restore stock", engineZip) { it.restore(engineZip) }
+
+    override fun uninstall(engineZip: String): Flow<ShellEvent> =
+        scriptFlow(Capability.UNINSTALL, "uninstall", engineZip) { it.uninstall(engineZip) }
+
+    override fun fixEnvironment(engineZip: String): Flow<ShellEvent> =
+        scriptFlow(Capability.FIX_ENVIRONMENT, "fix environment", engineZip) { it.fixEnvironment(engineZip) }
+
+    private fun scriptFlow(
+        capability: Capability,
+        what: String,
+        engineZip: String,
+        run: (MagiskScripts) -> Flow<ShellEvent>,
+    ): Flow<ShellEvent> {
+        val s = scripts
+        if (s == null || capability !in capabilities) return refuse(what)
+        if (!validPath(engineZip)) return refuse("Invalid package path", EXIT_INVALID)
+        return run(s)
+    }
+
+    private fun validPath(path: String) = runCatching { Quote.path(path) }.isSuccess
 
     // Reboot ---------------------------------------------------------------------------------
 

@@ -8,6 +8,7 @@
       "repo": "topjohnwu/Magisk",
       "releasesUrl": "https://api.github.com/repos/topjohnwu/Magisk/releases",
       "assetPattern": "Magisk-v*.apk",
+      "signerSha256": "b4cb83b4dad99f997dbe872f013aa16c14eec41d167021f371f7e1330f273ee6",
       "tested": { "min": "31.1", "max": "31.1" }
     },
     {

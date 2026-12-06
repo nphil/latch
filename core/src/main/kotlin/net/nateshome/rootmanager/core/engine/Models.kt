@@ -132,6 +132,20 @@ data class SuLogEntry(
 @Serializable
 data class RefusedAttempt(val uid: Int, val timeMillis: Long)
 
+/**
+ * Where the engine logs a refused root request and how to read the app's uid out of a line:
+ * [uidRegex] must have the uid as its first group. The app writes it into the Ask helper's config.
+ */
+data class RefusedLogSpec(val path: String, val uidRegex: String) {
+    init {
+        require(path.startsWith("/") && ".." !in path) { "path must be absolute" }
+        require(Regex(uidRegex).toPattern().matcher("").groupCount() >= 1) { "uidRegex needs a uid group" }
+    }
+
+    /** The uid in [line], or null when it is not a refusal. */
+    fun uidOf(line: String): Int? = Regex(uidRegex).find(line)?.groupValues?.get(1)?.toIntOrNull()
+}
+
 enum class RebootTarget { SYSTEM, SOFT, RECOVERY, BOOTLOADER, DOWNLOAD, SAFE_MODE }
 
 /** How to install the engine. Direct and inactive-slot write a partition (needs hold-to-confirm). */
@@ -152,6 +166,30 @@ data class InstallOptions(
     val keepVerity: Boolean = false,
     val keepForceEncrypt: Boolean = false,
     val recoveryMode: Boolean = false,
+)
+
+/** One boot partition: [partition] is its name (`init_boot_b`), [device] the block device path, [slot] `_a`, `_b` or empty. */
+data class BootImage(val partition: String, val device: String, val slot: String)
+
+/** Whether the engine's stock backup of the boot image exists. [location] is its folder; [others] are other backup folders found. */
+data class BackupState(val present: Boolean, val location: String = "", val others: List<String> = emptyList())
+
+/** Install options the device itself suggests. */
+data class InstallDefaults(
+    val keepVerity: Boolean = false,
+    val keepForceEncrypt: Boolean = false,
+    val recoveryMode: Boolean = false,
+)
+
+/**
+ * What a boot image write would touch. [active] is the running slot's image; [inactive] is the other
+ * slot's (null when the device is not A/B).
+ */
+data class BootTarget(
+    val active: BootImage,
+    val inactive: BootImage?,
+    val backup: BackupState,
+    val defaults: InstallDefaults = InstallDefaults(),
 )
 
 /** Setting keys and value meanings used by [RootEngine.settings]. Values are the engine's own ints. */

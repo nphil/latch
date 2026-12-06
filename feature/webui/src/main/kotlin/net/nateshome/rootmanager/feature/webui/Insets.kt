@@ -3,7 +3,7 @@
  *
  * Derived from the KernelSU manager's Insets.kt (https://github.com/tiann/KernelSU), which in
  * turn comes from WebUI-X-Portable (https://github.com/MMRLApp/WebUI-X-Portable).
- * Copyright (C) KernelSU and MMRL contributors, licensed GPL-3.0. Adapted for Latch.
+ * Copyright (C) KernelSU and MMRL contributors, licensed GPL-3.0. Adapted for this app.
  */
 package net.nateshome.rootmanager.feature.webui
 

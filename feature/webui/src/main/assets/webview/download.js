@@ -1,7 +1,7 @@
 /*
  * Ported from the KernelSU manager (https://github.com/tiann/KernelSU),
  * manager/app/src/main/assets/webview/download.js. Copyright (C) KernelSU contributors, GPL-3.0.
- * Adapted for Latch: unchanged except for this notice.
+ * Adapted for this app: unchanged except for this notice.
  */
 (function() {
     if (window.ksu_download_enabled) return;

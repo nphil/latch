@@ -21,11 +21,20 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import net.nateshome.rootmanager.ui.components.Space
@@ -86,13 +95,54 @@ fun AskWindow(
 				AppIconSlot(request.icon)
 				Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.S1)) {
 					Text(request.appLabel, style = MaterialTheme.typography.headlineSmall, color = colors.onSurface)
-					Text(request.packageName, style = MonoTextStyle, color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+					PackageLine(request.packageName)
 				}
 			}
 			when (phase) {
 				is AskPhase.Asking -> AskingBody(request, phase, remember, onRememberChange, onChoice)
 				is AskPhase.Allowed -> AllowedBody(request, phase, onReopen, onClose)
 			}
+		}
+	}
+}
+
+/**
+ * The first package on one line, whole where it fits. Apps sharing a uid arrive as a comma list:
+ * the rest collapse into a "+N" chip that expands to every package.
+ */
+@Composable
+private fun PackageLine(packageText: String) {
+	val colors = MaterialTheme.colorScheme
+	val all = remember(packageText) { packageText.split(',').map { it.trim() }.filter { it.isNotEmpty() } }
+	var expanded by rememberSaveable { mutableStateOf(false) }
+	Column(verticalArrangement = Arrangement.spacedBy(Space.S1)) {
+		Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.S2)) {
+			Text(
+				all.firstOrNull().orEmpty(), Modifier.weight(1f, fill = false),
+				style = MonoTextStyle, color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis
+			)
+			if (all.size > 1) {
+				Surface(
+					onClick = { expanded = !expanded },
+					shape = CircleShape,
+					color = colors.secondaryContainer,
+					modifier = Modifier.minimumInteractiveComponentSize().semantics {
+						contentDescription = "${all.size - 1} more packages"
+						stateDescription = if (expanded) "Expanded" else "Collapsed"
+					}
+				) {
+					Text(
+						"+${all.size - 1}",
+						Modifier.padding(horizontal = Space.S3, vertical = Space.S1),
+						style = MaterialTheme.typography.labelLarge,
+						color = colors.onSecondaryContainer,
+						maxLines = 1
+					)
+				}
+			}
+		}
+		if (expanded) {
+			all.drop(1).forEach { Text(it, style = MonoTextStyle, color = colors.onSurfaceVariant) }
 		}
 	}
 }

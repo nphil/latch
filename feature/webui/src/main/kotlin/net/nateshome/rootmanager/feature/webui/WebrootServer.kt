@@ -3,7 +3,7 @@
  *
  * Derived from the KernelSU manager's SuFilePathHandler.java (https://github.com/tiann/KernelSU)
  * and WebUI X's WebrootPathHandler.kt (https://github.com/MMRLApp/WebUI-X-Portable),
- * Copyright (C) KernelSU and MMRL contributors, licensed GPL-3.0. Adapted for Latch: files are
+ * Copyright (C) KernelSU and MMRL contributors, licensed GPL-3.0. Adapted for this app: files are
  * read through [RootShell]; a requested path must resolve (symlinks included) to a regular file
  * inside the module's own `webroot/`.
  */
@@ -44,19 +44,19 @@ object WebrootCommands {
     fun readFile(root: String, rel: String): String {
         val r = Quote.arg(root)
         val f = Quote.arg("$root/$rel")
-        return "r=\$(readlink -f -- $r) && f=\$(readlink -f -- $f) && " +
+        return "(r=\$(readlink -f -- $r) && f=\$(readlink -f -- $f) && " +
             "case \"\$f\" in \"\$r\"/*) " +
             "if [ -f \"\$f\" ] && [ \"\$(stat -c %s \"\$f\")\" -le $MAX_FILE_BYTES ]; then base64 -w0 < \"\$f\" || exit $EXIT_MISSING; else exit $EXIT_MISSING; fi ;; " +
-            "*) exit $EXIT_OUTSIDE ;; esac"
+            "*) exit $EXIT_OUTSIDE ;; esac)"
     }
 
     /** Names (relative to [configDir]) of the custom `style/`, `js/head/` and `js/body/` files, one per line. */
     fun listCustomFiles(configDir: String): String =
-        "cd ${Quote.arg(configDir)} 2>/dev/null || exit 0; " +
+        "(cd ${Quote.arg(configDir)} 2>/dev/null || exit 0; " +
             "for d in style js/head js/body; do [ -d \"\$d\" ] || continue; " +
-            "for f in \"\$d\"/*; do [ -f \"\$f\" ] && echo \"\$f\"; done; done"
+            "for f in \"\$d\"/*; do [ -f \"\$f\" ] && echo \"\$f\"; done; done)"
 
-    /** Prints `webroot/config.json` of the module; exit status tells whether it exists. */
+    /** Prints the file at [path]; the exit status tells whether it exists. */
     fun readText(path: String): String = "[ -f ${Quote.arg(path)} ] && cat ${Quote.arg(path)}"
 }
 
@@ -120,7 +120,7 @@ class WebrootServer(
         val bodyEnd = StringBuilder()
         if (config.autoAddInsets) {
             onInsetsRequested()
-            head.append("<!-- Latch: insets -->\n<style type=\"text/css\">\n").append(insets().css).append("\n</style>")
+            head.append("<!-- host: insets -->\n<style type=\"text/css\">\n").append(insets().css).append("\n</style>")
         }
         val custom = customTags()
         head.append(custom.first)

@@ -1,0 +1,250 @@
+#!/system/bin/sh
+# Root request helper (module rootmanager_helper). POSIX sh, runs as root under the engine's busybox ash.
+#
+# Follows the root engine's log. When an app is refused root, the skip rules below run FIRST, and only
+# if none applies does the Ask window open (as root, in the Android user the app belongs to).
+#
+# Skip rules (PLAN D3):
+#   1. not an app uid (app ids 10000..19999 of any user)   -> skip
+#   2. $BASE/deny/<uid> exists (remembered deny)           -> skip
+#   3. a window opened for <uid> less than 60 s ago        -> skip ($BASE/asked/<uid> holds epoch seconds)
+#
+# Config, written by the app for the active engine: $BASE/ask.conf, one key=value per line.
+#   log=/cache/magisk.log                    log file to follow (absolute path)
+#   pattern=su: request rejected (<uid>)     text of a refused line; <uid> marks the digits of the uid
+#   app=net.nateshome.rootmanager            application id that owns the Ask activity
+#
+# The log is polled (cheap stat, sleep between polls) instead of `tail -F`, so it behaves the same on
+# every busybox/toybox build and survives rotation (new inode) and truncation (smaller size).
+
+BASE=${ASK_BASE:-/data/adb/rootmanager}
+CONF=${ASK_CONF:-$BASE/ask.conf}
+AM=${ASK_AM:-am}
+POLL=${ASK_POLL:-2}
+WINDOW=60
+ACTIVITY=net.nateshome.rootmanager.feature.ask.AskActivity
+
+DEF_LOG=/cache/magisk.log
+DEF_PATTERN='su: request rejected (<uid>)'
+DEF_APP=net.nateshome.rootmanager
+
+LOG=$DEF_LOG
+PATTERN=$DEF_PATTERN
+APP=$DEF_APP
+PRE=
+POST=
+
+now() {
+	date +%s
+}
+
+note() {
+	printf '%s %s\n' "$(now)" "$*" >> "$BASE/helper.log" 2>/dev/null
+}
+
+# load_conf: sets LOG, PATTERN, APP, PRE, POST. Missing or invalid values keep the Magisk defaults.
+load_conf() {
+	LOG=$DEF_LOG
+	PATTERN=$DEF_PATTERN
+	APP=$DEF_APP
+	if [ -r "$CONF" ]; then
+		while IFS= read -r l || [ -n "$l" ]; do
+			case $l in
+				log=/*) LOG=${l#log=} ;;
+				pattern=*'<uid>'*) PATTERN=${l#pattern=} ;;
+				app=*)
+					a=${l#app=}
+					case $a in
+						'' | *[!A-Za-z0-9._]*) ;;
+						*) APP=$a ;;
+					esac
+					;;
+			esac
+		done < "$CONF"
+	fi
+	PRE=${PATTERN%%'<uid>'*}
+	POST=${PATTERN#*'<uid>'}
+}
+
+# app_uid UID: digits only, no leading zeros (printed), at most 9 digits, app id 10000..19999.
+app_uid() {
+	case $1 in
+		'' | *[!0-9]*) return 1 ;;
+	esac
+	[ "${#1}" -le 9 ] || return 1
+	_id=$(($1 % 100000))
+	[ "$_id" -ge 10000 ] && [ "$_id" -le 19999 ]
+}
+
+# start_window UID: opens the Ask activity as root for the user that owns the uid.
+start_window() {
+	_user=$(($1 / 100000))
+	_to=
+	if command -v timeout > /dev/null 2>&1; then
+		_to="timeout 15"
+	fi
+	# stdin is the log stream of read_chunk: keep am away from it.
+	# shellcheck disable=SC2086
+	_out=$($_to "$AM" start --user "$_user" -n "$APP/$ACTIVITY" --ei uid "$1" 2>&1 < /dev/null)
+	_rc=$?
+	case $_out in
+		*Error* | *Exception*) _rc=1 ;;
+	esac
+	if [ "$_rc" -ne 0 ]; then
+		# Let the next refused attempt try again instead of waiting out the 60 s rule.
+		rm -f "$BASE/asked/$1"
+		note "start failed uid=$1 user=$_user rc=$_rc: $(printf '%s' "$_out" | head -n 1)"
+	else
+		note "asked uid=$1 user=$_user"
+	fi
+	return 0
+}
+
+# handle_uid UID: applies the skip rules, then opens the window.
+handle_uid() {
+	_u=$1
+	while :; do
+		case $_u in
+			0?*) _u=${_u#0} ;;
+			*) break ;;
+		esac
+	done
+	app_uid "$_u" || return 0
+	[ -e "$BASE/deny/$_u" ] && return 0
+	_t=$(now)
+	_last=
+	if [ -r "$BASE/asked/$_u" ]; then
+		read -r _last < "$BASE/asked/$_u"
+	fi
+	case $_last in
+		'' | *[!0-9]*) _last= ;;
+	esac
+	if [ -n "$_last" ]; then
+		_d=$((_t - _last))
+		if [ "$_d" -ge 0 ] && [ "$_d" -lt "$WINDOW" ]; then
+			return 0
+		fi
+	fi
+	mkdir -p "$BASE/asked"
+	printf '%s\n' "$_t" > "$BASE/asked/$_u"
+	start_window "$_u"
+}
+
+# handle_line LINE: acts on a refused-attempt line, ignores everything else.
+handle_line() {
+	case $1 in
+		*"$PRE"*) ;;
+		*) return 0 ;;
+	esac
+	_rest=${1#*"$PRE"}
+	_n=${_rest%%[!0-9]*}
+	[ -n "$_n" ] || return 0
+	case ${_rest#"$_n"} in
+		"$POST"*) ;;
+		*) return 0 ;;
+	esac
+	handle_uid "$_n"
+}
+
+# read_chunk FROM TO: runs handle_line on the log bytes [FROM, TO).
+read_chunk() {
+	tail -c "+$(($1 + 1))" "$LOG" 2> /dev/null | head -c "$(($2 - $1))" |
+		while IFS= read -r _line || [ -n "$_line" ]; do
+			handle_line "$_line"
+		done
+}
+
+INO=
+OFF=0
+SKIP_HISTORY=1
+CUR_LOG=
+
+# follow_once: reads what was appended to the log since the last call.
+follow_once() {
+	if [ "$LOG" != "$CUR_LOG" ]; then
+		# New log (config changed): its history is not ours to replay.
+		CUR_LOG=$LOG
+		INO=
+		SKIP_HISTORY=1
+	fi
+	_cur=$(stat -c '%i %s' "$LOG" 2> /dev/null) || _cur=
+	if [ -z "$_cur" ]; then
+		# Not there (yet): when it appears, everything in it is new.
+		INO=
+		OFF=0
+		SKIP_HISTORY=0
+		return 0
+	fi
+	# shellcheck disable=SC2086
+	set -- $_cur
+	_ino=$1
+	_size=$2
+	case $_size in
+		'' | *[!0-9]*) return 0 ;;
+	esac
+	if [ -z "$INO" ]; then
+		if [ "$SKIP_HISTORY" = 1 ]; then
+			OFF=$_size
+		else
+			OFF=0
+		fi
+	elif [ "$_ino" != "$INO" ] || [ "$_size" -lt "$OFF" ]; then
+		# Rotated (new file) or truncated: start at the top of what is there now.
+		OFF=0
+	fi
+	SKIP_HISTORY=0
+	INO=$_ino
+	if [ "$_size" -gt "$OFF" ]; then
+		read_chunk "$OFF" "$_size"
+		OFF=$_size
+	fi
+}
+
+# single_instance: false when another copy of this script is already running.
+single_instance() {
+	_pidf=$BASE/helper.pid
+	if [ -r "$_pidf" ]; then
+		read -r _old < "$_pidf"
+		case $_old in
+			'' | *[!0-9]*) ;;
+			*)
+				if [ "$_old" != "$$" ] && [ -r "/proc/$_old/cmdline" ] &&
+					grep -q rootmanager_helper "/proc/$_old/cmdline" 2> /dev/null; then
+					return 1
+				fi
+				;;
+		esac
+	fi
+	printf '%s\n' "$$" > "$_pidf"
+}
+
+wait_boot() {
+	command -v getprop > /dev/null 2>&1 || return 0
+	_n=0
+	while [ "$(getprop sys.boot_completed)" != 1 ] && [ "$_n" -lt 200 ]; do
+		sleep 3
+		_n=$((_n + 1))
+	done
+}
+
+main() {
+	mkdir -p "$BASE/asked" "$BASE/deny" 2> /dev/null
+	chmod 700 "$BASE" 2> /dev/null
+	single_instance || exit 0
+	# New boot: nothing was asked yet. Keep the log small.
+	rm -f "$BASE/asked/"* 2> /dev/null
+	if [ -f "$BASE/helper.log" ] && [ "$(wc -c < "$BASE/helper.log")" -gt 65536 ]; then
+		: > "$BASE/helper.log"
+	fi
+	wait_boot
+	while :; do
+		load_conf
+		follow_once
+		sleep "$POLL"
+	done
+}
+
+# Tests source this file to call the functions above.
+if [ -z "${ASK_LIB_ONLY:-}" ]; then
+	main
+fi

@@ -1,6 +1,11 @@
 package net.nateshome.rootmanager.core.fake
 
+import net.nateshome.rootmanager.core.apps.AppInfo
+import net.nateshome.rootmanager.core.engine.BackupState
+import net.nateshome.rootmanager.core.engine.BootImage
+import net.nateshome.rootmanager.core.engine.BootTarget
 import net.nateshome.rootmanager.core.engine.DenyEntry
+import net.nateshome.rootmanager.core.engine.InstallDefaults
 import net.nateshome.rootmanager.core.engine.EngineStatus
 import net.nateshome.rootmanager.core.engine.Grant
 import net.nateshome.rootmanager.core.engine.LogLevel
@@ -38,6 +43,7 @@ object FakeData {
 
     val magiskSettings: Map<String, Int> = mapOf(
         SettingKey.ZYGISK to 1,
+        SettingKey.ROOT_ACCESS to 3,
         SettingKey.BOOTLOOP to 0,
         SettingKey.MULTIUSER_MODE to 0,
         SettingKey.MOUNT_NAMESPACE to 1,
@@ -96,6 +102,25 @@ object FakeData {
         Grant(10357, listOf("com.example.probe"), Policy.DENY),
     )
 
+    /** Apps for the grants and DenyList rows: shared uid (10322), a second user (1010402), system and core. */
+    val apps = listOf(
+        AppInfo("com.termux", "Terminal", 10350, installTime = 100, updateTime = 400),
+        AppInfo("com.example.shell", "Shell Tools", 10328, installTime = 200, updateTime = 200),
+        AppInfo("com.example.files", "Files", 10322, installTime = 300, updateTime = 300),
+        AppInfo("com.example.files.pro", "Files Pro", 10322, installTime = 301, updateTime = 301),
+        AppInfo("com.example.backup", "Backup", 10323, installTime = 150, updateTime = 500),
+        AppInfo("com.example.tweaker", "Tweaker", 10324, installTime = 50, updateTime = 60),
+        AppInfo("com.example.adblock", "Ad Block", 10291),
+        AppInfo("com.example.probe", "Probe", 10357),
+        AppInfo("com.example.bank", "Bank", 10400, processes = listOf("com.example.bank", "com.example.bank:service", "com.example.bank:push")),
+        AppInfo("com.example.wallet", "Wallet", 10401),
+        AppInfo("com.example.maps", "Maps", 10402),
+        AppInfo("com.example.maps", "Maps", 1010402),
+        AppInfo("com.example.mail", "Mail", 10403),
+        AppInfo("com.android.settings", "Settings", 1000, isSystem = true),
+        AppInfo("android", "Android System", 1000, isSystem = true, isCore = true),
+    )
+
     val denyList = listOf(
         DenyEntry("com.example.bank", "com.example.bank"),
         DenyEntry("com.example.bank", "com.example.bank:service"),
@@ -150,6 +175,13 @@ object FakeData {
     )
 
     /** Console lines for a module action or install. */
+    val bootTarget = BootTarget(
+        active = BootImage("init_boot_b", "/dev/block/by-name/init_boot_b", "_b"),
+        inactive = BootImage("init_boot_a", "/dev/block/by-name/init_boot_a", "_a"),
+        backup = BackupState(true, "/data/magisk_backup_5f3c0a1d2e9b8c7a6d5e4f3a2b1c0d9e8f7a6b5c", emptyList()),
+        defaults = InstallDefaults(keepVerity = true),
+    )
+
     fun consoleLines(title: String): List<String> = listOf(
         "- $title",
         "- Checking environment",

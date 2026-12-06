@@ -66,18 +66,27 @@ interface RootEngine {
     /** REFUSED_ATTEMPTS: hot stream, one item per refused request. */
     fun refusedAttempts(): Flow<RefusedAttempt>
 
+    /** Where refused requests are logged, or null when the engine has no such log (no REFUSED_ATTEMPTS). */
+    val refusedLogSpec: RefusedLogSpec?
+
     // Engine install, repair, removal (official scripts only; boot image writes need hold-to-confirm)
     /** INSTALL_PATCH, INSTALL_DIRECT or INSTALL_INACTIVE_SLOT by [InstallOptions.method]. */
     fun install(options: InstallOptions): Flow<ShellEvent>
 
-    /** RESTORE_STOCK */
-    fun restoreStock(): Flow<ShellEvent>
+    /**
+     * What the boot image flows would write, read from the device: partition and slot, stock backup
+     * state and the install defaults. Reads only; needs any of the install, restore, uninstall or fix capabilities.
+     */
+    suspend fun bootTarget(): Outcome<BootTarget>
+
+    /** RESTORE_STOCK. [engineZip] is the official engine package the script runs from. */
+    fun restoreStock(engineZip: String): Flow<ShellEvent>
 
     /** UNINSTALL */
-    fun uninstall(): Flow<ShellEvent>
+    fun uninstall(engineZip: String): Flow<ShellEvent>
 
     /** FIX_ENVIRONMENT */
-    fun fixEnvironment(): Flow<ShellEvent>
+    fun fixEnvironment(engineZip: String): Flow<ShellEvent>
 
     // Reboot (SYSTEM always; REBOOT_SOFT, REBOOT_SAFE_MODE by capability; no EDL by decision)
     suspend fun reboot(target: RebootTarget): Outcome<Unit>

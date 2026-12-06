@@ -3,7 +3,7 @@
  *
  * Derived from the KernelSU manager's WebUI host (https://github.com/tiann/KernelSU,
  * manager/app/src/main/java/me/weishu/kernelsu/ui/webui/), Copyright (C) KernelSU contributors,
- * licensed GPL-3.0. Adapted for Latch.
+ * licensed GPL-3.0. Adapted for this app.
  */
 package net.nateshome.rootmanager.feature.webui
 

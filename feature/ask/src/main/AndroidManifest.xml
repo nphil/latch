@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+	<!-- The asking app can be any installed app, in any user. -->
+	<uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
+	<!-- Hides other apps' overlay windows while the Ask window is up (Android 12+). -->
+	<uses-permission android:name="android.permission.HIDE_OVERLAY_WINDOWS" />
+	<!-- Allowed/denied notices in the status bar; without it they fall back to a toast. -->
+	<uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+
+	<application>
+		<!-- Not exported: the helper module starts it as root with `am start`. -->
+		<activity
+			android:name=".AskActivity"
+			android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|uiMode|density|fontScale|layoutDirection|locale"
+			android:excludeFromRecents="true"
+			android:exported="false"
+			android:launchMode="singleTask"
+			android:taskAffinity="net.nateshome.rootmanager.ask"
+			android:theme="@style/Theme.Ask" />
+	</application>
+</manifest>

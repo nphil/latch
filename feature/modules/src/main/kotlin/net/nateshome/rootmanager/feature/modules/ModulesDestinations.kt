@@ -1,0 +1,116 @@
+package net.nateshome.rootmanager.feature.modules
+
+import android.content.ContentResolver
+import android.net.Uri
+import android.provider.OpenableColumns
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import net.nateshome.rootmanager.core.OpError
+import net.nateshome.rootmanager.core.Outcome
+import net.nateshome.rootmanager.ui.components.Loadable
+import net.nateshome.rootmanager.ui.icons.AppIcons
+import net.nateshome.rootmanager.ui.shell.Destinations
+
+/** The Modules place of the app shell. Wire one of these per [ModulesViewModel]. */
+object ModulesDestinations {
+	/** The shell destination id this screen fills. */
+	const val ID = Destinations.MODULES
+
+	@Composable
+	fun Content(viewModel: ModulesViewModel, modifier: Modifier = Modifier, initialKey: String? = null) {
+		val state by viewModel.state.collectAsState()
+		val console by viewModel.console.collectAsState()
+		val context = LocalContext.current
+		val resolver = context.contentResolver
+		val scope = rememberCoroutineScope()
+		var picked by remember { mutableStateOf<List<Uri>>(emptyList()) }
+
+		val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { picked = it }
+		val saver = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
+			if (uri != null) {
+				val text = viewModel.logText()
+				scope.launch(Dispatchers.IO) {
+					resolver.openOutputStream(uri)?.use { it.write(text.toByteArray()) }
+				}
+			}
+		}
+
+		ModulesContent(
+			state, console, modifier,
+			initialSelectedKey = initialKey?.let { id ->
+				(state as? Loadable.Ready)?.value?.items?.firstOrNull { it.id == id }?.key
+			},
+			actions = ModulesActions(
+				onFilter = viewModel::setFilter,
+				onToggle = viewModel::setEnabled,
+				onRemove = viewModel::setRemoved,
+				onRunAction = viewModel::runAction,
+				onUpdate = viewModel::update,
+				onOpenWebUi = viewModel::openWebUi,
+				onOpenScope = viewModel::openScope,
+				onInstallFromFile = { picker.launch(ZIP_TYPES) },
+				onBrowse = viewModel::browse,
+				onRefresh = viewModel::refresh,
+				onReboot = viewModel::reboot,
+				onDismissMessage = viewModel::dismissMessage,
+				onOpenConsole = viewModel::openConsole,
+				onCloseConsole = viewModel::closeConsole,
+				onSelectJob = viewModel::selectJob,
+				onSort = viewModel::setSort,
+				onReverse = viewModel::toggleReverse,
+				onPinUpdates = viewModel::setPinUpdates,
+				onPinEnabled = viewModel::setPinEnabled,
+				onToggleSelect = viewModel::toggleSelect,
+				onClearSelection = viewModel::clearSelection,
+				onBulkEnable = viewModel::setSelectedEnabled,
+				onSaveLog = { saver.launch(viewModel.logFileName()) },
+			),
+		)
+
+		if (picked.isNotEmpty()) {
+			val sources = remember(picked) { picked.map { zipSource(resolver, it) } }
+			AlertDialog(
+				onDismissRequest = { picked = emptyList() },
+				icon = { Icon(AppIcons.Download, null) },
+				title = { Text(if (sources.size == 1) "Install module?" else "Install ${sources.size} modules?") },
+				text = { Text(sources.joinToString("\n") { it.name }) },
+				confirmButton = {
+					TextButton(onClick = { viewModel.enqueueInstall(sources); picked = emptyList() }) { Text("Install") }
+				},
+				dismissButton = { TextButton(onClick = { picked = emptyList() }) { Text("Cancel") } },
+			)
+		}
+	}
+
+	private val ZIP_TYPES = arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream")
+}
+
+/** A picked content URI as an install source: shows its file name, copies its bytes to the cache file. */
+fun zipSource(resolver: ContentResolver, uri: Uri): ZipSource {
+	val name = resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
+		if (it.moveToFirst()) it.getString(0) else null
+	} ?: uri.lastPathSegment ?: "module.zip"
+	return ZipSource(name) { dest ->
+		withContext(Dispatchers.IO) {
+			val input = resolver.openInputStream(uri) ?: return@withContext Outcome.err(OpError.Failed("Could not open $name"))
+			input.use { i -> dest.outputStream().use { o -> i.copyTo(o) } }
+			Outcome.unit
+		}
+	}
+}

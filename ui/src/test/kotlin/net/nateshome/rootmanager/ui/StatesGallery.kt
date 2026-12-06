@@ -25,7 +25,6 @@ import net.nateshome.rootmanager.ui.components.SectionCard
 import net.nateshome.rootmanager.ui.components.StaleBanner
 import net.nateshome.rootmanager.ui.components.StatusKind
 import net.nateshome.rootmanager.ui.components.StatusPill
-import net.nateshome.rootmanager.ui.screens.HomeScreen
 import net.nateshome.rootmanager.ui.shell.Destinations
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -73,12 +72,4 @@ class StatesGallery : ScreenshotTest("phone") {
 
 	@Test fun gallery_light() = shoot("states", "components", false) { Gallery() }
 	@Test fun gallery_dark() = shoot("states", "components", true) { Gallery() }
-
-	@Test fun homeError_dark() = shoot("states", "home-error", true) {
-		InShell(Destinations.HOME) { HomeScreen(Loadable.Error("Could not reach the root service.")) }
-	}
-
-	@Test fun homeStale_light() = shoot("states", "home-stale", false) {
-		InShell(Destinations.HOME) { HomeScreen(Loadable.Ready(Fixtures.home(), staleAge = "14 min ago")) }
-	}
 }

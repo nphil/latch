@@ -34,5 +34,6 @@ include(
 	":adapter:magisk", ":adapter:vector",
 	":feature:root", ":feature:modules", ":feature:xposed", ":feature:discover",
 	":feature:webui", ":feature:ask", ":feature:engines",
+	":tools:rootprobe",
 	":app",
 )

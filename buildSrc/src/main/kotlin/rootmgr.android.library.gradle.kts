@@ -19,6 +19,8 @@ configure<LibraryExtension> {
 		sourceCompatibility = JavaVersion.VERSION_17
 		targetCompatibility = JavaVersion.VERSION_17
 	}
+	// Screenshot harnesses read ViewModel state directly; lint guards shipped code only.
+	lint.ignoreTestSources = true
 }
 
 configure<KotlinAndroidProjectExtension> {

@@ -1,0 +1,105 @@
+package net.nateshome.rootmanager.feature.root
+
+import net.nateshome.rootmanager.core.apps.InstalledApps
+import androidx.activity.compose.BackHandler
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.lifecycle.viewmodel.compose.viewModel
+import net.nateshome.rootmanager.core.data.AuditLog
+import net.nateshome.rootmanager.core.engine.RootEngine
+import net.nateshome.rootmanager.ui.shell.Destinations
+
+/**
+ * What the Root destination needs from the app. [saveText] stores a log (name, text) where the
+ * user picks; [authenticate] asks for the device lock before root is allowed or revoked.
+ */
+class RootEnvironment(
+	val engine: RootEngine,
+	val audit: AuditLog,
+	val apps: InstalledApps,
+	val saveText: (name: String, text: String) -> Unit = { _, _ -> },
+	val authenticate: suspend () -> Boolean = { true },
+	val clockMillis: () -> Long = System::currentTimeMillis
+)
+
+/** A screen of the Root tab, for deep links. */
+enum class RootSection { ROOT, PICKER, DENYLIST, SETTINGS, LOGS }
+
+/** The Root tab of the app shell. */
+object RootDestinations {
+	/** Id of the shell destination this entry serves. */
+	const val ID: String = Destinations.ROOT
+
+	/**
+	 * Root list and detail (list-detail panes), with the picker, DenyList, engine settings and
+	 * logs one step in. System Back returns to the list.
+	 */
+	@Composable
+	fun Content(
+		env: RootEnvironment,
+		modifier: Modifier = Modifier,
+		initialUid: Int? = null,
+		initialScreen: RootSection = RootSection.ROOT
+	) {
+		var section by rememberSaveable { mutableStateOf(initialScreen) }
+		var openUid by rememberSaveable { mutableStateOf(initialUid) }
+		LaunchedEffect(section) { if (section != RootSection.ROOT) openUid = null }
+		BackHandler(enabled = section != RootSection.ROOT) { section = RootSection.ROOT }
+		val back = { section = RootSection.ROOT }
+		when (section) {
+			RootSection.ROOT -> {
+				val vm = viewModel<RootViewModel>(key = "rm-root", factory = RootViewModel.factory(env.engine, env.audit, env.apps, env.clockMillis, env.authenticate))
+				val state by vm.state.collectAsState()
+				RootScreen(
+					state, modifier, initialSelectedUid = openUid, actions =
+					RootActions(
+						onAllow = vm::setAllowed, onRestrict = vm::setRestricted, onExpiry = vm::setExpiry,
+						onLogging = vm::setLogging, onNotify = vm::setNotify, onRevoke = vm::revoke,
+						onAllowRefused = vm::allowRefused, onClearRefused = vm::clearRefused,
+						onAdd = { section = RootSection.PICKER }, onOpenDenyList = { section = RootSection.DENYLIST },
+						onOpenSettings = { section = RootSection.SETTINGS }, onOpenLogs = { section = RootSection.LOGS },
+						onRefresh = vm::refresh
+					)
+				)
+			}
+			RootSection.PICKER -> {
+				val vm = viewModel<GrantPickerViewModel>(key = "rm-root-picker", factory = GrantPickerViewModel.factory(env.engine, env.audit, env.apps, env.clockMillis, env.authenticate))
+				val state by vm.state.collectAsState()
+				GrantPickerScreen(state, modifier, PickerActions(vm::setQuery, vm::setShowSystem, { vm.grant(it, back) }, back))
+			}
+			RootSection.DENYLIST -> {
+				val vm = viewModel<DenyListViewModel>(key = "rm-root-deny", factory = DenyListViewModel.factory(env.engine, env.audit, env.apps, env.clockMillis))
+				val state by vm.state.collectAsState()
+				DenyListScreen(
+					state, modifier,
+					DenyActions(vm::setQuery, vm::setShowSystem, vm::setShowCore, vm::setSort, vm::setReverse, vm::setApp, vm::setProcess, vm::refresh, back)
+				)
+			}
+			RootSection.SETTINGS -> {
+				val vm = viewModel<SettingsViewModel>(key = "rm-root-settings", factory = SettingsViewModel.factory(env.engine, env.audit, env.clockMillis))
+				val state by vm.state.collectAsState()
+				EngineSettingsScreen(
+					state, modifier,
+					SettingsActions(
+						vm::setZygisk, vm::setDenylistEnforced, vm::setRootAccess, vm::setMultiuser, vm::setMountNamespace,
+						vm::setRestrictNew, vm::setSuNotification, vm::createHosts, vm::reboot, vm::refresh, back
+					)
+				)
+			}
+			RootSection.LOGS -> {
+				val vm = viewModel<LogsViewModel>(key = "rm-root-logs", factory = LogsViewModel.factory(env.engine, env.audit, env.clockMillis))
+				val state by vm.state.collectAsState()
+				LogsScreen(
+					state, modifier,
+					LogsActions(vm::select, { env.saveText(vm.exportName(), vm.exportText()) }, vm::clear, vm::refresh, back)
+				)
+			}
+		}
+	}
+}

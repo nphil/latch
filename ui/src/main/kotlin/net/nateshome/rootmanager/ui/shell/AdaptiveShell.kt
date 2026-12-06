@@ -61,6 +61,10 @@ object Destinations {
 	const val XPOSED = "xposed"
 	const val SETTINGS = "settings"
 
+	/** Not tabs: Discover opens from Modules > Browse, Engines from Home's engine cards. */
+	const val DISCOVER = "discover"
+	const val ENGINES = "engines"
+
 	val all = listOf(
 		ShellDestination(HOME, "Home", AppIcons.Home),
 		ShellDestination(ROOT, "Root", AppIcons.Root),

@@ -67,7 +67,8 @@ class EngineCatalogTest {
             """{"schema":1,"future":true,"plugins":[{"id":"a","kind":"engine","name":"A","repo":"o/a","releasesUrl":"u","assetPattern":"*","tested":{"min":"1","max":"2"},"signerSha256":"ab12","extra":1}]}""",
         )
         assertEquals("ab12", c.entry("a")!!.signerSha256)
-        assertNull(catalog.entry("magisk")!!.signerSha256)
+        assertNull(catalog.entry("vector")!!.signerSha256)
+        assertNotNull(catalog.entry("magisk")!!.signerSha256)
     }
 
     @Test fun registryOnlyAcceptsAdaptersListedInCatalog() {

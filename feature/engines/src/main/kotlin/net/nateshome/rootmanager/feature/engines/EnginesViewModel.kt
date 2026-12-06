@@ -1,0 +1,579 @@
+package net.nateshome.rootmanager.feature.engines
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.joinAll
+import kotlinx.coroutines.job
+import kotlinx.coroutines.launch
+import net.nateshome.rootmanager.core.OpError
+import net.nateshome.rootmanager.core.Outcome
+import net.nateshome.rootmanager.core.data.AuditEntry
+import net.nateshome.rootmanager.core.engine.BootImage
+import net.nateshome.rootmanager.core.engine.BootTarget
+import net.nateshome.rootmanager.core.engine.Capability
+import net.nateshome.rootmanager.core.engine.InstallMethod
+import net.nateshome.rootmanager.core.engine.InstallOptions
+import net.nateshome.rootmanager.core.engine.RebootTarget
+import net.nateshome.rootmanager.core.engine.supports
+import net.nateshome.rootmanager.core.registry.PluginEntry
+import net.nateshome.rootmanager.core.registry.PluginKind
+import net.nateshome.rootmanager.core.registry.VersionRange
+import net.nateshome.rootmanager.core.shell.ShellEvent
+import net.nateshome.rootmanager.core.xposed.XposedFramework
+import net.nateshome.rootmanager.ui.components.Loadable
+import net.nateshome.rootmanager.ui.components.StatusKind
+
+/** A short fact on a status card: a glyph-and-word pill. */
+data class Fact(val kind: StatusKind, val text: String)
+
+/** One engine or framework as the overview shows it. */
+data class PluginCard(
+	val id: String,
+	val name: String,
+	val kind: PluginKind,
+	val installed: Boolean,
+	val version: String,
+	val facts: List<Fact>,
+	val feed: Feed,
+	val latest: Release?,
+	val updateAvailable: Boolean,
+	val tested: VersionRange,
+	val installedTested: TestedState,
+	val latestTested: TestedState,
+	/** SELinux and dex wrapper state of a framework, when the app could read it. */
+	val health: FrameworkHealth? = null,
+	/** Why the installed version could not be read (no root, adapter error), or null. */
+	val problem: String? = null,
+	/** The Update button is offered (capability-guarded). */
+	val canUpdate: Boolean = false,
+	/** The install, restore, uninstall and fix entries are offered (capability-guarded). */
+	val canManage: Boolean = false
+)
+
+/** The framework health rows of a card. */
+internal fun FrameworkHealth.facts(): List<Fact> = buildList {
+	when (selinux) {
+		SelinuxMode.ENFORCING -> add(Fact(StatusKind.Ok, "SELinux enforcing"))
+		SelinuxMode.PERMISSIVE -> add(Fact(StatusKind.Warn, "SELinux permissive"))
+		SelinuxMode.DISABLED -> add(Fact(StatusKind.Bad, "SELinux disabled"))
+		SelinuxMode.UNKNOWN -> Unit
+	}
+	add(
+		when {
+			wrapperMounted -> Fact(StatusKind.Ok, "Dex wrapper on")
+			inliningDisabled -> Fact(StatusKind.Info, "Dex wrapper off")
+			else -> Fact(StatusKind.Bad, "Dex wrapper off")
+		}
+	)
+}
+
+/** The card once its release list is known. */
+fun PluginCard.withFeed(feed: Feed): PluginCard {
+	val latest = feed.latest
+	return copy(
+		feed = feed,
+		latest = latest,
+		updateAvailable = installed && latest != null && TestedRange.isNewer(latest.version, version),
+		latestTested = latest?.let { TestedRange.of(it.version, tested) } ?: TestedState.UNKNOWN
+	)
+}
+
+/** What may reach a boot image through the confirm screen. */
+enum class WriteOp(val capability: Capability) {
+	DIRECT(Capability.INSTALL_DIRECT),
+	INACTIVE_SLOT(Capability.INSTALL_INACTIVE_SLOT),
+	RESTORE(Capability.RESTORE_STOCK),
+	UNINSTALL(Capability.UNINSTALL)
+}
+
+sealed interface DownloadState {
+	data object Idle : DownloadState
+	data class Downloading(val done: Long, val total: Long) : DownloadState
+	data class Ready(val file: String, val verification: Verification) : DownloadState
+	data class Failed(val reason: String) : DownloadState
+}
+
+/** Install flags the user can change; they start from what the device suggests. */
+data class InstallChoices(
+	val keepVerity: Boolean = false,
+	val keepForceEncrypt: Boolean = false,
+	val recoveryMode: Boolean = false
+)
+
+/** Everything the confirm screen shows and the write will use, fixed when the screen opened. */
+data class BootWrite(
+	val op: WriteOp,
+	val release: Release,
+	val file: String,
+	val verification: Verification,
+	val target: BootTarget,
+	val choices: InstallChoices
+) {
+	/** The partition this operation writes. */
+	val image: BootImage
+		get() = if (op == WriteOp.INACTIVE_SLOT) target.inactive ?: target.active else target.active
+}
+
+sealed interface Page {
+	data object Overview : Page
+
+	/** Download, check and choose what to do with a release of [card]. */
+	data class Package(
+		val card: PluginCard,
+		val release: Release?,
+		val candidates: List<Release>,
+		val download: DownloadState,
+		val choices: InstallChoices,
+		val target: Loadable<BootTarget>?
+	) : Page
+
+	/** D4: one boot image write, nothing happens until it is confirmed. [busy] while the lock check and re-read run. */
+	data class ConfirmWrite(val card: PluginCard, val write: BootWrite, val from: Package, val busy: Boolean = false) : Page
+
+	data class Console(
+		val title: String,
+		val lines: List<String>,
+		val running: Boolean,
+		val exitCode: Int? = null,
+		val canReboot: Boolean = false,
+		val canSoftReboot: Boolean = false
+	) : Page
+}
+
+data class EnginesState(
+	val cards: Loadable<List<PluginCard>> = Loadable.Loading,
+	val page: Page = Page.Overview,
+	val message: String? = null
+)
+
+/**
+ * The Engines destination. Every boot image write goes through [confirmWrite], which only runs
+ * from the confirm page ([requestWrite] opens it and calls no engine method). There is no
+ * "update all": each plugin is updated on its own page.
+ */
+class EnginesViewModel(
+	private val env: EnginesEnvironment,
+	dispatcher: CoroutineDispatcher = Dispatchers.Main.immediate
+) : ViewModel() {
+	private val scope = CoroutineScope(SupervisorJob() + dispatcher)
+	private val engine = env.engine
+	private val framework: XposedFramework? = env.framework
+
+	private val _state = MutableStateFlow(EnginesState())
+	val state: StateFlow<EnginesState> = _state.asStateFlow()
+
+	private var downloadJob: Job? = null
+	private var runJob: Job? = null
+
+	init { refresh() }
+
+	fun consumeMessage() = _state.update { it.copy(message = null) }
+
+	// ---- overview ----
+
+	fun refresh() {
+		scope.launch {
+			val entries = env.catalog.plugins.filter { it.id == engine.id || it.id == framework?.id }
+			val first = entries.map { card(it) }
+			_state.update { it.copy(cards = Loadable.Ready(first)) }
+			val feeds = coroutineScope { entries.map { async { env.updates.feed(it) } }.awaitAll() }
+			_state.update { it.copy(cards = Loadable.Ready(first.mapIndexed { i, c -> c.withFeed(feeds[i]) })) }
+		}
+	}
+
+	private suspend fun card(entry: PluginEntry): PluginCard {
+		val installed: Boolean
+		var version = ""
+		var problem: String? = null
+		var health: FrameworkHealth? = null
+		val facts = mutableListOf<Fact>()
+		if (entry.id == engine.id) {
+			when (val s = engine.status()) {
+				is Outcome.Ok -> {
+					installed = s.value.installed
+					version = s.value.version
+					if (installed) {
+						facts += if (s.value.zygisk) Fact(StatusKind.Ok, "Zygisk on") else Fact(StatusKind.Off, "Zygisk off")
+						facts += if (s.value.ramdisk) Fact(StatusKind.Ok, "Ramdisk") else Fact(StatusKind.Warn, "No ramdisk")
+					}
+				}
+				is Outcome.Err -> {
+					installed = false
+					problem = s.error.message
+				}
+			}
+		} else {
+			val fw = framework!!
+			when (val s = fw.status()) {
+				is Outcome.Ok -> {
+					installed = true
+					version = s.value.version
+					facts += Fact(StatusKind.Info, "API ${s.value.apiVersion}")
+					facts += Fact(StatusKind.Info, "${s.value.enabledModules} modules")
+					health = env.health()
+					health?.let { facts += it.facts() }
+				}
+				is Outcome.Err -> {
+					installed = false
+					if (s.error !is OpError.NotInstalled && s.error !is OpError.NotRunning) problem = s.error.message
+				}
+			}
+		}
+		val engineCaps = listOf(
+			Capability.INSTALL_PATCH, Capability.INSTALL_DIRECT, Capability.INSTALL_INACTIVE_SLOT,
+			Capability.RESTORE_STOCK, Capability.UNINSTALL, Capability.FIX_ENVIRONMENT
+		)
+		val isEngine = entry.kind == PluginKind.ENGINE
+		return PluginCard(
+			id = entry.id,
+			name = entry.name,
+			kind = entry.kind,
+			installed = installed,
+			version = version,
+			facts = facts,
+			feed = Feed.Checking,
+			latest = null,
+			updateAvailable = false,
+			tested = entry.tested,
+			installedTested = TestedRange.of(version, entry.tested),
+			latestTested = TestedState.UNKNOWN,
+			health = health,
+			problem = problem,
+			canUpdate = installed && if (isEngine) engineCaps.any { engine.supports(it) } else engine.supports(Capability.MODULE_INSTALL),
+			canManage = isEngine && engineCaps.any { engine.supports(it) }
+		)
+	}
+
+	// ---- package page ----
+
+	/**
+	 * Opens the package page of [id]. [update] picks the newest release; otherwise the release that
+	 * matches the installed version is preferred (the repair and removal scripts should match it).
+	 */
+	fun openPackage(id: String, update: Boolean) {
+		val card = cards().firstOrNull { it.id == id } ?: return
+		val candidates = candidates(card)
+		val release = if (update) card.latest else candidates.firstOrNull { it.version == card.version } ?: card.latest
+		_state.update {
+			it.copy(page = Page.Package(card, release, candidates, DownloadState.Idle, InstallChoices(), if (card.canManage) Loadable.Loading else null))
+		}
+		if (card.canManage) scope.launch { loadTarget() }
+		if (release != null) startDownload(release)
+	}
+
+	fun chooseRelease(release: Release) {
+		val page = _state.value.page as? Page.Package ?: return
+		if (page.download is DownloadState.Downloading) return
+		_state.update { it.copy(page = page.copy(release = release, download = DownloadState.Idle)) }
+		startDownload(release)
+	}
+
+	fun retryDownload() {
+		val page = _state.value.page as? Page.Package ?: return
+		page.release?.let { startDownload(it) }
+	}
+
+	fun setChoices(choices: InstallChoices) = updatePackage { it.copy(choices = choices) }
+
+	private fun candidates(card: PluginCard): List<Release> {
+		val all = card.feed.releases
+		return listOfNotNull(
+			all.firstOrNull(),
+			all.firstOrNull { it.version == card.version },
+			all.firstOrNull { TestedRange.of(it.version, card.tested) == TestedState.WITHIN }
+		).distinctBy { it.version }
+	}
+
+	private fun cards(): List<PluginCard> = (_state.value.cards as? Loadable.Ready)?.value.orEmpty()
+
+	private fun updatePackage(change: (Page.Package) -> Page.Package) {
+		_state.update { s -> (s.page as? Page.Package)?.let { s.copy(page = change(it)) } ?: s }
+	}
+
+	private suspend fun loadTarget() {
+		val target = when (val t = engine.bootTarget()) {
+			is Outcome.Ok -> t.value
+			is Outcome.Err -> {
+				updatePackage { it.copy(target = Loadable.Error(t.error.message)) }
+				return
+			}
+		}
+		updatePackage {
+			it.copy(
+				target = Loadable.Ready(target),
+				choices = InstallChoices(target.defaults.keepVerity, target.defaults.keepForceEncrypt, target.defaults.recoveryMode)
+			)
+		}
+	}
+
+	private fun startDownload(release: Release) {
+		val card = (_state.value.page as? Page.Package)?.card ?: return
+		val entry = env.catalog.entry(card.id) ?: return
+		downloadJob?.cancel()
+		updatePackage { it.copy(download = DownloadState.Downloading(0, release.asset.sizeBytes)) }
+		downloadJob = scope.launch {
+			val result = env.updates.download(entry, release) { done, total ->
+				updatePackageFor(release) { it.copy(download = DownloadState.Downloading(done, total)) }
+			}
+			updatePackageFor(release) {
+				it.copy(
+					download = when (result) {
+						is DownloadResult.Ok -> DownloadState.Ready(result.file.path, result.verification)
+						is DownloadResult.Failed -> DownloadState.Failed(result.reason)
+					}
+				)
+			}
+		}
+	}
+
+	/** Applies [change] only while the page still shows [release] (the user may have chosen another). */
+	private fun updatePackageFor(release: Release, change: (Page.Package) -> Page.Package) {
+		_state.update { s ->
+			val p = s.page as? Page.Package
+			if (p != null && p.release == release) s.copy(page = change(p)) else s
+		}
+	}
+
+	// ---- actions that never write a partition ----
+
+	/** Patches a boot image file the user picks; the result goes to Downloads. No partition is touched. */
+	fun patchImage() {
+		val page = readyPackage(Capability.INSTALL_PATCH) ?: return
+		scope.launch {
+			val image = env.pickImage() ?: return@launch
+			val c = page.first.choices
+			runConsole(
+				"Patch a boot image",
+				engine.install(InstallOptions(InstallMethod.PATCH_FILE, page.second.file, image, c.keepVerity, c.keepForceEncrypt, c.recoveryMode)),
+				"engines.patch", image, page.first.release?.version.orEmpty(), rebootAfter = false
+			)
+		}
+	}
+
+	fun fixEnvironment() {
+		val page = readyPackage(Capability.FIX_ENVIRONMENT) ?: return
+		runConsoleLaunch("Fix environment", engine.fixEnvironment(page.second.file), "engines.fixenv", "magisk", page.first.release?.version.orEmpty(), rebootAfter = true)
+	}
+
+	/** Installs the downloaded Vector release as a module through the engine. Not a boot image write. */
+	fun installUpdate() {
+		val page = readyPackage(Capability.MODULE_INSTALL) ?: return
+		runConsoleLaunch(
+			"Install ${page.first.card.name} ${page.first.release?.version.orEmpty()}",
+			engine.installModule(page.second.file), "engines.module", page.first.card.id, page.first.release?.version.orEmpty(), rebootAfter = true
+		)
+	}
+
+	private fun readyPackage(needs: Capability): Pair<Page.Package, DownloadState.Ready>? {
+		if (!engine.supports(needs)) {
+			_state.update { it.copy(message = "Not supported by this engine") }
+			return null
+		}
+		val page = _state.value.page as? Page.Package ?: return null
+		val ready = page.download as? DownloadState.Ready ?: return null
+		return page to ready
+	}
+
+	// ---- D4: boot image writes ----
+
+	/** Opens the confirm screen. Calls no engine method that writes. */
+	fun requestWrite(op: WriteOp) {
+		if (!engine.supports(op.capability)) {
+			_state.update { it.copy(message = "Not supported by this engine") }
+			return
+		}
+		val page = _state.value.page as? Page.Package ?: return
+		val ready = page.download as? DownloadState.Ready ?: return
+		val release = page.release ?: return
+		val target = (page.target as? Loadable.Ready)?.value ?: return
+		if (op == WriteOp.INACTIVE_SLOT && target.inactive == null) {
+			_state.update { it.copy(message = "This device has no second slot") }
+			return
+		}
+		_state.update {
+			it.copy(page = Page.ConfirmWrite(page.card, BootWrite(op, release, ready.file, ready.verification, target, page.choices), from = page))
+		}
+	}
+
+	/** Leaves the confirm screen without writing. */
+	fun cancelWrite() {
+		val page = _state.value.page as? Page.ConfirmWrite ?: return
+		if (page.busy) return
+		_state.update { it.copy(page = page.from) }
+	}
+
+	/**
+	 * The one place a boot image write starts. Only valid on the confirm page: asks for the device
+	 * lock, reads the boot target again and refuses if the partition or slot is no longer what was
+	 * shown, writes an audit entry, then runs the engine's own flow into the console.
+	 */
+	fun confirmWrite() {
+		val page = _state.value.page as? Page.ConfirmWrite ?: return
+		if (page.busy || runJob?.isActive == true) return
+		_state.update { it.copy(page = page.copy(busy = true)) }
+		scope.launch {
+			val w = page.write
+			if (!env.authenticate()) {
+				_state.update { it.copy(page = page.copy(busy = false), message = "Not confirmed") }
+				return@launch
+			}
+			val fresh = when (val t = engine.bootTarget()) {
+				is Outcome.Ok -> t.value
+				is Outcome.Err -> {
+					_state.update { it.copy(page = page.copy(busy = false), message = "Could not read the boot partition: ${t.error.message}") }
+					return@launch
+				}
+			}
+			if (fresh.active != w.target.active || fresh.inactive != w.target.inactive) {
+				_state.update {
+					it.copy(
+						page = page.copy(write = w.copy(target = fresh), from = page.from.copy(target = Loadable.Ready(fresh)), busy = false),
+						message = "The boot partition changed. Check it again, then confirm."
+					)
+				}
+				return@launch
+			}
+			val c = w.choices
+			val flow: Flow<ShellEvent> = when (w.op) {
+				WriteOp.DIRECT -> engine.install(InstallOptions(InstallMethod.DIRECT, w.file, null, c.keepVerity, c.keepForceEncrypt, c.recoveryMode))
+				WriteOp.INACTIVE_SLOT -> engine.install(InstallOptions(InstallMethod.INACTIVE_SLOT, w.file, null, c.keepVerity, c.keepForceEncrypt, c.recoveryMode))
+				WriteOp.RESTORE -> engine.restoreStock(w.file)
+				WriteOp.UNINSTALL -> engine.uninstall(w.file)
+			}
+			val image = w.image
+			runConsole(
+				title(w), flow, "engines.${w.op.name.lowercase()}", "${image.partition}${image.slot.takeIf { it.isNotEmpty() }?.let { " ($it)" } ?: ""}",
+				"${w.release.version} sha256=${w.verification.sha256}", rebootAfter = w.op != WriteOp.UNINSTALL
+			)
+		}
+	}
+
+	private fun title(w: BootWrite) = when (w.op) {
+		WriteOp.DIRECT -> "Install ${w.release.version} to ${w.image.partition}"
+		WriteOp.INACTIVE_SLOT -> "Install ${w.release.version} to ${w.image.partition}"
+		WriteOp.RESTORE -> "Restore stock ${w.image.partition}"
+		WriteOp.UNINSTALL -> "Uninstall"
+	}
+
+	// ---- console ----
+
+	private fun runConsoleLaunch(title: String, flow: Flow<ShellEvent>, action: String, target: String, detail: String, rebootAfter: Boolean) {
+		scope.launch { runConsole(title, flow, action, target, detail, rebootAfter = rebootAfter) }
+	}
+
+	private suspend fun runConsole(
+		title: String,
+		flow: Flow<ShellEvent>,
+		action: String,
+		target: String,
+		detail: String,
+		rebootAfter: Boolean
+	) {
+		if (runJob?.isActive == true) return
+		env.audit.append(AuditEntry(env.clockMillis(), "engines", "$action started", target, detail, true))
+		_state.update { it.copy(page = Page.Console(title, emptyList(), running = true)) }
+		var exit = 1
+		val job = scope.launch {
+			try {
+				flow.collect { ev ->
+					when (ev) {
+						is ShellEvent.Line -> appendLine(if (ev.isError && !ev.text.startsWith("! ")) "! ${ev.text}" else ev.text)
+						is ShellEvent.Exit -> exit = ev.code
+					}
+				}
+			} catch (e: kotlinx.coroutines.CancellationException) {
+				throw e
+			} catch (e: Exception) {
+				appendLine("! ${e.message ?: "Failed"}")
+				exit = 1
+			}
+		}
+		runJob = job
+		job.join()
+		env.audit.append(AuditEntry(env.clockMillis(), "engines", "$action finished", target, "exit $exit", exit == 0))
+		val ok = exit == 0
+		_state.update {
+			val console = it.page as? Page.Console ?: return@update it
+			it.copy(
+				page = console.copy(
+					running = false,
+					exitCode = exit,
+					canReboot = ok && rebootAfter,
+					canSoftReboot = ok && rebootAfter && engine.supports(Capability.REBOOT_SOFT)
+				)
+			)
+		}
+	}
+
+	private fun appendLine(text: String) {
+		_state.update { s ->
+			val console = s.page as? Page.Console ?: return@update s
+			val lines = if (console.lines.size >= MAX_LINES) console.lines.drop(console.lines.size - MAX_LINES + 1) else console.lines
+			s.copy(page = console.copy(lines = lines + text))
+		}
+	}
+
+	/** Reboots after a successful flow. [soft] restarts only the userspace (when the engine can). */
+	fun reboot(soft: Boolean) {
+		scope.launch {
+			val target = if (soft && engine.supports(Capability.REBOOT_SOFT)) RebootTarget.SOFT else RebootTarget.SYSTEM
+			env.audit.append(AuditEntry(env.clockMillis(), "engines", "reboot", target.name.lowercase(), "", true))
+			val r = engine.reboot(target)
+			if (r is Outcome.Err) _state.update { it.copy(message = r.error.message) }
+		}
+	}
+
+	// ---- navigation ----
+
+	/** Back. Does nothing while a flow runs. */
+	fun back() {
+		val s = _state.value
+		when (val p = s.page) {
+			Page.Overview -> Unit
+			is Page.Package -> {
+				downloadJob?.cancel()
+				_state.update { it.copy(page = Page.Overview) }
+			}
+			is Page.ConfirmWrite -> cancelWrite()
+			is Page.Console -> if (!p.running) {
+				_state.update { it.copy(page = Page.Overview) }
+				refresh()
+			}
+		}
+	}
+
+	/** Waits until started work has finished. For tests. */
+	internal suspend fun settle() {
+		while (true) {
+			val pending = scope.coroutineContext.job.children.toList()
+			if (pending.isEmpty()) return
+			pending.joinAll()
+		}
+	}
+
+	override fun onCleared() { scope.cancel() }
+
+	companion object {
+		private const val MAX_LINES = 3000
+
+		fun factory(env: EnginesEnvironment): ViewModelProvider.Factory = viewModelFactory {
+			initializer { EnginesViewModel(env) }
+		}
+	}
+}

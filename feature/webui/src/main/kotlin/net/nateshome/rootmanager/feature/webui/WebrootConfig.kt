@@ -2,7 +2,7 @@
  * A module's `webroot/config.json` (plus its per-module override file).
  *
  * Derived from WebUI X's WebrootConfig.kt (https://github.com/MMRLApp/WebUI-X-Portable),
- * Copyright (C) MMRL contributors, licensed GPL-3.0. Adapted for Latch: read-only, no Compose
+ * Copyright (C) MMRL contributors, licensed GPL-3.0. Adapted for this app: read-only, no Compose
  * state, no bundle.mx; only the keys the host acts on are exposed.
  */
 package net.nateshome.rootmanager.feature.webui

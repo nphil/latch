@@ -1,0 +1,39 @@
+package net.nateshome.rootmanager.feature.ask
+
+import net.nateshome.rootmanager.core.apps.AppInfo
+import net.nateshome.rootmanager.core.apps.InstalledApps
+import net.nateshome.rootmanager.core.data.AuditLog
+import net.nateshome.rootmanager.core.data.Settings
+import net.nateshome.rootmanager.core.engine.RootEngine
+import net.nateshome.rootmanager.core.shell.RootShell
+
+/**
+ * What the Ask activity needs from the app. The `Application` class implements it, because the
+ * activity is started cold (as root, through `am start`) and finds its parts there.
+ * An application that does not implement it makes the activity close at once: nothing is stored.
+ */
+interface AskHost {
+	/** The active root engine, or null when no adapter is working. */
+	val askEngine: RootEngine?
+	val askShell: RootShell
+	val askAuditLog: AuditLog
+	val askSettings: Settings
+
+	/** Installed apps of every Android user; the window names the asking app from this. */
+	val askApps: InstalledApps
+}
+
+/** The app that asked. Several [packages] means they share the uid. */
+data class AppIdentity(val uid: Int, val packages: List<String>, val labels: List<String>) {
+	val label: String get() = labels.joinToString(", ")
+	val packageText: String get() = packages.joinToString(", ")
+	val isShared: Boolean get() = packages.size > 1
+
+	companion object {
+		/** The apps sharing [uid] among [apps]; null when none is a normal installed app. */
+		fun of(uid: Int, apps: List<AppInfo>): AppIdentity? {
+			val own = apps.filter { it.uid == uid && !it.isCore }
+			return if (own.isEmpty()) null else AppIdentity(uid, own.map { it.packageName }, own.map { it.label })
+		}
+	}
+}

@@ -1,52 +1,190 @@
 package net.nateshome.rootmanager.app
 
+import android.content.Intent
+import android.net.Uri
+import android.provider.Settings
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.key
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
-import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import net.nateshome.rootmanager.ui.components.EmptyState
-import net.nateshome.rootmanager.ui.components.Loadable
-import net.nateshome.rootmanager.ui.screens.HomeActions
-import net.nateshome.rootmanager.ui.screens.HomeData
-import net.nateshome.rootmanager.ui.screens.HomeScreen
-import net.nateshome.rootmanager.ui.screens.ModulesData
-import net.nateshome.rootmanager.ui.screens.ModulesScreen
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.lifecycle.viewmodel.compose.viewModel
+import net.nateshome.rootmanager.app.audit.AuditScreen
+import net.nateshome.rootmanager.app.home.HomeActions
+import net.nateshome.rootmanager.app.home.HomeScreen
+import net.nateshome.rootmanager.app.home.HomeViewModel
+import net.nateshome.rootmanager.app.settings.SettingsActions
+import net.nateshome.rootmanager.app.settings.SettingsScreen
+import net.nateshome.rootmanager.app.settings.SettingsViewModel
+import net.nateshome.rootmanager.app.setup.AndroidDeviceFacts
+import net.nateshome.rootmanager.app.setup.SetupActions
+import net.nateshome.rootmanager.app.setup.SetupLinks
+import net.nateshome.rootmanager.app.setup.SetupScreen
+import net.nateshome.rootmanager.app.setup.SetupViewModel
+import net.nateshome.rootmanager.core.Brand
+import net.nateshome.rootmanager.core.data.AuditEntry
+import net.nateshome.rootmanager.feature.discover.DiscoverDestinations
+import net.nateshome.rootmanager.feature.discover.DiscoverTab
+import net.nateshome.rootmanager.feature.engines.EnginesDestinations
+import net.nateshome.rootmanager.feature.modules.ModulesDestinations
+import net.nateshome.rootmanager.feature.root.RootDestinations
+import net.nateshome.rootmanager.feature.root.RootSection
+import net.nateshome.rootmanager.feature.xposed.XposedDestinations
+import net.nateshome.rootmanager.ui.components.Backdrop
+import net.nateshome.rootmanager.ui.screens.AskPhase
+import net.nateshome.rootmanager.ui.screens.AskRequest
+import net.nateshome.rootmanager.ui.screens.AskWindow
 import net.nateshome.rootmanager.ui.shell.AdaptiveShell
 import net.nateshome.rootmanager.ui.shell.Destinations
 
-/** The app's top level: the adaptive shell, with Home and Modules on fake data and the rest as placeholders. */
+/** The app's top level: the adaptive shell with a screen per destination; the place comes from [AppGraph.navigator]. */
 @Composable
-fun AppRoot() {
-	var selected by rememberSaveable { mutableStateOf(Destinations.HOME) }
-	AdaptiveShell(Destinations.all, selected, onSelect = { selected = it }, Modifier.fillMaxSize()) {
-		when (selected) {
-			Destinations.HOME -> {
-				val home by produceState<Loadable<HomeData>>(Loadable.Loading) {
-					value = Loadable.Ready(DemoData.home())
-				}
-				HomeScreen(
-					home, Modifier,
-					HomeActions(
-						onOpenModules = { selected = Destinations.MODULES },
-						onOpenRoot = { selected = Destinations.ROOT },
-						onOpenFramework = { selected = Destinations.XPOSED }
-					)
+fun AppRoot(graph: AppGraph) {
+	val nav = graph.navigator
+	val route = nav.route
+	BackHandler(enabled = nav.canGoBack) { nav.back() }
+	AdaptiveShell(Destinations.all, Dest.parentTab(route.dest), onSelect = nav::selectTab, Modifier.fillMaxSize()) {
+		val fill = Modifier.fillMaxSize()
+		when (route.dest) {
+			Dest.HOME -> HomePage(graph, fill)
+			Dest.ROOT, Dest.DENYLIST -> key(route) {
+				RootDestinations.Content(
+					graph.rootEnv, fill,
+					initialUid = route.arg?.toIntOrNull(),
+					initialScreen = if (route.dest == Dest.DENYLIST) RootSection.DENYLIST else RootSection.ROOT
 				)
 			}
-			Destinations.MODULES -> {
-				val modules by produceState<Loadable<ModulesData>>(Loadable.Loading) {
-					value = Loadable.Ready(DemoData.modules())
-				}
-				ModulesScreen(modules)
-			}
-			else -> {
-				val d = Destinations.all.first { it.id == selected }
-				EmptyState(d.label, "Not built yet.", icon = d.icon)
-			}
+			Dest.MODULES -> key(route) { ModulesDestinations.Content(graph.modules, fill, initialKey = route.arg) }
+			Dest.XPOSED -> XposedDestinations.Content(graph.xposedEnv, fill)
+			Dest.SCOPE -> XposedDestinations.Content(graph.xposedEnv, fill, openScope = route.arg)
+			Dest.DISCOVER -> DiscoverDestinations.Content(graph.discover, fill, initialTab = discoverTab(route.arg))
+			Dest.ENGINES -> EnginesDestinations.Content(graph.enginesEnv, fill)
+			Dest.SETUP -> SetupPage(graph, fill)
+			Dest.AUDIT -> AuditPage(graph, fill)
+			Dest.ASK_PREVIEW -> AskPreview(fill)
+			else -> SettingsPage(graph, fill)
+		}
+	}
+}
+
+private fun discoverTab(arg: String?): DiscoverTab = DiscoverTab.entries.firstOrNull { it.name.equals(arg, ignoreCase = true) } ?: DiscoverTab.BROWSE
+
+@Composable
+private fun HomePage(graph: AppGraph, modifier: Modifier) {
+	val vm: HomeViewModel = viewModel(factory = HomeViewModel.factory(graph))
+	val state by vm.state.collectAsState()
+	val message by vm.message.collectAsState()
+	LifecycleResumeEffect(vm) {
+		vm.refresh()
+		onPauseOrDispose {}
+	}
+	val nav = graph.navigator
+	HomeScreen(
+		state, modifier,
+		actions = HomeActions(
+			onOpenEngines = { nav.open(Dest.ENGINES) },
+			onOpenModules = { nav.selectTab(Dest.MODULES) },
+			onOpenUpdates = { nav.open(Dest.DISCOVER, "updates") },
+			onOpenRoot = { nav.selectTab(Dest.ROOT) },
+			onOpenSetup = { nav.open(Dest.SETUP) },
+			onReboot = vm::reboot,
+			onRefresh = vm::refresh
+		),
+		message = message,
+		onDismissMessage = vm::dismissMessage
+	)
+}
+
+@Composable
+private fun SettingsPage(graph: AppGraph, modifier: Modifier) {
+	val context = LocalContext.current
+	val facts = remember { AndroidDeviceFacts(context) }
+	val vm: SettingsViewModel = viewModel(factory = SettingsViewModel.factory(graph, facts))
+	val settings by vm.settings.collectAsState()
+	val notifications by vm.notificationsGranted.collectAsState()
+	val message by vm.message.collectAsState()
+	LifecycleResumeEffect(vm) {
+		vm.refreshNotifications()
+		onPauseOrDispose {}
+	}
+	val nav = graph.navigator
+	SettingsScreen(
+		settings,
+		vm.info("/storage/emulated/0/Download", notifications, message),
+		modifier,
+		SettingsActions(
+			onThemeMode = vm::setTheme,
+			onDynamicColor = vm::setDynamicColor,
+			onUpdateChannel = vm::setUpdateChannel,
+			onRequireAuth = vm::setRequireAuth,
+			onDnsOverHttps = vm::setDnsOverHttps,
+			onRandomizeNames = vm::setRandomizeNames,
+			onDownloadDir = vm::setDownloadDir,
+			onRequestNotifications = vm::requestNotifications,
+			onOpenRepositories = { nav.open(Dest.DISCOVER, "repos") },
+			onOpenEngines = { nav.open(Dest.ENGINES) },
+			onOpenSetup = { nav.open(Dest.SETUP) },
+			onOpenAudit = { nav.open(Dest.AUDIT) },
+			onBackup = vm::backup,
+			onRestore = vm::restore,
+			onOpenLanguage = {
+				context.startActivity(
+					Intent(Settings.ACTION_APP_LOCALE_SETTINGS, Uri.parse("package:${context.packageName}")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+				)
+			},
+			onOpenChangelog = { graph.openUrl("${Brand.repoUrl}/releases") }
+		)
+	)
+}
+
+@Composable
+private fun SetupPage(graph: AppGraph, modifier: Modifier) {
+	val context = LocalContext.current
+	val vm: SetupViewModel = viewModel(factory = SetupViewModel.factory(graph))
+	val state by vm.state.collectAsState()
+	val extras by vm.extras.collectAsState()
+	LifecycleResumeEffect(vm) {
+		vm.refresh()
+		onPauseOrDispose {}
+	}
+	SetupScreen(
+		state, modifier, extras,
+		SetupActions(
+			onFix = vm::fix,
+			onOpenSettings = { check -> context.startActivity(SetupLinks.intent(context, check.id)) },
+			onRefresh = vm::refresh,
+			onBack = graph.navigator::back
+		)
+	)
+}
+
+@Composable
+private fun AuditPage(graph: AppGraph, modifier: Modifier) {
+	val entries by androidx.compose.runtime.produceState<List<AuditEntry>>(emptyList()) { value = graph.audit.entries() }
+	var filter by remember { mutableStateOf<String?>(null) }
+	AuditScreen(entries, filter, { filter = it }, graph.navigator::back, modifier)
+}
+
+/** The Ask window as it looks, on a sample app. Nothing here changes any grant. */
+@Composable
+private fun AskPreview(modifier: Modifier) {
+	Backdrop(modifier) {
+		Box(Modifier.fillMaxSize().padding(16.dp), contentAlignment = Alignment.Center) {
+			AskWindow(
+				AskRequest("Sample app", "com.example.sample", 10123), AskPhase.Asking(secondsLeft = 24),
+				remember = false, onRememberChange = {}, onChoice = {}, onReopen = {}, onClose = {}
+			)
 		}
 	}
 }
