@@ -166,6 +166,16 @@ data class InstallOptions(
     val keepVerity: Boolean = false,
     val keepForceEncrypt: Boolean = false,
     val recoveryMode: Boolean = false,
+    /**
+     * DIRECT and INACTIVE_SLOT: what the user confirmed, from [RootEngine.planWrite] with the same package and flags.
+     * The engine plans again before it writes and refuses (writing nothing) when the result differs.
+     */
+    val expected: WritePlan? = null,
+    /**
+     * PATCH_FILE: an absolute path in a folder private to the app that does not exist yet. The engine writes the
+     * patched image there and nowhere else; the app then hands it to the user through the system's own file access.
+     */
+    val outputPath: String? = null,
 )
 
 /** One boot partition: [partition] is its name (`init_boot_b`), [device] the block device path, [slot] `_a`, `_b` or empty. */
@@ -173,6 +183,32 @@ data class BootImage(val partition: String, val device: String, val slot: String
 
 /** Whether the engine's stock backup of the boot image exists. [location] is its folder; [others] are other backup folders found. */
 data class BackupState(val present: Boolean, val location: String = "", val others: List<String> = emptyList())
+
+/** The operations that write a partition, as far as the plan is concerned. */
+enum class WriteKind { DIRECT, INACTIVE_SLOT, RESTORE, UNINSTALL }
+
+/**
+ * Everything one confirmed operation will write, read from the device with the verified package and the
+ * flags the user chose. [images] is every partition that may be written, the boot image first; it is the
+ * whole set, so a partition that is not listed is not touched. [backup] is the stock backup state.
+ */
+data class WritePlan(val kind: WriteKind, val images: List<BootImage>, val backup: BackupState) {
+    init { require(images.isNotEmpty()) { "A write plan names at least one partition" } }
+
+    /** The boot image proper. */
+    val boot: BootImage get() = images.first()
+
+    /** Partitions written alongside the boot image. */
+    val others: List<BootImage> get() = images.drop(1)
+
+    companion object {
+        /** Exit code of an install to the other slot whose image is written but whose slot was not made the next boot slot. */
+        const val EXIT_SLOT_NOT_ACTIVATED = 4
+    }
+
+    /** Same partitions, in the same order, for the same operation. The backup state is not part of the match. */
+    fun sameWrites(other: WritePlan): Boolean = kind == other.kind && images == other.images
+}
 
 /** Install options the device itself suggests. */
 data class InstallDefaults(

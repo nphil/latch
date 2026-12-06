@@ -15,6 +15,25 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.intOrNull
 
+/** The script policy the host puts on every page that has the bridge. Modules cannot loosen it. */
+object HostPolicy {
+    /**
+     * Scripts only from the module's own files plus inline (module pages ship inline scripts and
+     * handlers); no `eval`, no remote or `data:`/`blob:` script, no other-origin frames (the
+     * bridge is only attached to the module's own origin, and a frame from elsewhere could
+     * otherwise be handed script that runs next to it). Data may still be fetched over HTTPS.
+     */
+    const val CSP = "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; " +
+        "img-src 'self' data: blob: ksu: https:; media-src 'self' data: blob: https:; font-src 'self' data:; " +
+        "connect-src 'self' ksu: https:; frame-src 'self'; worker-src 'self'; object-src 'none'; " +
+        "base-uri 'self'; form-action 'self'"
+
+    /** Responses a browser may run script from, so the policy must be on them (also SVG and XHTML documents). */
+    fun isDocumentLike(mime: String): Boolean = mime.substringBefore(';').trim().lowercase() in documentTypes
+
+    private val documentTypes = setOf("text/html", "application/xhtml+xml", "image/svg+xml", "text/xml", "application/xml")
+}
+
 class WebrootConfig private constructor(private val values: JsonObject) {
 
     /** Serve [historyFallbackFile] for paths that do not exist (single-page apps). */
@@ -39,27 +58,27 @@ class WebrootConfig private constructor(private val values: JsonObject) {
 
     /**
      * Response headers for [fileName] (the last path segment): an exact `responseHeaders` entry
-     * wins over glob patterns. `{domain}` becomes the page origin. A CSP is added to HTML unless
-     * the module sets or disables its own.
+     * wins over glob patterns. `{domain}` becomes the page origin of [origin].
+     *
+     * Pages that can run script ([documentLike]) always get the host's own
+     * [HostPolicy.CSP]. A module's `Content-Security-Policy` header (or the legacy
+     * `contentSecurityPolicy` key) is sent as a second policy; browsers enforce every policy
+     * they are sent, so a module can tighten the rules but never relax them. Headers that
+     * describe the body (type, length, encoding) are the host's, not the module's.
      */
-    fun headersFor(fileName: String, isHtml: Boolean): Map<String, String> {
+    fun headersFor(fileName: String, documentLike: Boolean, origin: ModuleOrigin): Map<String, String> {
         val headers = LinkedHashMap<String, String>()
         val table = values["responseHeaders"] as? JsonObject
         val matched = table?.get(fileName) as? JsonObject
             ?: table?.entries?.firstOrNull { (pattern, element) -> element is JsonObject && globToRegex(pattern).matches(fileName) }?.value as? JsonObject
         matched?.forEach { (name, value) ->
-            val text = (value as? JsonPrimitive)?.content?.replace("{domain}", WebUiOrigin.ORIGIN) ?: return@forEach
-            if (isHeaderSafe(name) && isHeaderSafe(text)) headers[name] = text
+            val text = (value as? JsonPrimitive)?.content?.replace("{domain}", origin.origin) ?: return@forEach
+            if (isHeaderSafe(name) && isHeaderSafe(text) && name.trim().lowercase() !in reservedHeaders) headers[name] = text
         }
-        val userCsp = headers.keys.firstOrNull { it.equals("Content-Security-Policy", ignoreCase = true) }
-        if (userCsp != null && headers[userCsp].isNullOrBlank()) headers.remove(userCsp)
-        if (isHtml && userCsp == null) {
-            val legacy = contentSecurityPolicy?.trim()
-            when {
-                legacy == "*" -> Unit // legacy switch: no policy at all
-                !legacy.isNullOrEmpty() -> headers["Content-Security-Policy"] = withFrameLimit(legacy.replace("{domain}", WebUiOrigin.ORIGIN))
-                else -> headers["Content-Security-Policy"] = FRAME_POLICY
-            }
+        if (documentLike) {
+            val userKey = headers.keys.firstOrNull { it.equals("Content-Security-Policy", ignoreCase = true) }
+            val extra = (userKey?.let { headers.remove(it) } ?: contentSecurityPolicy?.replace("{domain}", origin.origin))?.trim()
+            headers["Content-Security-Policy"] = if (extra.isNullOrEmpty() || extra == "*") HostPolicy.CSP else "${HostPolicy.CSP}, $extra"
         }
         val ext = fileName.substringAfterLast('.', "").lowercase()
         if (caching && ext in staticExtensions && headers.keys.none { it.equals("Cache-Control", ignoreCase = true) }) {
@@ -74,11 +93,7 @@ class WebrootConfig private constructor(private val values: JsonObject) {
     companion object {
         val Empty = WebrootConfig(JsonObject(emptyMap()))
 
-        /**
-         * Frames from other origins would get the bridge too (the platform injects it into every
-         * frame), so pages may only embed their own content unless they set a policy themselves.
-         */
-        const val FRAME_POLICY = "frame-src 'self' blob: data:"
+        private val reservedHeaders = setOf("content-type", "content-length", "content-encoding", "transfer-encoding", "set-cookie", "set-cookie2")
 
         private val staticExtensions = setOf("js", "cjs", "mjs", "css", "png", "jpg", "jpeg", "gif", "svg", "woff", "woff2")
 
@@ -96,9 +111,6 @@ class WebrootConfig private constructor(private val values: JsonObject) {
             }
             return if (merged.isEmpty()) Empty else WebrootConfig(JsonObject(merged))
         }
-
-        fun withFrameLimit(policy: String): String =
-            if (Regex("(^|;)\\s*(frame-src|child-src|default-src)\\b").containsMatchIn(policy)) policy else "${policy.trimEnd(';', ' ')}; $FRAME_POLICY"
 
         private fun isHeaderSafe(text: String) = text.none { it == '\r' || it == '\n' || it == '\u0000' }
 

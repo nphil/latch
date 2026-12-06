@@ -18,7 +18,7 @@ import org.robolectric.annotation.GraphicsMode
 
 private val settingsInfo = SettingsInfo(
 	appVersion = "0.1.0", askTimeoutSeconds = 30, notificationsGranted = false, dynamicColorSupported = true,
-	languageSettingsAvailable = true, downloadDirDefault = "/storage/emulated/0/Download"
+	languageSettingsAvailable = true
 )
 
 /** The screens this module owns on fake data, light and dark; Home also at 200% font. One subclass per device. */

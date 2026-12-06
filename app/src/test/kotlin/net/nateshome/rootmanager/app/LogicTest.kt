@@ -4,6 +4,7 @@ import net.nateshome.rootmanager.app.home.AttentionAction
 import net.nateshome.rootmanager.app.home.HomeAttention
 import net.nateshome.rootmanager.app.setup.HyperOsOps
 import net.nateshome.rootmanager.app.setup.OpMode
+import net.nateshome.rootmanager.app.settings.ExportNames
 import net.nateshome.rootmanager.app.settings.SettingsBackup
 import net.nateshome.rootmanager.core.data.AppSettings
 import net.nateshome.rootmanager.core.data.ThemeMode
@@ -54,11 +55,17 @@ class LogicTest {
 	}
 
 	@Test fun settingsBackup_roundTripsAndRefusesStrangers() {
-		val s = AppSettings(themeMode = ThemeMode.DARK, dynamicColor = false, dnsOverHttps = true, downloadDir = "/sdcard/Saved", randomizeOutputNames = true, ignoredModuleUpdates = setOf("a", "b"))
+		val s = AppSettings(themeMode = ThemeMode.DARK, dynamicColor = false, dnsOverHttps = true, downloadDir = "content://com.android.externalstorage.documents/tree/primary%3ASaved", randomizeOutputNames = true, ignoredModuleUpdates = setOf("a", "b"))
 		assertEquals(s, SettingsBackup.decode(SettingsBackup.encode(s)).getOrThrow())
 		assertTrue(SettingsBackup.decode("{}").isFailure)
 		assertTrue(SettingsBackup.decode("not json").isFailure)
-		assertTrue(SettingsBackup.decode(SettingsBackup.encode(s).replace("/sdcard/Saved", "/a/../b")).isFailure)
+		assertTrue(SettingsBackup.decode(SettingsBackup.encode(s).replace("content://com.android.externalstorage.documents/tree/primary%3ASaved", "/a/../b")).isFailure)
+	}
+
+	@Test fun exportNames_randomizeReplacesTheStamp() {
+		assertEquals("magisk_patched-31.1_20261206.img", ExportNames.apply("magisk_patched-31.1_20261206.img", false) { "x" })
+		assertEquals("magisk_patched-31.1_zz9.img", ExportNames.apply("magisk_patched-31.1_20261206.img", true) { "zz9" })
+		assertEquals("image_zz9", ExportNames.apply("image", true) { "zz9" })
 	}
 
 	@Test fun dohAnswer_keepsOnlyAddressRecords() {

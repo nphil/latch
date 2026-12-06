@@ -4,6 +4,11 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.awaitCancellation
+import net.nateshome.rootmanager.core.apps.AppInfo
+import net.nateshome.rootmanager.core.apps.InstalledApps
+import net.nateshome.rootmanager.core.engine.MultiuserMode
+import net.nateshome.rootmanager.core.fake.FakeData
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.take
 import kotlinx.coroutines.flow.toList
@@ -18,7 +23,6 @@ import net.nateshome.rootmanager.core.engine.RootEngine
 import net.nateshome.rootmanager.core.engine.SettingKey
 import net.nateshome.rootmanager.core.engine.SuNotification
 import net.nateshome.rootmanager.core.fake.FakeEngine
-import net.nateshome.rootmanager.core.fake.FakeInstalledApps
 import net.nateshome.rootmanager.core.shell.FakeShell
 import net.nateshome.rootmanager.ui.screens.AskChoice
 import org.junit.After
@@ -58,7 +62,33 @@ class AskControllerTest {
 		}
 	}
 
-	private fun controller(engine: RootEngine) = AskController(engine, shell, audit, scope, FakeInstalledApps(), notifier, clock = { now })
+	private class FakeAuth(var required: Boolean = false, var answer: Boolean = true, var hang: Boolean = false) : AskAuth {
+		var prompts = 0
+		override suspend fun required() = required
+		override suspend fun confirm(title: String): Boolean {
+			prompts++
+			if (hang) awaitCancellation()
+			return answer
+		}
+	}
+
+	private val auth = FakeAuth()
+	private var installed: List<AppInfo> = FakeData.apps
+	private var signerOf: (String) -> String = { "sig-$it" }
+
+	/** The wall clock can be set apart from the monotonic one; by default they move together. */
+	private var wallSkew = 0L
+	private fun mono() = now - t0 + 5_000
+
+	private fun controller(engine: RootEngine, authTimeoutMillis: Long = 30_000) = AskController(
+		engine, shell, audit, scope, InstalledApps { installed }, notifier, auth,
+		AskSigners { pkgs -> pkgs.map(signerOf) },
+		clock = { now + wallSkew }, elapsed = ::mono, authTimeoutMillis = authTimeoutMillis,
+	)
+
+	private fun AskController.choose(choice: AskChoice) = choose(state.value.token, choice)
+	private fun AskController.setRemember(remember: Boolean) = setRemember(state.value.token, remember)
+	private fun AskController.reopen() = reopen(state.value.token)
 	private fun emptyEngine() = FakeEngine(grants = emptyList())
 
 	private fun <T> wait(block: suspend () -> T): T = runBlocking { withTimeout(5_000) { block() } }
@@ -68,7 +98,8 @@ class AskControllerTest {
 	private fun grantOf(engine: RootEngine, uid: Int): Grant? = runBlocking { engine.grants().getOrNull()?.firstOrNull { it.uid == uid } }
 	private fun FakeEngine.writes() = operations.filter { it.startsWith("setGrant") }
 
-	private fun markerSync(vararg uids: Int) = HelperState.syncDeny(uids.toSet()).also { shell.reply(it, "") }
+	private fun markerSync(vararg uids: Int) =
+		HelperState.syncDeny(uids.associateWith { 0L }, MultiuserMode.OWNER_ONLY).also { shell.reply(it, "") }
 
 	@Test fun allowForTenMinutesWritesAnExpiringRowAndAuditsIt() {
 		markerSync()
@@ -133,7 +164,7 @@ class AskControllerTest {
 		c.submit(mail)
 		c.await(Stage.ASKING)
 		now = t0 + 30_000
-		c.dispatch(AskEvent.Tick(now))
+		c.dispatch(AskEvent.Tick(mono()))
 		c.await(Stage.IDLE)
 		assertTrue(engine.writes().isEmpty())
 		assertEquals(listOf("deny (timeout)"), entries().map { it.action })
@@ -160,7 +191,7 @@ class AskControllerTest {
 		assertEquals(listOf<AskUiEvent>(AskUiEvent.Finish), c.nextEvents(1))
 		assertEquals(Stage.IDLE, c.state.value.stage)
 		assertTrue(entries().isEmpty())
-		assertEquals(listOf(HelperState.syncDeny(setOf(10357))), shell.commands)
+		assertEquals(listOf(HelperState.syncDeny(mapOf(10357 to 0L), MultiuserMode.OWNER_ONLY)), shell.commands)
 	}
 
 	@Test fun anAppThatIsNotInstalledOpensNoWindow() {
@@ -285,7 +316,7 @@ class AskControllerTest {
 		assertTrue(entry.detail.contains("deny marker not written"))
 	}
 
-	private fun engineWithNotification(mode: Int) = FakeEngine(grants = emptyList(), settings = mapOf(SettingKey.SU_NOTIFICATION to mode))
+	private fun engineWithNotification(mode: Int) = FakeEngine(grants = emptyList(), settings = mapOf(SettingKey.SU_NOTIFICATION to mode, SettingKey.MULTIUSER_MODE to 0))
 
 	@Test fun anAllowIsAnnouncedInTheWayTheEngineSettingAsks() {
 		markerSync()
@@ -314,7 +345,7 @@ class AskControllerTest {
 		c.submit(mail)
 		c.await(Stage.ASKING)
 		now = t0 + 30_000
-		c.dispatch(AskEvent.Tick(now))
+		c.dispatch(AskEvent.Tick(mono()))
 		c.await(Stage.IDLE)
 		assertEquals(listOf(RecordingNotifier.Shown(NoticeDelivery.TOAST, mail, "Root denied for Mail")), notifier.shown.toList())
 
@@ -335,5 +366,269 @@ class AskControllerTest {
 		c.choose(AskChoice.ALWAYS_ALLOW)
 		c.await(Stage.IDLE)
 		assertTrue(notifier.shown.isEmpty())
+	}
+
+	// ---- device lock (the "confirm with device lock before a grant changes" setting) ----
+
+	@Test fun anAllowWaitsForTheDeviceLockWhenTheSettingIsOn() {
+		markerSync()
+		auth.required = true
+		val engine = emptyEngine()
+		val c = controller(engine)
+		c.submit(mail)
+		c.await(Stage.ASKING)
+		c.choose(AskChoice.ALLOW_10_MIN)
+		c.await(Stage.ALLOWED)
+		assertEquals(1, auth.prompts)
+		assertEquals(Policy.ALLOW, grantOf(engine, mail)?.policy)
+	}
+
+	@Test fun aCancelledDeviceLockStoresNothingAndIsAudited() {
+		markerSync()
+		auth.required = true
+		auth.answer = false
+		val engine = emptyEngine()
+		val c = controller(engine)
+		c.submit(mail)
+		c.await(Stage.ASKING)
+		c.choose(AskChoice.ALWAYS_ALLOW)
+		c.await(Stage.IDLE)
+		assertTrue(engine.writes().isEmpty())
+		assertTrue(c.nextEvents(2)[0] is AskUiEvent.Failed)
+		val entry = entries().single()
+		assertEquals("allow always", entry.action)
+		assertFalse(entry.ok)
+		assertTrue(notifier.shown.isEmpty())
+	}
+
+	@Test fun aDeviceLockThatNeverAnswersExpiresAndStoresNothing() {
+		markerSync()
+		auth.required = true
+		auth.hang = true
+		val engine = emptyEngine()
+		val c = controller(engine, authTimeoutMillis = 50)
+		c.submit(mail)
+		c.await(Stage.ASKING)
+		c.choose(AskChoice.ALLOW_10_MIN)
+		c.await(Stage.IDLE)
+		assertTrue(engine.writes().isEmpty())
+		assertFalse(entries().single().ok)
+	}
+
+	@Test fun deniesAndASettingThatIsOffNeverAskForTheLock() {
+		markerSync()
+		auth.required = true
+		val c = controller(emptyEngine())
+		c.submit(mail)
+		c.await(Stage.ASKING)
+		c.choose(AskChoice.ALWAYS_DENY)
+		c.await(Stage.IDLE)
+		auth.required = false
+		now = t0 + 61_000
+		c.submit(wallet)
+		c.await(Stage.ASKING, wallet)
+		c.choose(AskChoice.ALWAYS_ALLOW)
+		c.await(Stage.ALLOWED)
+		assertEquals(0, auth.prompts)
+	}
+
+	@Test fun theTenMinutesStartWhenTheLockWasConfirmedNotWhenTheButtonWasTapped() {
+		markerSync()
+		auth.required = true
+		val engine = emptyEngine()
+		val c = controller(engine)
+		c.submit(mail)
+		c.await(Stage.ASKING)
+		wallSkew = 20_000 // the lock screen took 20 s
+		c.choose(AskChoice.ALLOW_10_MIN)
+		c.await(Stage.ALLOWED)
+		assertEquals(nowSeconds + 20 + 600, grantOf(engine, mail)?.until)
+	}
+
+	// ---- who owns the uid ----
+
+	@Test fun aUidThatChangedHandsBeforeTheWriteStoresNothing() {
+		markerSync()
+		val engine = emptyEngine()
+		val c = controller(engine)
+		c.submit(mail)
+		c.await(Stage.ASKING)
+		installed = installed.map { if (it.uid == mail) it.copy(packageName = "com.other.app") else it }
+		c.choose(AskChoice.ALWAYS_ALLOW)
+		c.await(Stage.IDLE)
+		assertTrue(engine.writes().isEmpty())
+		val entry = entries().single()
+		assertFalse(entry.ok)
+		assertEquals("com.example.mail", entry.target)
+	}
+
+	@Test fun theSamePackageNameSignedByAnotherKeyStoresNothing() {
+		markerSync()
+		val engine = emptyEngine()
+		val c = controller(engine)
+		c.submit(mail)
+		c.await(Stage.ASKING)
+		signerOf = { "other-$it" }
+		c.choose(AskChoice.ALWAYS_ALLOW)
+		c.await(Stage.IDLE)
+		assertTrue(engine.writes().isEmpty())
+		assertFalse(entries().single().ok)
+	}
+
+	@Test fun aUidThatIsGoneBeforeTheWriteStoresNothing() {
+		markerSync()
+		val engine = emptyEngine()
+		val c = controller(engine)
+		c.submit(mail)
+		c.await(Stage.ASKING)
+		installed = installed.filter { it.uid != mail }
+		c.choose(AskChoice.ALWAYS_DENY)
+		c.await(Stage.IDLE)
+		assertTrue(engine.writes().isEmpty())
+	}
+
+	@Test fun anUnchangedOwnerStillGetsItsRow() {
+		markerSync()
+		val engine = emptyEngine()
+		val c = controller(engine)
+		c.submit(mail)
+		c.await(Stage.ASKING)
+		c.choose(AskChoice.ALWAYS_ALLOW)
+		c.await(Stage.ALLOWED)
+		assertEquals(1, engine.writes().size)
+	}
+
+	// ---- multiuser mode ----
+
+	private val secondUserMail = 1010403
+	private fun withSecondUser() {
+		installed = installed + AppInfo("com.example.mail", "Mail", secondUserMail)
+	}
+
+	private fun multiuserEngine(mode: Int, grants: List<Grant> = emptyList()) =
+		FakeEngine(grants = grants, settings = mapOf(SettingKey.MULTIUSER_MODE to mode))
+
+	@Test fun ownerOnlyNeverAsksAboutAnotherUsersApp() {
+		withSecondUser()
+		val engine = multiuserEngine(0)
+		val c = controller(engine)
+		c.submit(secondUserMail)
+		assertEquals(listOf<AskUiEvent>(AskUiEvent.Finish), c.nextEvents(1))
+		assertEquals(Stage.IDLE, c.state.value.stage)
+		assertTrue(engine.writes().isEmpty())
+	}
+
+	@Test fun ownerManagedKeepsOneDecisionPerAppIdWhoeverAsked() {
+		withSecondUser()
+		val engine = multiuserEngine(1)
+		val c = controller(engine)
+		c.submit(secondUserMail)
+		c.await(Stage.ASKING, secondUserMail)
+		c.choose(AskChoice.ALWAYS_ALLOW)
+		c.await(Stage.ALLOWED)
+		assertEquals(Policy.ALLOW, grantOf(engine, mail)?.policy)
+		assertNull(grantOf(engine, secondUserMail))
+	}
+
+	@Test fun ownerManagedAdmissionUsesTheAppIdRow() {
+		withSecondUser()
+		val c = controller(multiuserEngine(1, listOf(Grant(mail, policy = Policy.DENY))))
+		c.submit(secondUserMail)
+		assertEquals(listOf<AskUiEvent>(AskUiEvent.Finish), c.nextEvents(1))
+		assertEquals(Stage.IDLE, c.state.value.stage)
+		val allowed = controller(multiuserEngine(1, listOf(Grant(mail, policy = Policy.ALLOW))))
+		now = t0 + 100_000
+		allowed.submit(secondUserMail)
+		assertEquals(listOf<AskUiEvent>(AskUiEvent.Finish), allowed.nextEvents(1))
+	}
+
+	@Test fun userIndependentKeepsDecisionsPerFullUid() {
+		withSecondUser()
+		val engine = multiuserEngine(2, listOf(Grant(mail, policy = Policy.DENY)))
+		val c = controller(engine)
+		// The owner's deny does not cover the other user's copy.
+		c.submit(secondUserMail)
+		c.await(Stage.ASKING, secondUserMail)
+		c.choose(AskChoice.ALWAYS_ALLOW)
+		c.await(Stage.ALLOWED)
+		assertEquals(Policy.ALLOW, grantOf(engine, secondUserMail)?.policy)
+		assertEquals(Policy.DENY, grantOf(engine, mail)?.policy)
+	}
+
+	@Test fun aModeThatChangesToOwnerOnlyWhileTheWindowIsUpStoresNothing() {
+		withSecondUser()
+		val engine = multiuserEngine(2)
+		val c = controller(engine)
+		c.submit(secondUserMail)
+		c.await(Stage.ASKING, secondUserMail)
+		runBlocking { engine.setSetting(SettingKey.MULTIUSER_MODE, 0) }
+		c.choose(AskChoice.ALWAYS_ALLOW)
+		c.await(Stage.IDLE)
+		assertTrue(engine.writes().isEmpty())
+	}
+
+	// ---- clocks ----
+
+	@Test fun aWallClockJumpNeitherCutsNorStretchesTheCountdown() {
+		markerSync()
+		val c = controller(emptyEngine())
+		c.submit(mail)
+		c.await(Stage.ASKING)
+		wallSkew = 3_600_000 // someone set the clock an hour ahead
+		now = t0 + 10_000
+		c.dispatch(AskEvent.Tick(mono()))
+		assertEquals(Stage.ASKING, c.state.value.stage)
+		assertEquals(20, c.state.value.secondsLeft)
+		wallSkew = -3_600_000
+		now = t0 + 30_000
+		c.dispatch(AskEvent.Tick(mono()))
+		c.await(Stage.IDLE)
+		assertEquals(listOf("deny (timeout)"), entries().map { it.action })
+	}
+
+	@Test fun theSixtySecondRepeatRuleIgnoresTheWallClock() {
+		markerSync()
+		val c = controller(emptyEngine())
+		c.submit(mail)
+		c.await(Stage.ASKING)
+		c.choose(AskChoice.DENY)
+		c.await(Stage.IDLE)
+		c.nextEvents(1)
+		wallSkew = 3_600_000
+		now = t0 + 10_000
+		c.submit(mail)
+		assertEquals(listOf<AskUiEvent>(AskUiEvent.Finish), c.nextEvents(1))
+		assertEquals(1, entries().size)
+	}
+
+	@Test fun storedExpiryAndAuditUseTheWallClock() {
+		markerSync()
+		val engine = emptyEngine()
+		wallSkew = 7_000_000
+		val c = controller(engine)
+		c.submit(mail)
+		c.await(Stage.ASKING)
+		c.choose(AskChoice.ALLOW_10_MIN)
+		c.await(Stage.ALLOWED)
+		assertEquals(nowSeconds + 7_000 + 600, grantOf(engine, mail)?.until)
+		assertEquals(t0 + 7_000_000, entries().single().timeMillis)
+	}
+
+	// ---- stale taps ----
+
+	@Test fun aTapDrawnForTheFirstRequestCannotAnswerTheSecond() {
+		markerSync()
+		val engine = emptyEngine()
+		val c = controller(engine)
+		c.submit(mail)
+		c.submit(wallet)
+		c.await(Stage.ASKING, mail)
+		val firstToken = c.state.value.token
+		c.choose(firstToken, AskChoice.DENY)
+		c.await(Stage.ASKING, wallet)
+		c.choose(firstToken, AskChoice.ALWAYS_ALLOW)
+		assertEquals(Stage.ASKING, c.state.value.stage)
+		assertEquals(wallet, c.state.value.uid)
+		assertTrue(engine.writes().isEmpty())
 	}
 }

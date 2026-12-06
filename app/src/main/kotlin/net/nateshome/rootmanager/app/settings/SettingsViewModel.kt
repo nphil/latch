@@ -49,9 +49,14 @@ class SettingsViewModel(private val graph: AppGraph, private val facts: AndroidD
 	fun setRequireAuth(on: Boolean) = change { it.copy(requireAuthForGrants = on) }
 	fun setDnsOverHttps(on: Boolean) = change { it.copy(dnsOverHttps = on) }
 	fun setRandomizeNames(on: Boolean) = change { it.copy(randomizeOutputNames = on) }
-	fun setDownloadDir(path: String) {
-		if (SettingsBackup.isValidDownloadDir(path)) change { it.copy(downloadDir = path) } else _message.value = "Not a valid folder path"
+	fun pickDownloadFolder() {
+		viewModelScope.launch {
+			val uri = graph.pickers?.pickFolder() ?: return@launch
+			change { it.copy(downloadDir = uri.toString()) }
+		}
 	}
+
+	fun resetDownloadFolder() = change { it.copy(downloadDir = "") }
 
 	fun requestNotifications() {
 		viewModelScope.launch {
@@ -87,13 +92,12 @@ class SettingsViewModel(private val graph: AppGraph, private val facts: AndroidD
 		}
 	}
 
-	fun info(downloadDirDefault: String, notifications: Boolean?, message: String?) = SettingsInfo(
+	fun info(notifications: Boolean?, message: String?) = SettingsInfo(
 		appVersion = BuildConfig.VERSION_NAME,
 		askTimeoutSeconds = AppSettings.ASK_TIMEOUT_SECONDS,
 		notificationsGranted = notifications,
 		dynamicColorSupported = Build.VERSION.SDK_INT >= 31,
 		languageSettingsAvailable = Build.VERSION.SDK_INT >= 33,
-		downloadDirDefault = downloadDirDefault,
 		message = message
 	)
 

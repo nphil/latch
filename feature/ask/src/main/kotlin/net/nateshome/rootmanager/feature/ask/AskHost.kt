@@ -23,8 +23,16 @@ interface AskHost {
 	val askApps: InstalledApps
 }
 
-/** The app that asked. Several [packages] means they share the uid. */
-data class AppIdentity(val uid: Int, val packages: List<String>, val labels: List<String>) {
+/**
+ * The app that asked. Several [packages] means they share the uid. [signers] are the digests of the
+ * packages' signing certificates (see [AskSigners]); together with [packages] they say who owns the uid.
+ */
+data class AppIdentity(
+	val uid: Int,
+	val packages: List<String>,
+	val labels: List<String>,
+	val signers: List<String> = emptyList(),
+) {
 	val label: String get() = labels.joinToString(", ")
 	val packageText: String get() = packages.joinToString(", ")
 	val isShared: Boolean get() = packages.size > 1

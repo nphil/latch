@@ -1,5 +1,7 @@
 package net.nateshome.rootmanager.feature.webui
 
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -7,6 +9,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class WebrootConfigTest {
+    private val o = ModuleOrigin.of("demo")
+
     @Test fun defaults() {
         val c = WebrootConfig.parse(null)
         assertFalse(c.historyFallback)
@@ -43,41 +47,68 @@ class WebrootConfigTest {
         val c = WebrootConfig.parse(
             """{"responseHeaders":{"*.js":{"X-A":"glob"},"app.js":{"X-A":"exact","X-Origin":"{domain}"},"**/*.png":{"X-P":"png"}}}""",
         )
-        assertEquals(mapOf("X-A" to "exact", "X-Origin" to "https://mui.kernelsu.org"), c.headersFor("app.js", false))
-        assertEquals(mapOf("X-A" to "glob"), c.headersFor("other.js", false))
-        assertEquals(emptyMap<String, String>(), c.headersFor("style.css", false))
+        assertEquals(mapOf("X-A" to "exact", "X-Origin" to o.origin), c.headersFor("app.js", false, o))
+        assertEquals(mapOf("X-A" to "glob"), c.headersFor("other.js", false, o))
+        assertEquals(emptyMap<String, String>(), c.headersFor("style.css", false, o))
     }
 
     @Test fun headerValuesCannotSplitTheResponse() {
         val c = WebrootConfig.parse("""{"responseHeaders":{"a.txt":{"X-Ok":"v","X-Bad":"v\r\nSet-Cookie: x=1","X-Name\nBad":"v"}}}""")
-        assertEquals(mapOf("X-Ok" to "v"), c.headersFor("a.txt", false))
+        assertEquals(mapOf("X-Ok" to "v"), c.headersFor("a.txt", false, o))
     }
 
-    @Test fun htmlGetsFrameLimitUnlessModuleSetsItsOwnPolicy() {
-        assertEquals(WebrootConfig.FRAME_POLICY, WebrootConfig.parse(null).headersFor("index.html", true)["Content-Security-Policy"])
-        assertNull(WebrootConfig.parse(null).headersFor("app.js", false)["Content-Security-Policy"])
-
-        val own = WebrootConfig.parse("""{"responseHeaders":{"index.html":{"Content-Security-Policy":"default-src 'self'"}}}""")
-        assertEquals("default-src 'self'", own.headersFor("index.html", true)["Content-Security-Policy"])
-
-        val removed = WebrootConfig.parse("""{"responseHeaders":{"index.html":{"Content-Security-Policy":""}}}""")
-        assertNull(removed.headersFor("index.html", true)["Content-Security-Policy"])
+    @Test fun documentsAlwaysGetTheHostPolicy() {
+        val csp = WebrootConfig.parse(null).headersFor("index.html", true, o)["Content-Security-Policy"]
+        assertEquals(HostPolicy.CSP, csp)
+        assertNull(WebrootConfig.parse(null).headersFor("app.js", false, o)["Content-Security-Policy"])
     }
 
-    @Test fun legacyPolicyKeepsTheFrameLimitAndStarDisablesIt() {
-        val legacy = WebrootConfig.parse("""{"contentSecurityPolicy":"script-src 'self' {domain}"}""")
-        val csp = legacy.headersFor("index.html", true)["Content-Security-Policy"]!!
-        assertTrue(csp.startsWith("script-src 'self' https://mui.kernelsu.org"))
-        assertTrue(csp.contains(WebrootConfig.FRAME_POLICY))
-        assertEquals("default-src 'none'", WebrootConfig.withFrameLimit("default-src 'none'"))
-        assertNull(WebrootConfig.parse("""{"contentSecurityPolicy":"*"}""").headersFor("index.html", true)["Content-Security-Policy"])
+    @Test fun hostPolicyKeepsRemoteScriptAndOtherFramesOut() {
+        val directives = HostPolicy.CSP.split(";").map { it.trim() }.associate { it.substringBefore(' ') to it.substringAfter(' ').split(' ') }
+        assertEquals(listOf("'self'", "'unsafe-inline'"), directives["script-src"])
+        assertEquals(listOf("'self'"), directives["frame-src"])
+        assertEquals(listOf("'self'"), directives["worker-src"])
+        assertEquals(listOf("'self'"), directives["default-src"])
+        assertEquals(listOf("'none'"), directives["object-src"])
+        assertEquals(listOf("'self'"), directives["base-uri"])
+        assertFalse(HostPolicy.CSP.contains("unsafe-eval"))
+        assertFalse(directives["script-src"]!!.any { it.startsWith("http") || it.endsWith(":") || it == "*" })
     }
+
+    @Test fun moduleCannotRelaxThePolicyOnlyAddToIt() {
+        for (relaxed in listOf("script-src *", "default-src * 'unsafe-eval'", "frame-src data: https:", "", "*")) {
+            val json = JsonObject(mapOf("responseHeaders" to JsonObject(mapOf("index.html" to JsonObject(mapOf("Content-Security-Policy" to JsonPrimitive(relaxed)))))))
+            val csp = WebrootConfig.parse(json.toString()).headersFor("index.html", true, o)["Content-Security-Policy"]!!
+            assertTrue("host policy first for '$relaxed': $csp", csp.startsWith(HostPolicy.CSP))
+            // The extra policy is a second, comma-separated policy, so browsers enforce both.
+            assertEquals(if (relaxed.isEmpty() || relaxed == "*") HostPolicy.CSP else "${HostPolicy.CSP}, $relaxed", csp)
+        }
+        val legacy = WebrootConfig.parse("""{"contentSecurityPolicy":"script-src 'self' {domain}"}""").headersFor("index.html", true, o)["Content-Security-Policy"]!!
+        assertEquals("${HostPolicy.CSP}, script-src 'self' ${o.origin}", legacy)
+        assertEquals(HostPolicy.CSP, WebrootConfig.parse("""{"contentSecurityPolicy":"*"}""").headersFor("index.html", true, o)["Content-Security-Policy"])
+        // Report-only copies and lower-case spellings cannot sneak a different policy in either.
+        val lower = WebrootConfig.parse("""{"responseHeaders":{"index.html":{"content-security-policy":"img-src *"}}}""").headersFor("index.html", true, o)
+        assertEquals(listOf("Content-Security-Policy"), lower.keys.toList())
+    }
+
+    @Test fun scriptCapableDocumentsOtherThanHtmlAreCovered() {
+        for (mime in listOf("text/html", "text/html; charset=utf-8", "image/svg+xml", "application/xhtml+xml", "text/xml", "application/xml")) {
+            assertTrue(mime, HostPolicy.isDocumentLike(mime))
+        }
+        for (mime in listOf("text/css", "application/javascript", "image/png", "application/json", "text/plain")) assertFalse(mime, HostPolicy.isDocumentLike(mime))
+    }
+
+    @Test fun moduleCannotOverrideBodyHeaders() {
+        val c = WebrootConfig.parse("""{"responseHeaders":{"a.txt":{"Content-Type":"text/html","content-length":"1","Set-Cookie":"a=b","X-Ok":"1"}}}""")
+        assertEquals(mapOf("X-Ok" to "1"), c.headersFor("a.txt", false, o))
+    }
+
 
     @Test fun cachingOnlyForStaticAssets() {
         val c = WebrootConfig.parse("""{"caching":true}""")
-        assertEquals("public, max-age=86400", c.headersFor("a.css", false)["Cache-Control"])
-        assertNull(c.headersFor("data.json", false)["Cache-Control"])
-        assertNull(c.headersFor("index.html", true)["Cache-Control"])
+        assertEquals("public, max-age=86400", c.headersFor("a.css", false, o)["Cache-Control"])
+        assertNull(c.headersFor("data.json", false, o)["Cache-Control"])
+        assertNull(c.headersFor("index.html", true, o)["Cache-Control"])
     }
 
     @Test fun globs() {

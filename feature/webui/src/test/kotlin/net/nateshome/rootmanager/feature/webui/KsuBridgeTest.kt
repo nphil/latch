@@ -39,7 +39,7 @@ class KsuBridgeTest {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val session = WebUiSession("demo", shell, host, scope)
     private val bridge = KsuBridge(session)
-    private val own = "https://mui.kernelsu.org/index.html"
+    private val own = session.origin.home
 
     @After fun stop() = scope.cancel()
 
@@ -60,7 +60,7 @@ class KsuBridgeTest {
         session.onPageUrl("https://evil.example/")
         assertFalse(session.bridgeAllowed)
         session.onPageUrl(own)
-        session.onPageUrl("https://mui.kernelsu.org.evil.example/")
+        session.onPageUrl("https://${session.origin.host}.evil.example/")
         assertFalse(session.bridgeAllowed)
         session.onPageUrl(own)
         session.onPageUrl(null)

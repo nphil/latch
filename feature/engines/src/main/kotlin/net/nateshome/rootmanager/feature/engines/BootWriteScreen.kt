@@ -23,9 +23,9 @@ import net.nateshome.rootmanager.ui.components.StatusPill
 /** What this write does, in one sentence, for the confirm screen. */
 fun consequence(op: WriteOp, partition: String): String = when (op) {
 	WriteOp.DIRECT -> "Replaces $partition with a patched copy. If the patched image does not boot, restore the stock image from a computer with fastboot."
-	WriteOp.INACTIVE_SLOT -> "Replaces $partition, the slot that is not running, with a patched copy. The device keeps running as it is; the change takes effect when it switches slots."
+	WriteOp.INACTIVE_SLOT -> "Replaces $partition, the slot that is not running, with a patched copy. The device keeps running as it is. Magisk then tries to make that slot the next one to boot, and the result says whether that worked."
 	WriteOp.RESTORE -> "Puts the saved stock $partition back. The engine stops working until it is installed again."
-	WriteOp.UNINSTALL -> "Removes the engine and puts the stock $partition back, then restarts the device."
+	WriteOp.UNINSTALL -> "Removes the engine and puts the stock $partition back, with the other images listed here when it has a backup of them, then restarts the device."
 }
 
 /**
@@ -51,7 +51,7 @@ fun BootWriteScreen(page: Page.ConfirmWrite, modifier: Modifier = Modifier, onCa
 				horizontalArrangement = Arrangement.spacedBy(Space.S3)
 			) {
 				CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
-				SubtleText("Checking the partition")
+				SubtleText("Checking the partitions")
 			}
 		} else {
 			HoldToConfirmButton(label = holdLabel(w.op, image.partition), onConfirmed = onConfirm, hint = "Hold to confirm")
@@ -66,19 +66,27 @@ fun BootWriteScreen(page: Page.ConfirmWrite, modifier: Modifier = Modifier, onCa
 			}
 			LabeledValue("Device") { MonoText(image.device) }
 			LabeledValue("Stock backup") {
-				if (w.target.backup.present) {
+				if (w.plan.backup.present) {
 					StatusPill(StatusKind.Ok, "Backup found")
-					MonoText(w.target.backup.location)
+					MonoText(w.plan.backup.location)
 				} else {
 					StatusPill(StatusKind.Warn, "No backup found")
 				}
 			}
 		}
-		if (!w.target.backup.present && w.op != WriteOp.RESTORE) {
+		if (!w.plan.backup.present && w.op != WriteOp.RESTORE) {
 			NoteRow(StatusKind.Warn, "No stock backup was found on this device. The install makes one before it patches, but you cannot restore an image that was never saved.")
 		}
-		if (w.op == WriteOp.RESTORE && !w.target.backup.present) {
+		if (w.op == WriteOp.RESTORE && !w.plan.backup.present) {
 			NoteRow(StatusKind.Bad, "There is no stock backup to restore. The restore will fail without writing.")
+		}
+		if (w.alsoWritten.isNotEmpty()) {
+			SectionCard("Also written") {
+				w.alsoWritten.forEach { other ->
+					LabeledValue(other.partition) { MonoText(other.device) }
+				}
+				SubtleText("The uninstaller puts these stock images back too when it has a backup of them. Only the partitions listed here can be written.")
+			}
 		}
 		SectionCard("Package") {
 			LabeledValue("Release") { Text("${w.release.version}  ·  ${w.release.asset.name}", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface) }

@@ -30,6 +30,8 @@ import net.nateshome.rootmanager.core.engine.Capability
 import net.nateshome.rootmanager.core.engine.InstallMethod
 import net.nateshome.rootmanager.core.engine.InstallOptions
 import net.nateshome.rootmanager.core.engine.RebootTarget
+import net.nateshome.rootmanager.core.engine.WriteKind
+import net.nateshome.rootmanager.core.engine.WritePlan
 import net.nateshome.rootmanager.core.engine.supports
 import net.nateshome.rootmanager.core.registry.PluginEntry
 import net.nateshome.rootmanager.core.registry.PluginKind
@@ -38,6 +40,8 @@ import net.nateshome.rootmanager.core.shell.ShellEvent
 import net.nateshome.rootmanager.core.xposed.XposedFramework
 import net.nateshome.rootmanager.ui.components.Loadable
 import net.nateshome.rootmanager.ui.components.StatusKind
+import java.io.File
+import java.util.UUID
 
 /** A short fact on a status card: a glyph-and-word pill. */
 data class Fact(val kind: StatusKind, val text: String)
@@ -95,11 +99,11 @@ fun PluginCard.withFeed(feed: Feed): PluginCard {
 }
 
 /** What may reach a boot image through the confirm screen. */
-enum class WriteOp(val capability: Capability) {
-	DIRECT(Capability.INSTALL_DIRECT),
-	INACTIVE_SLOT(Capability.INSTALL_INACTIVE_SLOT),
-	RESTORE(Capability.RESTORE_STOCK),
-	UNINSTALL(Capability.UNINSTALL)
+enum class WriteOp(val capability: Capability, val kind: WriteKind) {
+	DIRECT(Capability.INSTALL_DIRECT, WriteKind.DIRECT),
+	INACTIVE_SLOT(Capability.INSTALL_INACTIVE_SLOT, WriteKind.INACTIVE_SLOT),
+	RESTORE(Capability.RESTORE_STOCK, WriteKind.RESTORE),
+	UNINSTALL(Capability.UNINSTALL, WriteKind.UNINSTALL)
 }
 
 sealed interface DownloadState {
@@ -116,18 +120,27 @@ data class InstallChoices(
 	val recoveryMode: Boolean = false
 )
 
-/** Everything the confirm screen shows and the write will use, fixed when the screen opened. */
+/**
+ * Everything the confirm screen shows and the write will use, fixed when the screen opened. [plan] is
+ * what the engine resolved for exactly this release file and these [choices]: every partition the
+ * operation may write. The write is only ever started with this plan.
+ */
 data class BootWrite(
 	val op: WriteOp,
 	val release: Release,
 	val file: String,
 	val verification: Verification,
-	val target: BootTarget,
+	val plan: WritePlan,
 	val choices: InstallChoices
 ) {
-	/** The partition this operation writes. */
-	val image: BootImage
-		get() = if (op == WriteOp.INACTIVE_SLOT) target.inactive ?: target.active else target.active
+	/** The boot image proper. */
+	val image: BootImage get() = plan.boot
+
+	/** Partitions written besides the boot image (the uninstaller restores dtb, dtbo and dtbs when it has them). */
+	val alsoWritten: List<BootImage> get() = plan.others
+
+	/** Every partition, as one line of words. */
+	val partitions: String get() = plan.images.joinToString(", ") { it.partition }
 }
 
 sealed interface Page {
@@ -140,7 +153,9 @@ sealed interface Page {
 		val candidates: List<Release>,
 		val download: DownloadState,
 		val choices: InstallChoices,
-		val target: Loadable<BootTarget>?
+		val target: Loadable<BootTarget>?,
+		/** The engine is working out what a write would touch. */
+		val planning: Boolean = false
 	) : Page
 
 	/** D4: one boot image write, nothing happens until it is confirmed. [busy] while the lock check and re-read run. */
@@ -152,7 +167,9 @@ sealed interface Page {
 		val running: Boolean,
 		val exitCode: Int? = null,
 		val canReboot: Boolean = false,
-		val canSoftReboot: Boolean = false
+		val canSoftReboot: Boolean = false,
+		/** What the run achieved in a few words, when that is more than the exit code says. */
+		val result: String? = null
 	) : Page
 }
 
@@ -179,6 +196,9 @@ class EnginesViewModel(
 	val state: StateFlow<EnginesState> = _state.asStateFlow()
 
 	private var downloadJob: Job? = null
+
+	/** The verified file of the open package page; kept until the page is left, then handed back to be deleted. */
+	private var heldFile: String? = null
 	private var runJob: Job? = null
 
 	init { refresh() }
@@ -331,6 +351,11 @@ class EnginesViewModel(
 			val result = env.updates.download(entry, release) { done, total ->
 				updatePackageFor(release) { it.copy(download = DownloadState.Downloading(done, total)) }
 			}
+			if (result is DownloadResult.Ok) {
+				val older = heldFile
+				heldFile = result.file.path
+				if (older != null && older != result.file.path) env.updates.discard(older)
+			}
 			updatePackageFor(release) {
 				it.copy(
 					download = when (result) {
@@ -352,17 +377,45 @@ class EnginesViewModel(
 
 	// ---- actions that never write a partition ----
 
-	/** Patches a boot image file the user picks; the result goes to Downloads. No partition is touched. */
+	/**
+	 * Patches a boot image file the user picks. Root writes the result to a new file in the app's own
+	 * folder; the app then hands it to the user through [ImageExporter] and removes it. No partition is touched.
+	 */
 	fun patchImage() {
 		val page = readyPackage(Capability.INSTALL_PATCH) ?: return
+		val exporter = env.exporter
+		if (exporter == null) {
+			_state.update { it.copy(message = "Saving the patched image is not set up") }
+			return
+		}
 		scope.launch {
 			val image = env.pickImage() ?: return@launch
 			val c = page.first.choices
-			runConsole(
-				"Patch a boot image",
-				engine.install(InstallOptions(InstallMethod.PATCH_FILE, page.second.file, image, c.keepVerity, c.keepForceEncrypt, c.recoveryMode)),
-				"engines.patch", image, page.first.release?.version.orEmpty(), rebootAfter = false
-			)
+			val stamp = java.lang.Long.toString(env.clockMillis(), 36)
+			val name = "${page.first.card.id}_patched-${page.first.release?.version.orEmpty()}_$stamp.img"
+			exporter.stagingDir.mkdirs()
+			val staged = File(exporter.stagingDir, "patched-${UUID.randomUUID()}.img")
+			try {
+				runConsole(
+					"Patch a boot image",
+					engine.install(
+						InstallOptions(InstallMethod.PATCH_FILE, page.second.file, image, c.keepVerity, c.keepForceEncrypt, c.recoveryMode, outputPath = staged.path)
+					),
+					"engines.patch", image, page.first.release?.version.orEmpty(), rebootAfter = false,
+					onSuccess = {
+						val place = if (staged.isFile) exporter.export(staged, name) else null
+						if (place == null) {
+							appendLine("! The patched image could not be saved")
+							1
+						} else {
+							appendLine("- Saved as $name in $place")
+							0
+						}
+					}
+				)
+			} finally {
+				staged.delete()
+			}
 		}
 	}
 
@@ -392,7 +445,11 @@ class EnginesViewModel(
 
 	// ---- D4: boot image writes ----
 
-	/** Opens the confirm screen. Calls no engine method that writes. */
+	/**
+	 * Works out what [op] would write with this release file and these install flags, then opens the
+	 * confirm screen with exactly that. Reads only. When the set of partitions cannot be established
+	 * there is no confirm screen, so nothing can be confirmed.
+	 */
 	fun requestWrite(op: WriteOp) {
 		if (!engine.supports(op.capability)) {
 			_state.update { it.copy(message = "Not supported by this engine") }
@@ -406,8 +463,18 @@ class EnginesViewModel(
 			_state.update { it.copy(message = "This device has no second slot") }
 			return
 		}
-		_state.update {
-			it.copy(page = Page.ConfirmWrite(page.card, BootWrite(op, release, ready.file, ready.verification, target, page.choices), from = page))
+		if (page.planning) return
+		updatePackage { it.copy(planning = true) }
+		scope.launch {
+			val plan = engine.planWrite(op.kind, ready.file, page.choices.recoveryMode)
+			updatePackage { it.copy(planning = false) }
+			when (plan) {
+				is Outcome.Err -> _state.update { it.copy(message = "Could not tell which partitions this would write: ${plan.error.message}") }
+				is Outcome.Ok -> _state.update { s ->
+					val current = s.page as? Page.Package ?: return@update s
+					s.copy(page = Page.ConfirmWrite(current.card, BootWrite(op, release, ready.file, ready.verification, plan.value, page.choices), from = current))
+				}
+			}
 		}
 	}
 
@@ -420,8 +487,9 @@ class EnginesViewModel(
 
 	/**
 	 * The one place a boot image write starts. Only valid on the confirm page: asks for the device
-	 * lock, reads the boot target again and refuses if the partition or slot is no longer what was
-	 * shown, writes an audit entry, then runs the engine's own flow into the console.
+	 * lock, plans the write again with the same file and flags and refuses if the partitions are no
+	 * longer what was shown, writes an audit entry, then runs the engine's own flow into the console,
+	 * handing it the confirmed plan (the engine plans a third time and writes nothing on a mismatch).
 	 */
 	fun confirmWrite() {
 		val page = _state.value.page as? Page.ConfirmWrite ?: return
@@ -433,35 +501,45 @@ class EnginesViewModel(
 				_state.update { it.copy(page = page.copy(busy = false), message = "Not confirmed") }
 				return@launch
 			}
-			val fresh = when (val t = engine.bootTarget()) {
+			val fresh = when (val t = engine.planWrite(w.op.kind, w.file, w.choices.recoveryMode)) {
 				is Outcome.Ok -> t.value
 				is Outcome.Err -> {
 					_state.update { it.copy(page = page.copy(busy = false), message = "Could not read the boot partition: ${t.error.message}") }
 					return@launch
 				}
 			}
-			if (fresh.active != w.target.active || fresh.inactive != w.target.inactive) {
+			if (!fresh.sameWrites(w.plan)) {
 				_state.update {
 					it.copy(
-						page = page.copy(write = w.copy(target = fresh), from = page.from.copy(target = Loadable.Ready(fresh)), busy = false),
-						message = "The boot partition changed. Check it again, then confirm."
+						page = page.copy(write = w.copy(plan = fresh), busy = false),
+						message = "The partitions to write changed. Check them again, then confirm."
 					)
 				}
 				return@launch
 			}
 			val c = w.choices
 			val flow: Flow<ShellEvent> = when (w.op) {
-				WriteOp.DIRECT -> engine.install(InstallOptions(InstallMethod.DIRECT, w.file, null, c.keepVerity, c.keepForceEncrypt, c.recoveryMode))
-				WriteOp.INACTIVE_SLOT -> engine.install(InstallOptions(InstallMethod.INACTIVE_SLOT, w.file, null, c.keepVerity, c.keepForceEncrypt, c.recoveryMode))
-				WriteOp.RESTORE -> engine.restoreStock(w.file)
-				WriteOp.UNINSTALL -> engine.uninstall(w.file)
+				WriteOp.DIRECT -> engine.install(InstallOptions(InstallMethod.DIRECT, w.file, null, c.keepVerity, c.keepForceEncrypt, c.recoveryMode, expected = w.plan))
+				WriteOp.INACTIVE_SLOT -> engine.install(InstallOptions(InstallMethod.INACTIVE_SLOT, w.file, null, c.keepVerity, c.keepForceEncrypt, c.recoveryMode, expected = w.plan))
+				WriteOp.RESTORE -> engine.restoreStock(w.file, w.plan)
+				WriteOp.UNINSTALL -> engine.uninstall(w.file, w.plan)
 			}
-			val image = w.image
 			runConsole(
-				title(w), flow, "engines.${w.op.name.lowercase()}", "${image.partition}${image.slot.takeIf { it.isNotEmpty() }?.let { " ($it)" } ?: ""}",
-				"${w.release.version} sha256=${w.verification.sha256}", rebootAfter = w.op != WriteOp.UNINSTALL
+				title(w), flow, "engines.${w.op.name.lowercase()}",
+				w.plan.images.joinToString(", ") { it.partition + it.slot.takeIf { s -> s.isNotEmpty() }?.let { s -> " ($s)" }.orEmpty() },
+				"${w.release.version} sha256=${w.verification.sha256}", rebootAfter = w.op != WriteOp.UNINSTALL,
+				result = { code -> resultOf(w.op, code) }
 			)
 		}
+	}
+
+	/** What a finished write achieved, in words: an install to the other slot says whether the slot was switched. */
+	private fun resultOf(op: WriteOp, code: Int): String? = when {
+		op == WriteOp.INACTIVE_SLOT && code == 0 -> "Image written and slot activated"
+		op == WriteOp.INACTIVE_SLOT && code == WritePlan.EXIT_SLOT_NOT_ACTIVATED -> "Image written, slot not activated"
+		op == WriteOp.DIRECT && code == 0 -> "Image written"
+		op == WriteOp.RESTORE && code == 0 -> "Stock image restored"
+		else -> null
 	}
 
 	private fun title(w: BootWrite) = when (w.op) {
@@ -483,7 +561,11 @@ class EnginesViewModel(
 		action: String,
 		target: String,
 		detail: String,
-		rebootAfter: Boolean
+		rebootAfter: Boolean,
+		/** Runs after a flow that ended with exit 0 and returns the final exit code. */
+		onSuccess: (suspend () -> Int)? = null,
+		/** Words for the finished run, from its exit code. */
+		result: (Int) -> String? = { null }
 	) {
 		if (runJob?.isActive == true) return
 		env.audit.append(AuditEntry(env.clockMillis(), "engines", "$action started", target, detail, true))
@@ -506,6 +588,7 @@ class EnginesViewModel(
 		}
 		runJob = job
 		job.join()
+		if (exit == 0 && onSuccess != null) exit = onSuccess()
 		env.audit.append(AuditEntry(env.clockMillis(), "engines", "$action finished", target, "exit $exit", exit == 0))
 		val ok = exit == 0
 		_state.update {
@@ -514,6 +597,7 @@ class EnginesViewModel(
 				page = console.copy(
 					running = false,
 					exitCode = exit,
+					result = result(exit),
 					canReboot = ok && rebootAfter,
 					canSoftReboot = ok && rebootAfter && engine.supports(Capability.REBOOT_SOFT)
 				)
@@ -549,13 +633,23 @@ class EnginesViewModel(
 			is Page.Package -> {
 				downloadJob?.cancel()
 				_state.update { it.copy(page = Page.Overview) }
+				releaseHeldFile()
 			}
 			is Page.ConfirmWrite -> cancelWrite()
 			is Page.Console -> if (!p.running) {
 				_state.update { it.copy(page = Page.Overview) }
+				releaseHeldFile()
 				refresh()
 			}
 		}
+	}
+
+	/** The downloaded file is no longer needed: nothing is running on it and no page shows it. */
+	private fun releaseHeldFile() {
+		val file = heldFile ?: return
+		if (runJob?.isActive == true) return
+		heldFile = null
+		scope.launch { env.updates.discard(file) }
 	}
 
 	/** Waits until started work has finished. For tests. */

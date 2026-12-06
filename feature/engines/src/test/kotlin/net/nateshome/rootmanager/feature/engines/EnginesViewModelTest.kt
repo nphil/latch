@@ -7,6 +7,7 @@ import net.nateshome.rootmanager.core.fake.FakeData
 import net.nateshome.rootmanager.core.fake.FakeEngine
 import net.nateshome.rootmanager.core.fake.FakeFramework
 import net.nateshome.rootmanager.core.engine.BootTarget
+import net.nateshome.rootmanager.core.engine.WritePlan
 import net.nateshome.rootmanager.ui.components.Loadable
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -29,9 +30,10 @@ class EnginesViewModelTest {
 		framework: FakeFramework? = FakeFramework(),
 		pickImage: suspend () -> String? = { null },
 		authenticate: suspend () -> Boolean = { true },
-		health: suspend () -> FrameworkHealth? = { null }
+		health: suspend () -> FrameworkHealth? = { null },
+		exporter: ImageExporter? = null
 	): EnginesViewModel {
-		val v = EnginesViewModel(environment(tmp.root, engine, framework, updates, pickImage, authenticate, health), Inline)
+		val v = EnginesViewModel(environment(tmp.root, engine, framework, updates, pickImage, authenticate, health, exporter), Inline)
 		runBlocking { v.settle() }
 		return v
 	}
@@ -180,7 +182,7 @@ class EnginesViewModelTest {
 		val c = v.page() as Page.ConfirmWrite
 		assertEquals("init_boot_b", c.write.image.partition)
 		assertEquals("_b", c.write.image.slot)
-		assertTrue(c.write.target.backup.present)
+		assertTrue(c.write.plan.backup.present)
 		v.cancelWrite()
 		v.requestWrite(WriteOp.INACTIVE_SLOT)
 		assertEquals("init_boot_a", (v.page() as Page.ConfirmWrite).write.image.partition)
@@ -251,6 +253,112 @@ class EnginesViewModelTest {
 		assertEquals(listOf("install:DIRECT"), engine.operations)
 	}
 
+	@Test fun `the recovery switch is part of what is planned and confirmed`() {
+		val engine = FakeEngine()
+		val v = vm(engine)
+		val p = v.openMagisk()
+		v.setChoices(p.choices.copy(recoveryMode = true))
+		v.requestWrite(WriteOp.DIRECT)
+		v.sync()
+		val c = v.page() as Page.ConfirmWrite
+		assertTrue(c.write.choices.recoveryMode)
+		assertEquals(listOf("DIRECT:recovery=true"), engine.plans)
+		assertTrue(engine.operations.isEmpty())
+		v.confirmWrite()
+		v.sync()
+		assertEquals(listOf("DIRECT:recovery=true", "DIRECT:recovery=true"), engine.plans)
+		assertEquals(listOf("install:DIRECT"), engine.operations)
+	}
+
+	@Test fun `a write whose partitions cannot be established never reaches the confirm screen`() {
+		val engine = FakeEngine().apply { planError = "The uninstall scope could not be read" }
+		val v = vm(engine)
+		v.openMagisk()
+		v.requestWrite(WriteOp.UNINSTALL)
+		v.sync()
+		assertTrue(v.page() is Page.Package)
+		assertTrue(v.state.value.message!!.contains("The uninstall scope could not be read"))
+		assertTrue(engine.operations.none { it == "uninstall" })
+	}
+
+	@Test fun `an uninstall shows every partition it may write and confirms exactly those`() {
+		val dtbo = BootImage("dtbo_b", "/dev/block/by-name/dtbo_b", "_b")
+		val engine = FakeEngine(uninstallExtras = listOf(dtbo))
+		val v = vm(engine)
+		v.openMagisk()
+		v.requestWrite(WriteOp.UNINSTALL)
+		v.sync()
+		val w = (v.page() as Page.ConfirmWrite).write
+		assertEquals(listOf("init_boot_b", "dtbo_b"), w.plan.images.map { it.partition })
+		assertEquals(listOf(dtbo), w.alsoWritten)
+		v.confirmWrite()
+		v.sync()
+		assertEquals("uninstall", engine.operations.last())
+		assertTrue("dtbo_b" in audit().first().target)
+	}
+
+	@Test fun `a write set that grew between confirmation and the write is shown again, not written`() {
+		val engine = FakeEngine()
+		val v = vm(engine)
+		v.openMagisk()
+		v.requestWrite(WriteOp.UNINSTALL)
+		v.sync()
+		engine.uninstallExtras = listOf(BootImage("dtbo_b", "/dev/block/by-name/dtbo_b", "_b"))
+		v.confirmWrite()
+		v.sync()
+		val c = v.page() as Page.ConfirmWrite
+		assertEquals(listOf("dtbo_b"), c.write.alsoWritten.map { it.partition })
+		assertTrue(engine.operations.none { it == "uninstall" })
+		assertNotNull(v.state.value.message)
+		assertFalse(c.busy)
+	}
+
+	@Test fun `an install to the other slot says whether the slot was activated and never offers a retry`() {
+		val engine = FakeEngine().apply { inactiveSlotExit = WritePlan.EXIT_SLOT_NOT_ACTIVATED }
+		val v = vm(engine)
+		v.openMagisk()
+		v.requestWrite(WriteOp.INACTIVE_SLOT)
+		v.confirmWrite()
+		v.sync()
+		val c = v.page() as Page.Console
+		assertEquals(WritePlan.EXIT_SLOT_NOT_ACTIVATED, c.exitCode)
+		assertEquals("Image written, slot not activated", c.result)
+		assertFalse(c.canReboot || c.canSoftReboot)
+		assertEquals(1, engine.operations.count { it == "install:INACTIVE_SLOT" })
+		v.back()
+		v.openMagisk()
+		v.requestWrite(WriteOp.INACTIVE_SLOT)
+		engine.inactiveSlotExit = 0
+		v.confirmWrite()
+		v.sync()
+		assertEquals("Image written and slot activated", (v.page() as Page.Console).result)
+	}
+
+	@Test fun `the downloaded file is discarded when its page is left, not while a run uses it`() {
+		val engine = FakeEngine(lineDelayMs = 100)
+		val v = vm(engine)
+		v.openMagisk()
+		v.requestWrite(WriteOp.DIRECT)
+		v.confirmWrite()
+		val deadline = System.currentTimeMillis() + 5_000
+		while (v.page() !is Page.Console && System.currentTimeMillis() < deadline) Thread.sleep(5)
+		v.back()
+		assertTrue(updates.discarded.isEmpty())
+		v.sync()
+		v.back()
+		v.sync()
+		assertEquals(listOf("/cache/${releaseOf(magiskEntry, "31.2").asset.name}"), updates.discarded)
+	}
+
+	@Test fun `choosing another release discards the one it replaces`() {
+		val v = vm()
+		val p = v.openMagisk()
+		v.chooseRelease(p.candidates[1])
+		v.sync()
+		assertEquals(1, updates.discarded.size)
+		assertTrue(updates.discarded[0].endsWith(releaseOf(magiskEntry, "31.2").asset.name))
+	}
+
 	@Test fun `an operation the engine lacks cannot reach the confirm screen`() {
 		val engine = FakeEngine(capabilities = Capability.entries.toSet() - Capability.INSTALL_DIRECT - Capability.UNINSTALL)
 		val v = vm(engine)
@@ -292,7 +400,8 @@ class EnginesViewModelTest {
 
 	@Test fun `patching an image runs on the picked file and needs no confirm screen`() {
 		val engine = FakeEngine()
-		val v = vm(engine, pickImage = { "/sdcard/Download/init_boot.img" })
+		val exporter = FakeExporter(tmp.newFolder("staging"))
+		val v = vm(engine, pickImage = { "/sdcard/Download/init_boot.img" }, exporter = exporter)
 		v.openMagisk()
 		v.patchImage()
 		v.sync()
@@ -300,9 +409,48 @@ class EnginesViewModelTest {
 		assertFalse((v.page() as Page.Console).canSoftReboot)
 	}
 
+	@Test fun `a patched image goes to a new private file, is exported by the app and then removed`() {
+		val exporter = FakeExporter(tmp.newFolder("staging"))
+		val v = vm(pickImage = { "/sdcard/Download/init_boot.img" }, exporter = exporter)
+		v.openMagisk()
+		v.patchImage()
+		v.sync()
+		val export = exporter.exports.single()
+		assertTrue(export.path.startsWith(exporter.stagingDir.path + "/"))
+		assertEquals(16, export.bytes)
+		assertTrue(export.name.startsWith("magisk_patched-31.2_") && export.name.endsWith(".img"))
+		assertTrue("the private file is removed once handed over", exporter.stagingDir.listFiles()!!.isEmpty())
+		val console = v.page() as Page.Console
+		assertEquals(0, console.exitCode)
+		assertTrue(console.lines.last().contains("Saved as ${export.name} in Downloads"))
+	}
+
+	@Test fun `a patched image that could not be saved is a failure and is still removed`() {
+		val exporter = FakeExporter(tmp.newFolder("staging"), place = null)
+		val v = vm(pickImage = { "/sdcard/Download/init_boot.img" }, exporter = exporter)
+		v.openMagisk()
+		v.patchImage()
+		v.sync()
+		assertEquals(1, (v.page() as Page.Console).exitCode)
+		assertTrue(exporter.stagingDir.listFiles()!!.isEmpty())
+		assertFalse(audit().last().ok)
+	}
+
+	@Test fun `without a way to save, patching is refused before anything is picked or run`() {
+		val engine = FakeEngine()
+		var picked = false
+		val v = vm(engine, pickImage = { picked = true; "/x.img" })
+		v.openMagisk()
+		v.patchImage()
+		v.sync()
+		assertFalse(picked)
+		assertTrue(engine.operations.isEmpty())
+		assertNotNull(v.state.value.message)
+	}
+
 	@Test fun `cancelling the file picker does nothing`() {
 		val engine = FakeEngine()
-		val v = vm(engine)
+		val v = vm(engine, exporter = FakeExporter(tmp.newFolder("staging")))
 		v.openMagisk()
 		v.patchImage()
 		v.sync()

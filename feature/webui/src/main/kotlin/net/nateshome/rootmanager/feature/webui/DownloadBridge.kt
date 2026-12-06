@@ -15,7 +15,6 @@ import android.net.Uri
 import android.os.Environment
 import android.provider.MediaStore
 import android.util.Log
-import android.webkit.JavascriptInterface
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import java.io.InputStream
@@ -25,7 +24,7 @@ class DownloadBridge(private val context: Context, private val session: WebUiSes
     private val spool = ChunkedDownloads(context.cacheDir)
 
     /** Opens a web link in the browser. Only http and https. */
-    @JavascriptInterface
+    @Rpc
     fun openExternal(url: String) {
         if (!session.bridgeAllowed) return
         val uri = Uri.parse(url)
@@ -34,7 +33,7 @@ class DownloadBridge(private val context: Context, private val session: WebUiSes
     }
 
     /** [base64] is the whole file. */
-    @JavascriptInterface
+    @Rpc
     fun save(base64: String, fileName: String?) {
         if (!session.bridgeAllowed) return
         val name = DownloadNames.sanitize(fileName)
@@ -51,18 +50,18 @@ class DownloadBridge(private val context: Context, private val session: WebUiSes
     }
 
     /** Starts a download whose pieces follow; returns its internal URL, or an empty string. */
-    @JavascriptInterface
+    @Rpc
     fun startChunkedDownload(fileName: String?, mimeType: String?): String {
         if (!session.bridgeAllowed) return ""
         val id = spool.start(fileName, mimeType) ?: return ""
         return "${WebUiOrigin.SCHEME}://${WebUiOrigin.BLOB_DOWNLOAD_HOST}/$id"
     }
 
-    @JavascriptInterface
+    @Rpc
     fun writeDownloadChunk(downloadId: String, base64Chunk: String): Boolean =
         session.bridgeAllowed && spool.write(idOf(downloadId), base64Chunk)
 
-    @JavascriptInterface
+    @Rpc
     fun completeChunkedDownload(downloadId: String): Boolean {
         if (!session.bridgeAllowed) return false
         val done = spool.finish(idOf(downloadId)) ?: return false
@@ -76,7 +75,7 @@ class DownloadBridge(private val context: Context, private val session: WebUiSes
         return true
     }
 
-    @JavascriptInterface
+    @Rpc
     fun cancelChunkedDownload(downloadId: String) {
         spool.cancel(idOf(downloadId))
     }

@@ -105,7 +105,7 @@ class WebrootServerTest {
         assertTrue(html.contains("--safe-area-inset-top: 24px"))
         assertTrue(html.contains("--safe-area-inset-bottom: 48px"))
         assertTrue(html.indexOf("--safe-area-inset-top") < html.indexOf("<title>"))
-        assertEquals(WebrootConfig.FRAME_POLICY, r.headers["Content-Security-Policy"])
+        assertEquals(HostPolicy.CSP, r.headers["Content-Security-Policy"])
         assertTrue(requested > 0)
     }
 
@@ -116,12 +116,12 @@ class WebrootServerTest {
         assertFalse(String(r.body).contains("safe-area-inset"))
     }
 
-    @Test fun customFilesAreInjectedWithOwnOriginUrls() {
+    @Test fun customFilesAreInjectedWithRootRelativeUrls() {
         file("index.html", "<html><head></head><body><p>x</p></body></html>")
         shell.reply(WebrootCommands.listCustomFiles(configDir), "style/theme.css\njs/head/early.js\njs/body/late.js\nstyle/bad\"name.css\njs/body/x.txt")
         val html = String(serve(server(), "/index.html").body)
-        assertTrue(html.contains("""href="https://mui.kernelsu.org/.config/style/theme.css""""))
-        assertTrue(html.contains("""src="https://mui.kernelsu.org/.config/js/head/early.js""""))
+        assertTrue(html.contains("""href="/.config/style/theme.css""""))
+        assertTrue(html.contains("""src="/.config/js/head/early.js""""))
         assertTrue(html.indexOf("late.js") > html.indexOf("<p>x</p>") && html.indexOf("late.js") < html.indexOf("</body>"))
         assertFalse(html.contains("bad\"name"))
         assertFalse(html.contains("x.txt"))

@@ -13,6 +13,9 @@ import net.nateshome.rootmanager.core.engine.InstallMethod
 import net.nateshome.rootmanager.core.engine.InstallOptions
 import net.nateshome.rootmanager.core.engine.Policy
 import net.nateshome.rootmanager.core.engine.RebootTarget
+import net.nateshome.rootmanager.core.engine.BackupState
+import net.nateshome.rootmanager.core.engine.BootImage
+import net.nateshome.rootmanager.core.engine.WriteKind
 import net.nateshome.rootmanager.core.engine.SettingKey
 import net.nateshome.rootmanager.core.shell.ShellEvent
 import net.nateshome.rootmanager.core.xposed.ConfigKey
@@ -95,9 +98,40 @@ class FakesTest {
         assertEquals(0, (a.last() as ShellEvent.Exit).code)
         val noAction = e.runAction("qs_icon_fix").toList()
         assertEquals(1, (noAction.last() as ShellEvent.Exit).code)
-        val install = e.install(InstallOptions(InstallMethod.DIRECT, "/sdcard/Magisk.apk")).toList()
+        val plan = e.planWrite(WriteKind.DIRECT, "/sdcard/Magisk.apk", false).getOrThrow()
+        val install = e.install(InstallOptions(InstallMethod.DIRECT, "/sdcard/Magisk.apk", expected = plan)).toList()
         assertEquals(0, (install.last() as ShellEvent.Exit).code)
         assertTrue(InstallMethod.DIRECT.writesBootImage && !InstallMethod.PATCH_FILE.writesBootImage)
+    }
+
+    @Test fun aWriteRunsOnlyWithThePlanThatWasConfirmed() = runBlocking {
+        val e = FakeEngine(uninstallExtras = listOf(BootImage("dtbo_b", "/dev/block/by-name/dtbo_b", "_b")))
+        val direct = e.planWrite(WriteKind.DIRECT, "/f.zip", false).getOrThrow()
+        val uninstall = e.planWrite(WriteKind.UNINSTALL, "/f.zip", false).getOrThrow()
+        assertEquals(listOf("dtbo_b"), uninstall.others.map { it.partition })
+        assertTrue(direct.others.isEmpty())
+        assertFalse(direct.sameWrites(uninstall))
+        assertTrue(direct.sameWrites(direct.copy(backup = BackupState(present = false))))
+
+        fun exit(flow: kotlinx.coroutines.flow.Flow<ShellEvent>) = runBlocking { (flow.toList().last() as ShellEvent.Exit).code }
+        assertEquals(1, exit(e.install(InstallOptions(InstallMethod.DIRECT, "/f.zip"))))
+        assertEquals(1, exit(e.install(InstallOptions(InstallMethod.DIRECT, "/f.zip", expected = uninstall))))
+        assertEquals(1, exit(e.uninstall("/f.zip", direct)))
+        assertEquals(0, exit(e.uninstall("/f.zip", uninstall)))
+        assertEquals(1, exit(e.restoreStock("/f.zip", uninstall)))
+    }
+
+    @Test fun aPatchWritesOnlyToANewFile() = runBlocking {
+        val dir = java.nio.file.Files.createTempDirectory("fk").toFile()
+        try {
+            val out = java.io.File(dir, "p.img")
+            val opts = InstallOptions(InstallMethod.PATCH_FILE, "/f.zip", "/x/boot.img", outputPath = out.path)
+            assertEquals(0, (FakeEngine().install(opts).toList().last() as ShellEvent.Exit).code)
+            assertTrue(out.isFile)
+            assertEquals(1, (FakeEngine().install(opts).toList().last() as ShellEvent.Exit).code)
+        } finally {
+            dir.deleteRecursively()
+        }
     }
 
     @Test fun refusedAttemptsAreDelivered() = runBlocking {

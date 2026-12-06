@@ -41,12 +41,18 @@ sealed interface DownloadResult {
  * plugin's own repository, a plain file name, the size GitHub lists, then the signer pin
  * (`engines.json` `signerSha256`, read from the APK's signing certificates through [signers]) or,
  * when there is no pin, GitHub's published SHA-256. A file that fails any check is deleted.
+ *
+ * Every download is first written to a staging file of its own, so two downloads never share a name.
+ * A file that passes is published as `<plugin>/<sha256>/<asset name>` and stays there until its
+ * consumer calls [discard]; nothing else deletes it, and a new download never removes another's file.
+ * Leftovers older than a day (a crashed run) are swept at the start of each download.
  */
 class ReleaseDownloader(
 	private val client: OkHttpClient,
 	private val dir: File,
 	private val signers: ApkSigners,
-	private val io: CoroutineDispatcher = Dispatchers.IO
+	private val io: CoroutineDispatcher = Dispatchers.IO,
+	private val clockMillis: () -> Long = System::currentTimeMillis
 ) {
 	suspend fun download(
 		entry: PluginEntry,
@@ -54,34 +60,64 @@ class ReleaseDownloader(
 		onProgress: (done: Long, total: Long) -> Unit = { _, _ -> }
 	): DownloadResult = withContext(io) {
 		val asset = release.asset
-		val folder = File(dir, entry.id.filter { it.isLetterOrDigit() || it == '-' || it == '_' })
 		if (!asset.url.startsWith("https://github.com/${entry.repo}/releases/download/")) {
 			return@withContext DownloadResult.Failed("The download address is not this project's release")
 		}
 		if (!FILE_NAME.matches(asset.name)) return@withContext DownloadResult.Failed("Unexpected file name")
-		folder.deleteRecursively()
-		if (!folder.mkdirs()) return@withContext DownloadResult.Failed("Could not create the download folder")
-		val part = File(folder, asset.name + ".part")
-		val target = File(folder, asset.name)
+		val staging = File(dir, STAGING)
+		if (!staging.isDirectory && !staging.mkdirs()) return@withContext DownloadResult.Failed("Could not create the download folder")
+		sweep()
+		val part = try {
+			File.createTempFile("dl-", ".part", staging)
+		} catch (e: IOException) {
+			return@withContext DownloadResult.Failed("Could not create the download folder")
+		}
 		try {
 			val sha = fetch(asset, part, onProgress)
-			if (!part.renameTo(target)) throw IOException("Could not save the file")
-			val verification = verify(entry, release, target, sha)
-			if (verification is Checked.Bad) {
-				target.delete()
-				return@withContext DownloadResult.Failed(verification.reason)
+			when (val verification = verify(entry, release, part, sha)) {
+				is Checked.Bad -> DownloadResult.Failed(verification.reason)
+				is Checked.Good -> {
+					val folder = File(File(dir, safeId(entry)), sha)
+					if (!folder.isDirectory && !folder.mkdirs()) throw IOException("Could not create the download folder")
+					val target = File(folder, asset.name)
+					// The same bytes under the same digest: keep what is there (a consumer may be reading it).
+					if (!target.exists() && !part.renameTo(target)) throw IOException("Could not save the file")
+					DownloadResult.Ok(target, release, verification.value)
+				}
 			}
-			DownloadResult.Ok(target, release, (verification as Checked.Good).value)
 		} catch (e: IOException) {
-			part.delete()
-			target.delete()
 			DownloadResult.Failed(e.message?.takeIf { it.isNotBlank() } ?: "Download failed")
-		} catch (e: Exception) {
+		} finally {
 			part.delete()
-			target.delete()
-			throw e
 		}
 	}
+
+	/** Deletes [file] when it is a published download of this downloader; the consumer is done with it. */
+	suspend fun discard(file: File) = withContext(io) {
+		val root = dir.canonicalFile
+		val f = file.canonicalFile
+		if (f.parentFile?.parentFile?.parentFile == root) {
+			f.delete()
+			f.parentFile?.delete()
+		}
+	}
+
+	private fun sweep() {
+		val cutoff = clockMillis() - STALE_MILLIS
+		dir.listFiles().orEmpty().forEach { entry ->
+			if (!entry.isDirectory) return@forEach
+			if (entry.name == STAGING) {
+				entry.listFiles().orEmpty().filter { it.lastModified() < cutoff }.forEach { it.delete() }
+			} else {
+				entry.listFiles().orEmpty().forEach { digest ->
+					if (digest.isDirectory && digest.lastModified() < cutoff) digest.deleteRecursively()
+				}
+				entry.delete()
+			}
+		}
+	}
+
+	private fun safeId(entry: PluginEntry) = entry.id.filter { it.isLetterOrDigit() || it == '-' || it == '_' }
 
 	private suspend fun fetch(asset: ReleaseAsset, part: File, onProgress: (Long, Long) -> Unit): String {
 		val request = Request.Builder().url(asset.url).build()
@@ -131,6 +167,8 @@ class ReleaseDownloader(
 	companion object {
 		private val FILE_NAME = Regex("[A-Za-z0-9][A-Za-z0-9._+-]{0,119}")
 		private const val MAX_BYTES = 400L * 1024 * 1024
+		private const val STAGING = ".staging"
+		private const val STALE_MILLIS = 24L * 60 * 60 * 1000
 
 		/**
 		 * Why [identity] fails the pin, or null when it passes: the package must be readable, signed by

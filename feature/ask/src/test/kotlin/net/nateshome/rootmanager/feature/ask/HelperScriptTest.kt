@@ -108,6 +108,46 @@ class HelperScriptTest {
 		assertEquals(listOf(call(0, 10358)), calls())
 	}
 
+	@Test fun aDenyMarkerThatHasEndedIsIgnoredAndRemoved() {
+		File(base, "deny").mkdirs()
+		File(base, "deny/10357").writeText("2000\n")
+		File(base, "deny/10358").writeText("2000\n")
+		File(base, "deny/10359").writeText("0\n")
+		sh(
+			"""
+			load_conf
+			now() { echo 1999; }; handle_line '${line(10357)}'; handle_line '${line(10359)}'
+			now() { echo 2000; }; handle_line '${line(10358)}'
+			""".trimIndent()
+		)
+		// 10357 was still denied a second before its end; at 2000 the deny of 10358 is over, and 0 never ends.
+		assertEquals(listOf(call(0, 10358)), calls())
+		assertFalse(File(base, "deny/10358").exists())
+		assertTrue(File(base, "deny/10357").exists())
+	}
+
+	@Test fun ownerOnlyIgnoresOtherUsersApps() {
+		File(base, "multiuser").writeText("0\n")
+		sh("load_conf; load_mode; handle_line '${line(1010357)}'; handle_line '${line(10357)}'")
+		assertEquals(listOf(call(0, 10357)), calls())
+	}
+
+	@Test fun ownerManagedKeysDeniesByAppIdAndAsksTheOwner() {
+		File(base, "multiuser").writeText("1\n")
+		File(base, "deny").mkdirs()
+		File(base, "deny/10357").writeText("0\n")
+		sh("load_conf; load_mode; handle_line '${line(1010357)}'; handle_line '${line(1010358)}'")
+		assertEquals(listOf(call(0, 1010358)), calls())
+	}
+
+	@Test fun userIndependentKeysByTheFullUidAndAsksThatUser() {
+		File(base, "multiuser").writeText("2\n")
+		File(base, "deny").mkdirs()
+		File(base, "deny/10357").writeText("0\n")
+		sh("load_conf; load_mode; handle_line '${line(1010357)}'")
+		assertEquals(listOf(call(10, 1010357)), calls())
+	}
+
 	@Test fun aUidAskedInTheLastSixtySecondsIsSkipped() {
 		sh(
 			"""

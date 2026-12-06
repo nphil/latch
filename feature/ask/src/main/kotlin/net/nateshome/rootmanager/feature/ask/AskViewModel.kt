@@ -15,7 +15,11 @@ internal class AskViewModel(host: AskHost, engine: RootEngine, context: Context)
 	private val icons = HashMap<Int, Painter?>()
 	private val launchers = HashMap<Int, Intent?>()
 
-	val controller = AskController(engine, host.askShell, host.askAuditLog, viewModelScope, host.askApps, AndroidAskNotifier(context))
+	val auth = DeviceLockAuth(context, host.askSettings.flow)
+	val controller = AskController(
+		engine, host.askShell, host.askAuditLog, viewModelScope, host.askApps,
+		AndroidAskNotifier(context), auth, PackageSigners(context.packageManager),
+	)
 	val settings: Flow<AppSettings> = host.askSettings.flow
 
 	/** The app's own icon, drawn small in the window header. */

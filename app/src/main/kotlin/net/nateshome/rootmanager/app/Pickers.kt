@@ -31,12 +31,14 @@ class Pickers(private val activity: FragmentActivity) {
 	private var openRequest: CompletableDeferred<Uri?>? = null
 	private var textRequest: CompletableDeferred<Uri?>? = null
 	private var jsonRequest: CompletableDeferred<Uri?>? = null
+	private var folderRequest: CompletableDeferred<Uri?>? = null
 	private var permissionRequest: CompletableDeferred<Boolean>? = null
 	private var credentialRequest: CompletableDeferred<Boolean>? = null
 
 	private val open = activity.registerForActivityResult(ActivityResultContracts.OpenDocument()) { openRequest?.complete(it) }
 	private val saveText = activity.registerForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { textRequest?.complete(it) }
 	private val saveJson = activity.registerForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { jsonRequest?.complete(it) }
+	private val folder = activity.registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { folderRequest?.complete(it) }
 	private val permission = activity.registerForActivityResult(ActivityResultContracts.RequestPermission()) { permissionRequest?.complete(it) }
 	private val credential = activity.registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
 		credentialRequest?.complete(it.resultCode == FragmentActivity.RESULT_OK)
@@ -48,6 +50,7 @@ class Pickers(private val activity: FragmentActivity) {
 				openRequest?.complete(null)
 				textRequest?.complete(null)
 				jsonRequest?.complete(null)
+				folderRequest?.complete(null)
 				permissionRequest?.complete(false)
 				credentialRequest?.complete(false)
 			}
@@ -64,6 +67,17 @@ class Pickers(private val activity: FragmentActivity) {
 			input.use { source -> out.outputStream().use { source.copyTo(it) } }
 			out.absolutePath
 		}
+	}
+
+	/** Lets the user choose a folder to write into; the grant is kept across restarts. Null when nothing was chosen. */
+	suspend fun pickFolder(): Uri? {
+		val uri = withContext(Dispatchers.Main) {
+			val request = CompletableDeferred<Uri?>().also { folderRequest = it }
+			folder.launch(null)
+			request.await()
+		} ?: return null
+		val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+		return if (runCatching { activity.contentResolver.takePersistableUriPermission(uri, flags) }.isSuccess) uri else null
 	}
 
 	/** The text of a file the user chooses, or null. */

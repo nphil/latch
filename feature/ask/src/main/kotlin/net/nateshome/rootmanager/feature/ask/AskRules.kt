@@ -2,6 +2,7 @@ package net.nateshome.rootmanager.feature.ask
 
 import net.nateshome.rootmanager.core.data.AppSettings
 import net.nateshome.rootmanager.core.engine.Grant
+import net.nateshome.rootmanager.core.engine.MultiuserMode
 import net.nateshome.rootmanager.core.engine.Policy
 
 /** The fixed numbers of the root prompt (PLAN D3). */
@@ -61,9 +62,34 @@ object SkipRules {
 		return null
 	}
 
-	/** Uids with a remembered deny: what the helper mirrors into `deny/<uid>` marker files. */
-	fun rememberedDenies(grants: List<Grant>, nowSeconds: Long): Set<Int> =
-		grants.filter { it.policy == Policy.DENY && !it.isExpired(nowSeconds) && it.uid >= 0 }.mapTo(sortedSetOf()) { it.uid }
+	/**
+	 * Remembered denies: row uid to the epoch second the deny ends (0: never). What the helper mirrors
+	 * into `deny/<uid>` marker files; the marker holds the expiry so the helper can ignore it once it passes.
+	 */
+	fun rememberedDenies(grants: List<Grant>, nowSeconds: Long): Map<Int, Long> =
+		grants.filter { it.policy == Policy.DENY && !it.isExpired(nowSeconds) && it.uid >= 0 }
+			.associateTo(sortedMapOf()) { it.uid to it.until }
+}
+
+/**
+ * The key a request is decided and remembered under, the way the root engine's multiuser mode says:
+ * owner-only has policies for the owner's apps only; owner-managed shares one policy per app id across
+ * users (decided by the owner); user-independent keys by the full uid. The helper script computes the same key.
+ */
+object PolicyKey {
+	/** The key for [uid], or null when this mode never gives that uid a policy (a non-owner app, owner-only). */
+	fun of(uid: Int, mode: MultiuserMode): Int? = when (mode) {
+		MultiuserMode.OWNER_ONLY -> if (uid / AskRules.USER_RANGE == 0) uid else null
+		MultiuserMode.OWNER_MANAGED -> uid % AskRules.USER_RANGE
+		MultiuserMode.USER -> uid
+	}
+
+	/**
+	 * The mode named by the engine's stored value. A value the engine does not know is owner-only, as in
+	 * Magisk; no value at all (the engine could not be asked) is user-independent, the full uid.
+	 */
+	fun modeOf(raw: Int?): MultiuserMode =
+		if (raw == null) MultiuserMode.USER else MultiuserMode.entries.firstOrNull { it.raw == raw } ?: MultiuserMode.OWNER_ONLY
 }
 
 /** What the person (or the clock) decided about one request. */
@@ -74,6 +100,9 @@ enum class Decision(val allows: Boolean, val audit: String) {
 	DENIED_ALWAYS(false, "deny always"),
 	DENIED_DISMISSED(false, "deny (dismissed)"),
 	DENIED_TIMEOUT(false, "deny (timeout)");
+
+	/** True when this decision stores a policy row. */
+	val storesRow: Boolean get() = grant(0, 0) != null
 
 	/** The policy row this decision stores, or null when it stores nothing. */
 	fun grant(uid: Int, nowSeconds: Long): Grant? = when (this) {

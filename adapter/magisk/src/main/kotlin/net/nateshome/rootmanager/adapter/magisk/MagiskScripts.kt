@@ -16,12 +16,13 @@ import net.nateshome.rootmanager.core.engine.BootTarget
 import net.nateshome.rootmanager.core.engine.InstallDefaults
 import net.nateshome.rootmanager.core.engine.InstallMethod
 import net.nateshome.rootmanager.core.engine.InstallOptions
+import net.nateshome.rootmanager.core.engine.WriteKind
+import net.nateshome.rootmanager.core.engine.WritePlan
 import net.nateshome.rootmanager.core.shell.Quote
 import net.nateshome.rootmanager.core.shell.RootShell
 import net.nateshome.rootmanager.core.shell.ShellEvent
 import java.io.File
 import java.io.IOException
-import java.security.SecureRandom
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.zip.ZipFile
 
@@ -55,17 +56,19 @@ data class MagiskDevice(
  * `util_functions.sh` loaded. There is no boot logic of our own here.
  *
  * Nothing in this class writes a partition by itself; [install] with a direct method, [restore]
- * and [uninstall] reach one only through those scripts, and only when the caller invokes them.
+ * and [uninstall] reach one only through those scripts, and only when the caller invokes them
+ * with the plan the user confirmed ([planWrite]): they plan again from the same package and flags
+ * and write nothing when the result differs.
  *
- * [workDir] is a private folder (`files/magisk`). [abis] is `Build.SUPPORTED_ABIS`. Patched
- * images go to [downloadsDir].
+ * [workDir] is a private folder (`files/magisk`), emptied after every operation. [abis] is
+ * `Build.SUPPORTED_ABIS`. A patched image is written by root to the [InstallOptions.outputPath] the
+ * app names, which must be a new file in a folder under the one that holds [workDir]; it is never
+ * placed anywhere a user or another app can write.
  */
 class MagiskScripts(
     private val shell: RootShell,
     private val workDir: File,
     private val abis: List<String>,
-    private val downloadsDir: String = "/storage/emulated/0/Download",
-    private val randomSuffix: () -> String = ::randomName,
     private val dispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) {
     private val installDir = File(workDir, INSTALL)
@@ -85,6 +88,24 @@ class MagiskScripts(
             ?: return Outcome.err(OpError.Failed("Unable to detect target image"))
         val inactive = device.inactiveSlot?.let { resolve(installedEnv, device, it) }
         return Outcome.ok(BootTarget(active, inactive, backupState(installedEnv), device.defaults))
+    }
+
+    /**
+     * Everything [kind] would write, planned with the verified [engineZip] (its scripts, not the installed
+     * ones) and [recoveryMode]. Reads only; the package is unpacked into [workDir] and removed again.
+     * An error means the write set could not be established.
+     */
+    suspend fun planWrite(kind: WriteKind, engineZip: String, recoveryMode: Boolean): Outcome<WritePlan> {
+        if (!busy.compareAndSet(false, true)) return Outcome.err(OpError.Failed("Another Magisk operation is running"))
+        val s = Session(FlowCollector { })
+        try {
+            val plan = if (s.prepare(File(engineZip)) == null) null else s.readDevice()?.let { s.resolvePlan(it, kind, recoveryMode) }
+            return plan?.let { Outcome.ok(it) }
+                ?: Outcome.err(OpError.Failed(s.lastError?.removePrefix("! ") ?: "Could not tell which partitions would be written"))
+        } finally {
+            withContext(NonCancellable) { shell.run("rm -rf ${Quote.path(workDir.path)}") }
+            busy.set(false)
+        }
     }
 
     /** The device read the Magisk app does before an install: slot, A/B and the default install flags. */
@@ -138,18 +159,23 @@ class MagiskScripts(
     }
 
     /** `restore_imgs <boot image>` for the active slot. */
-    fun restore(engineZip: String): Flow<ShellEvent> = session("Restore") {
+    fun restore(engineZip: String, expected: WritePlan): Flow<ShellEvent> = session("Restore") {
         prepare(File(engineZip)) ?: return@session false
         val device = readDevice() ?: return@session false
-        val target = findTarget(device, device.slot, device.recoveryMode) ?: return@session false
-        val code = step("restore_imgs ${Quote.path(target)}")
+        val plan = resolvePlan(device, WriteKind.RESTORE, device.recoveryMode) ?: return@session false
+        if (!confirmed(expected, plan)) return@session false
+        val code = step("restore_imgs ${Quote.path(plan.boot.device)}")
         if (code != 0) line("! Stock boot image backup could not be restored (exit $code)", error = true)
         code == 0
     }
+
     /** `run_uninstaller <apk>`: Magisk's uninstaller, which also restarts the device a few seconds later. */
-    fun uninstall(engineZip: String): Flow<ShellEvent> = session("Uninstall") {
+    fun uninstall(engineZip: String, expected: WritePlan): Flow<ShellEvent> = session("Uninstall") {
         val apk = File(engineZip)
         prepare(apk) ?: return@session false
+        val device = readDevice() ?: return@session false
+        val plan = resolvePlan(device, WriteKind.UNINSTALL, device.recoveryMode) ?: return@session false
+        if (!confirmed(expected, plan)) return@session false
         step("run_uninstaller ${Quote.path(apk.path)}") == 0
     }
 
@@ -162,6 +188,8 @@ class MagiskScripts(
     // ---- install steps (MagiskInstaller.Patch / Direct / SecondSlot) ------------------------
 
     private suspend fun Session.patchFile(apk: File, src: String, o: InstallOptions): Boolean {
+        val out = o.outputPath ?: return fail("! No output file was given")
+        if (!outputAllowed(out)) return fail("! The output file must be a new file in the app's private storage")
         prepare(apk) ?: return false
         val device = readDevice() ?: return false
         val boot = File(installDir, "boot.img").path
@@ -170,46 +198,105 @@ class MagiskScripts(
             return false
         }
         if (!patchBoot(boot, device, o)) return false
-        val name = "magisk_patched-${pkgCode()}_${randomSuffix()}.img"
-        val out = "$downloadsDir/$name"
-        val copied = step(
-            "mkdir -p ${Quote.path(downloadsDir)}",
-            "cp -f ${Quote.path(File(installDir, NEW_BOOT).path)} ${Quote.path(out)}",
-        )
+        val copied = step(*exportLines(out, workDir.path, File(installDir, NEW_BOOT).path))
         if (copied != 0) {
-            line("! Failed to output to $out", error = true)
+            line("! Failed to write the patched image", error = true)
             return false
         }
         step("rm -f ${Quote.path(boot)}")
         line("")
-        line("****************************")
-        line(" Output file is written to ")
-        line(" $out ")
-        line("****************************")
+        line("- The patched image is ready")
         return true
+    }
+
+    /** A new file in a folder under the one that holds [workDir], and not inside [workDir] (it is emptied). */
+    private fun outputAllowed(path: String): Boolean {
+        val root = workDir.absoluteFile.parentFile ?: return false
+        return OUTPUT_REGEX.matches(path) && ".." !in path.split('/') &&
+            path.startsWith(root.path + "/") && !path.startsWith(workDir.absolutePath + "/") && path.count { it == '/' } > root.path.count { it == '/' }
     }
 
     private suspend fun Session.installToSlot(apk: File, o: InstallOptions, secondary: Boolean): Boolean {
         prepare(apk) ?: return false
         val device = readDevice() ?: return false
-        val slot = if (secondary) {
-            device.inactiveSlot ?: return fail("! This device has no second slot")
-        } else {
-            device.slot
-        }
-        if (secondary) line("- Target slot: $slot")
-        val target = findTarget(device, slot, o.recoveryMode) ?: return false
+        val kind = if (secondary) WriteKind.INACTIVE_SLOT else WriteKind.DIRECT
+        val plan = resolvePlan(device, kind, o.recoveryMode) ?: return false
+        if (!confirmed(o.expected, plan)) return false
+        val target = plan.boot.device
         if (!patchBoot(target, device, o)) return false
         val direct = step("direct_install ${Quote.path(installDir.path)} ${Quote.path(target)}")
         if (direct != 0) return false
-        if (secondary) {
-            step("post_ota")
+        if (!secondary) return true
+        // The image is on the partition from here on; nothing below writes it again, so nothing retries it.
+        line("- Image written to ${plan.boot.partition}")
+        step("post_ota")
+        if (slotActivated(plan.boot.slot)) {
+            line("- Next boot is slot ${plan.boot.slot.trimStart('_')}")
             line("*************************************************************")
             line(" Next reboot will boot to second slot!")
             line(" Go back to System Updates and press Restart to complete OTA")
             line("*************************************************************")
+            return true
         }
-        return true
+        line("! The image is written, but slot ${plan.boot.slot.trimStart('_')} was not made the next boot slot", error = true)
+        line("! Magisk could not switch slots here. Finish with the system updater's Restart, or switch the slot yourself", error = true)
+        lastExit = EXIT_NOT_ACTIVATED
+        summary = "! Image written, slot not activated"
+        return false
+    }
+
+    /** Reads the slot the bootloader will start next (`bootctl`, left in `/data/adb` by `post_ota`) and compares. */
+    private suspend fun Session.slotActivated(slot: String): Boolean {
+        val want = when (slot) {
+            "_a" -> "0"
+            "_b" -> "1"
+            else -> return false
+        }
+        val got = capture("[ -x /data/adb/bootctl ] && /data/adb/bootctl get-active-boot-slot").lineSequence()
+            .map { it.trim() }.lastOrNull { it.isNotEmpty() }
+        return got == want
+    }
+
+    /** Plans [kind] from the device read and the flags; null (after an error line) when it cannot be established. */
+    private suspend fun Session.resolvePlan(device: MagiskDevice, kind: WriteKind, recoveryMode: Boolean): WritePlan? {
+        val slot = if (kind == WriteKind.INACTIVE_SLOT) {
+            device.inactiveSlot ?: return null.also { fail("! This device has no second slot") }
+        } else {
+            device.slot
+        }
+        val recovery = if (kind == WriteKind.DIRECT || kind == WriteKind.INACTIVE_SLOT) recoveryMode else device.recoveryMode
+        val path = findTarget(device, slot, recovery) ?: return null
+        val images = ArrayList<BootImage>()
+        images += BootImage(path.substringAfterLast('/'), path, slot)
+        if (kind == WriteKind.UNINSTALL) images += uninstallExtras(device) ?: return null
+        return WritePlan(kind, images, backupState(workEnv))
+    }
+
+    /**
+     * The uninstaller also restores `dtb`, `dtbo` and `dtbs` from a backup when it has one. Which backup
+     * folder it uses is decided by the boot image it unpacks, so this lists every one of those partitions
+     * for which any backup folder holds an image: the whole set it could write.
+     */
+    private suspend fun Session.uninstallExtras(device: MagiskDevice): List<BootImage>? {
+        val out = capture("SLOT=${device.slot}", DT_SCRIPT)
+        val lines = out.lineSequence().map { it.trim() }.toList()
+        if ("SCOPE=done" !in lines) return null.also { fail("! Could not establish which partitions the uninstaller restores") }
+        val images = ArrayList<BootImage>()
+        for (l in lines) {
+            if (!l.startsWith("DTPART=")) continue
+            val (name, dev) = l.removePrefix("DTPART=").split('|', limit = 2).let { it.first() to it.getOrElse(1) { "" } }
+            if (!DT_NAME_REGEX.matches(name) || !DEVICE_REGEX.matches(dev)) {
+                return null.also { fail("! Could not establish which partitions the uninstaller restores") }
+            }
+            images += BootImage(name + device.slot, dev, device.slot)
+        }
+        return images
+    }
+
+    private suspend fun Session.confirmed(expected: WritePlan?, plan: WritePlan): Boolean = when {
+        expected == null -> fail("! Nothing was confirmed, so nothing was written")
+        !expected.sameWrites(plan) -> fail("! The partitions to write are not what was confirmed, so nothing was written")
+        else -> true
     }
 
     private suspend fun Session.patchBoot(image: String, device: MagiskDevice, o: InstallOptions): Boolean {
@@ -252,8 +339,6 @@ class MagiskScripts(
         line("- Installing: ${pkg.version} (${pkg.versionCode})")
         return pkg
     }
-
-    private fun Session.pkgCode(): Int = packageInfo?.versionCode ?: 0
 
     // ---- unpacking ------------------------------------------------------------------------
 
@@ -332,7 +417,16 @@ class MagiskScripts(
     private inner class Session(val out: FlowCollector<ShellEvent>) {
         var packageInfo: MagiskPackage? = null
 
-        suspend fun line(text: String, error: Boolean = false) = out.emit(ShellEvent.Line(text, error))
+        /** The last error line, for callers that have no console. */
+        var lastError: String? = null
+
+        /** Replaces the closing "! <title> failed" line when the failure has a more exact name. */
+        var summary: String? = null
+
+        suspend fun line(text: String, error: Boolean = false) {
+            if (error) lastError = text
+            out.emit(ShellEvent.Line(text, error))
+        }
 
         suspend fun fail(text: String): Boolean {
             line(text, error = true)
@@ -369,7 +463,7 @@ class MagiskScripts(
         val s = Session(this)
         try {
             ok = s.body()
-            s.line(if (ok) "- All done!" else "! $title failed", error = !ok)
+            s.line(if (ok) "- All done!" else s.summary ?: "! $title failed", error = !ok)
         } finally {
             // Work folder holds copies of binaries and the patched image: always removed.
             withContext(NonCancellable) { shell.run("rm -rf ${Quote.path(workDir.path)}") }
@@ -407,6 +501,9 @@ class MagiskScripts(
 
     companion object {
         const val EXIT_BUSY = 3
+
+        /** The image was written to the other slot, but that slot is not the next one to boot. */
+        const val EXIT_NOT_ACTIVATED = WritePlan.EXIT_SLOT_NOT_ACTIVATED
         private const val INSTALL = "install"
         private const val APP = "app"
         private const val NEW_BOOT = "new-boot.img"
@@ -414,6 +511,8 @@ class MagiskScripts(
         private const val UTIL_FUNCTIONS = "util_functions.sh"
         private val INSTALL_SCRIPTS = listOf(UTIL_FUNCTIONS, "boot_patch.sh", "addon.d.sh")
         private val APP_SCRIPTS = listOf(APP_FUNCTIONS, "uninstaller.sh", "module_installer.sh")
+        private val OUTPUT_REGEX = Regex("/[A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+)+")
+        private val DT_NAME_REGEX = Regex("dtbo?|dtbs")
         private val BINARY_NAME = Regex("[a-z0-9][a-z0-9_-]*")
         private val SLOT_REGEX = Regex("(_[a-z])?")
         private val DEVICE_REGEX = Regex("/dev/[A-Za-z0-9_./-]+")
@@ -433,6 +532,34 @@ ISAB=true
 for v in SLOT SYSTEM_AS_ROOT ISAB PATCHVBMETAFLAG LEGACYSAR RECOVERYMODE KEEPVERITY KEEPFORCEENCRYPT VENDORBOOT; do
   eval echo ${'$'}v=\${'$'}${'$'}v
 done""".trimStart('\n')
+
+        /**
+         * Root's copy of the patched image to [out], as script lines. The file must not exist, its folder
+         * must be a real folder owned by the same user as the folder above [work] (the app's own), and it
+         * is created with O_EXCL (shell noclobber): a link is never followed and nothing is replaced. The
+         * result is handed to the app user, mode 600.
+         */
+        internal fun exportLines(out: String, work: String, newBoot: String): Array<String> = arrayOf(
+            "OUT=${Quote.path(out)}",
+            "WORK=${Quote.path(work)}",
+            "DIR=\"\${OUT%/*}\"",
+            "if [ -e \"\$OUT\" ] || [ -L \"\$OUT\" ]; then echo '! The output file already exists' >&2; exit 1; fi",
+            "if [ ! -d \"\$DIR\" ] || [ -L \"\$DIR\" ]; then echo '! The output folder is missing' >&2; exit 1; fi",
+            "if [ \"\$(stat -c %u \"\$DIR\")\" != \"\$(stat -c %u \"\${WORK%/*}\")\" ]; then echo '! The output folder is not private to the app' >&2; exit 1; fi",
+            "(set -C; cat ${Quote.path(newBoot)} > \"\$OUT\") || exit 1",
+            "chown \"\$(stat -c %u:%g \"\$DIR\")\" \"\$OUT\" && chmod 600 \"\$OUT\"",
+        )
+
+        /** What the uninstaller may restore besides the boot image, from its own `find_block` and the backup folders. */
+        internal val DT_SCRIPT = """
+for name in dtb dtbo dtbs; do
+  found=false
+  for d in /data/magisk_backup_*; do [ -f "${'$'}d/${'$'}name.img.gz" ] && found=true; done
+  ${'$'}found || continue
+  IMAGE=${'$'}(find_block ${'$'}name${'$'}SLOT)
+  [ -n "${'$'}IMAGE" ] && echo "DTPART=${'$'}name|${'$'}IMAGE"
+done
+echo SCOPE=done""".trimStart('\n')
 
         /** Backup state in Magisk's own terms: `restore_imgs` reads SHA1 from the running config. */
         internal val BACKUP_SCRIPT = """
@@ -464,12 +591,6 @@ true""".trimStart('\n')
                 keepVerity = b("KEEPVERITY"),
                 keepForceEncrypt = b("KEEPFORCEENCRYPT"),
             )
-        }
-
-        private fun randomName(): String {
-            val alphabet = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
-            val random = SecureRandom()
-            return (1..5).map { alphabet[random.nextInt(alphabet.length)] }.joinToString("")
         }
     }
 }

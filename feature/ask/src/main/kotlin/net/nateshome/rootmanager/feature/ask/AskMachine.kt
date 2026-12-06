@@ -17,7 +17,8 @@ enum class Stage {
 }
 
 /**
- * Everything the Ask window needs, as one immutable value. Times are epoch milliseconds.
+ * Everything the Ask window needs, as one immutable value. Times are milliseconds on a monotonic
+ * clock (the app passes elapsed-realtime), so changing the wall clock cannot stretch or cut a countdown.
  * [queue] holds uids waiting behind [uid]; [shownAt] remembers when each uid last got a window.
  */
 data class AskState(
@@ -30,13 +31,16 @@ data class AskState(
 	val decision: Decision? = null,
 	val queue: List<Int> = emptyList(),
 	val shownAt: Map<Int, Long> = emptyMap(),
+	/** Names the request on screen. Every tap carries the token it was drawn for; a stale one is ignored. */
+	val token: Long = 0,
+	val nextToken: Long = 1,
 )
 
 sealed interface AskEvent {
 	/** A refused attempt reached the activity. */
 	data class Arrived(val uid: Int, val nowMillis: Long) : AskEvent
-	data class RememberChanged(val remember: Boolean) : AskEvent
-	data class Chose(val choice: AskChoice, val nowMillis: Long) : AskEvent
+	data class RememberChanged(val token: Long, val remember: Boolean) : AskEvent
+	data class Chose(val token: Long, val choice: AskChoice, val nowMillis: Long) : AskEvent
 
 	/** The clock moved; sent about twice a second while a window is up. */
 	data class Tick(val nowMillis: Long) : AskEvent
@@ -45,14 +49,14 @@ sealed interface AskEvent {
 	data class Dismissed(val nowMillis: Long) : AskEvent
 
 	/** The decision was written ([ok]) or could not be. */
-	data class Saved(val ok: Boolean, val nowMillis: Long) : AskEvent
-	data class ReopenTapped(val nowMillis: Long) : AskEvent
-	data class DoneTapped(val nowMillis: Long) : AskEvent
+	data class Saved(val token: Long, val ok: Boolean, val nowMillis: Long) : AskEvent
+	data class ReopenTapped(val token: Long, val nowMillis: Long) : AskEvent
+	data class DoneTapped(val token: Long, val nowMillis: Long) : AskEvent
 }
 
 sealed interface AskEffect {
 	/** Write [decision] for [uid] (policy row if it has one) and append the audit entry; then send Saved. */
-	data class Persist(val uid: Int, val decision: Decision) : AskEffect
+	data class Persist(val token: Long, val uid: Int, val decision: Decision) : AskEffect
 
 	/** Open the app's launcher screen. */
 	data class Reopen(val uid: Int) : AskEffect
@@ -75,7 +79,7 @@ object AskMachine {
 	fun reduce(s: AskState, e: AskEvent): AskStep = when (e) {
 		is AskEvent.Arrived -> arrived(s, e)
 		is AskEvent.RememberChanged ->
-			if (s.stage == Stage.ASKING) AskStep(s.copy(remember = e.remember)) else AskStep(s)
+			if (s.stage == Stage.ASKING && e.token == s.token) AskStep(s.copy(remember = e.remember)) else AskStep(s)
 		is AskEvent.Chose -> chose(s, e)
 		is AskEvent.Tick -> tick(s, e.nowMillis)
 		is AskEvent.Dismissed -> when (s.stage) {
@@ -85,7 +89,7 @@ object AskMachine {
 			Stage.SAVING -> AskStep(s)
 		}
 		is AskEvent.Saved ->
-			if (s.stage != Stage.SAVING) {
+			if (s.stage != Stage.SAVING || e.token != s.token) {
 				AskStep(s)
 			} else if (e.ok && s.decision?.allows == true) {
 				AskStep(s.copy(stage = Stage.ALLOWED, deadlineMillis = e.nowMillis + TIMEOUT_MILLIS, secondsLeft = AskRules.TIMEOUT_SECONDS))
@@ -93,9 +97,9 @@ object AskMachine {
 				advance(s, e.nowMillis)
 			}
 		is AskEvent.ReopenTapped ->
-			if (s.stage == Stage.ALLOWED) advance(s, e.nowMillis, AskEffect.Reopen(s.uid)) else AskStep(s)
+			if (s.stage == Stage.ALLOWED && e.token == s.token) advance(s, e.nowMillis, AskEffect.Reopen(s.uid)) else AskStep(s)
 		is AskEvent.DoneTapped ->
-			if (s.stage == Stage.ALLOWED) advance(s, e.nowMillis) else AskStep(s)
+			if (s.stage == Stage.ALLOWED && e.token == s.token) advance(s, e.nowMillis) else AskStep(s)
 	}
 
 	private fun arrived(s: AskState, e: AskEvent.Arrived): AskStep {
@@ -108,7 +112,8 @@ object AskMachine {
 	}
 
 	private fun chose(s: AskState, e: AskEvent.Chose): AskStep {
-		if (s.stage != Stage.ASKING) return AskStep(s)
+		// Only the request the tap was drawn for can take it; a tap on a window that already moved on is dropped.
+		if (s.stage != Stage.ASKING || e.token != s.token) return AskStep(s)
 		// A tap after the countdown ran out is a late tap on a window the person saw expire.
 		if (e.nowMillis >= s.deadlineMillis) return tick(s, e.nowMillis)
 		return decide(
@@ -135,13 +140,13 @@ object AskMachine {
 		(((deadline - now) + 999) / 1000).toInt().coerceIn(0, AskRules.TIMEOUT_SECONDS)
 
 	private fun decide(s: AskState, decision: Decision) =
-		AskStep(s.copy(stage = Stage.SAVING, decision = decision), listOf(AskEffect.Persist(s.uid, decision)))
+		AskStep(s.copy(stage = Stage.SAVING, decision = decision), listOf(AskEffect.Persist(s.token, s.uid, decision)))
 
 	/** Next queued uid, or Idle and Finish. */
 	private fun advance(s: AskState, now: Long, vararg before: AskEffect): AskStep {
 		val next = s.queue.firstOrNull()
 		return if (next == null) {
-			AskStep(s.copy(stage = Stage.IDLE, uid = -1, remember = false, decision = null, deadlineMillis = 0, secondsLeft = 0), before.toList() + AskEffect.Finish)
+			AskStep(s.copy(stage = Stage.IDLE, uid = -1, token = 0, remember = false, decision = null, deadlineMillis = 0, secondsLeft = 0), before.toList() + AskEffect.Finish)
 		} else {
 			AskStep(open(s.copy(queue = s.queue.drop(1)), next, now), before.toList())
 		}
@@ -150,6 +155,8 @@ object AskMachine {
 	private fun open(s: AskState, uid: Int, now: Long): AskState = s.copy(
 		stage = Stage.ASKING,
 		uid = uid,
+		token = s.nextToken,
+		nextToken = s.nextToken + 1,
 		remember = false,
 		decision = null,
 		deadlineMillis = now + TIMEOUT_MILLIS,

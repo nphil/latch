@@ -6,8 +6,12 @@
 #
 # Skip rules (PLAN D3):
 #   1. not an app uid (app ids 10000..19999 of any user)   -> skip
-#   2. $BASE/deny/<uid> exists (remembered deny)           -> skip
+#   2. $BASE/deny/<key> exists and has not ended           -> skip (remembered deny; the file holds the
+#      epoch second the deny ends, 0 or empty: never; an ended one is removed)
 #   3. a window opened for <uid> less than 60 s ago        -> skip ($BASE/asked/<uid> holds epoch seconds)
+# <key> is the policy key of the uid in the engine's multiuser mode ($BASE/multiuser, one digit, written
+# by the app): 0 owner-only (other users' apps are skipped), 1 owner-managed (key = app id, the window
+# opens in user 0), 2 user-independent (key = the full uid; also when the file is missing).
 #
 # Config, written by the app for the active engine: $BASE/ask.conf, one key=value per line.
 #   log=/cache/magisk.log                    log file to follow (absolute path)
@@ -23,6 +27,7 @@ AM=${ASK_AM:-am}
 POLL=${ASK_POLL:-2}
 WINDOW=60
 ACTIVITY=net.nateshome.rootmanager.feature.ask.AskActivity
+MODE_FILE=${ASK_MODE_FILE:-$BASE/multiuser}
 
 DEF_LOG=/cache/magisk.log
 DEF_PATTERN='su: request rejected (<uid>)'
@@ -33,6 +38,7 @@ PATTERN=$DEF_PATTERN
 APP=$DEF_APP
 PRE=
 POST=
+MODE=2
 
 now() {
 	date +%s
@@ -66,6 +72,44 @@ load_conf() {
 	POST=${PATTERN#*'<uid>'}
 }
 
+# load_mode: sets MODE from $MODE_FILE (0, 1 or 2; anything else is 2, the full uid).
+load_mode() {
+	MODE=2
+	_m=
+	if [ -r "$MODE_FILE" ]; then
+		read -r _m < "$MODE_FILE"
+	fi
+	case $_m in
+		0 | 1) MODE=$_m ;;
+	esac
+}
+
+# policy_key UID: prints the key the engine stores UID's policy under; fails when the mode has none.
+policy_key() {
+	case $MODE in
+		0)
+			[ $(($1 / 100000)) -eq 0 ] || return 1
+			printf '%s\n' "$1"
+			;;
+		1) printf '%s\n' $(($1 % 100000)) ;;
+		*) printf '%s\n' "$1" ;;
+	esac
+}
+
+# deny_active KEY: a remembered deny that has not ended. An ended marker is removed.
+deny_active() {
+	[ -e "$BASE/deny/$1" ] || return 1
+	_end=
+	read -r _end < "$BASE/deny/$1" 2> /dev/null
+	case $_end in
+		'' | *[!0-9]*) return 0 ;;
+	esac
+	[ "$_end" -eq 0 ] && return 0
+	[ "$_end" -gt "$(now)" ] && return 0
+	rm -f "$BASE/deny/$1"
+	return 1
+}
+
 # app_uid UID: digits only, no leading zeros (printed), at most 9 digits, app id 10000..19999.
 app_uid() {
 	case $1 in
@@ -76,9 +120,11 @@ app_uid() {
 	[ "$_id" -ge 10000 ] && [ "$_id" -le 19999 ]
 }
 
-# start_window UID: opens the Ask activity as root for the user that owns the uid.
+# start_window UID: opens the Ask activity as root for the user that owns the uid
+# (owner-managed: the owner decides, whoever asked).
 start_window() {
 	_user=$(($1 / 100000))
+	[ "$MODE" = 1 ] && _user=0
 	_to=
 	if command -v timeout > /dev/null 2>&1; then
 		_to="timeout 15"
@@ -110,7 +156,8 @@ handle_uid() {
 		esac
 	done
 	app_uid "$_u" || return 0
-	[ -e "$BASE/deny/$_u" ] && return 0
+	_k=$(policy_key "$_u") || return 0
+	deny_active "$_k" && return 0
 	_t=$(now)
 	_last=
 	if [ -r "$BASE/asked/$_u" ]; then
@@ -239,6 +286,7 @@ main() {
 	wait_boot
 	while :; do
 		load_conf
+		load_mode
 		follow_once
 		sleep "$POLL"
 	done

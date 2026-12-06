@@ -40,6 +40,8 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.webkit.WebViewCompat
+import androidx.webkit.WebViewFeature
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -119,6 +121,15 @@ class WebUiActivity : ComponentActivity(), WebUiHost {
         this.session = session
         val bridge = KsuBridge(session).also { this.bridge = it }
         val download = DownloadBridge(this, session).also { this.downloads = it }
+        if (!WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER) ||
+            !WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)
+        ) {
+            // No fallback to addJavascriptInterface: that would hand the bridge to every frame.
+            Toast.makeText(this, "This Android System WebView is too old to show module pages safely. Update it.", Toast.LENGTH_LONG).show()
+            finish()
+            return
+        }
+        val rpc = BridgeRpc(bridge, download)
         val server = WebrootServer(
             shell = shell,
             moduleId = moduleId,
@@ -146,7 +157,7 @@ class WebUiActivity : ComponentActivity(), WebUiHost {
             mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
         }
         if ((applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0) WebView.setWebContentsDebuggingEnabled(true)
-        view.webViewClient = PageClient(session, server)
+        view.webViewClient = PageClient(session, server, RpcEndpoint(rpc, session))
         view.webChromeClient = PageChrome(session)
         view.setDownloadListener { url, _, _, _, _ ->
             val uri = Uri.parse(url)
@@ -154,18 +165,30 @@ class WebUiActivity : ComponentActivity(), WebUiHost {
                 ExternalLinks.open(this, uri)
             }
         }
-        view.addJavascriptInterface(bridge, "ksu")
-        view.addJavascriptInterface(download, "ksu_download")
+        // The bridge reaches only the module's own origin: the script and the message channel are
+        // added with that exact origin as the only allowed rule, so frames from elsewhere get neither.
+        val allowed = setOf(session.origin.origin)
+        WebViewCompat.addWebMessageListener(view, BridgeShim.CHANNEL, allowed) { _, message, sourceOrigin, isMainFrame, _ ->
+            if (MessageGate.accept(session.origin, sourceOrigin.toString(), isMainFrame, session.bridgeAllowed)) {
+                message.data?.let { data -> scope.launch { rpc.invokeMessage(data) } }
+            }
+        }
+        val downloadJs = assets.open("webview/download.js").bufferedReader(Charsets.UTF_8).use { it.readText() }
+        WebViewCompat.addDocumentStartJavaScript(view, BridgeShim.script(session.rpcToken) + "\n" + downloadJs, allowed)
         webView = view
         root.addView(view, 0, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         applyInsets()
-        view.loadUrl(WebUiOrigin.HOME)
+        view.loadUrl(session.origin.home)
     }
 
-    private inner class PageClient(private val session: WebUiSession, private val server: WebrootServer) : WebViewClient() {
+    private inner class PageClient(
+        private val session: WebUiSession,
+        private val server: WebrootServer,
+        private val endpoint: RpcEndpoint,
+    ) : WebViewClient() {
         override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
             val url = request.url.toString()
-            return when (WebUiOrigin.classify(url)) {
+            return when (session.origin.classify(url)) {
                 UrlKind.MODULE -> false
                 UrlKind.EXTERNAL -> {
                     if (request.isForMainFrame) ExternalLinks.open(this@WebUiActivity, request.url)
@@ -183,14 +206,12 @@ class WebUiActivity : ComponentActivity(), WebUiHost {
         override fun onPageFinished(view: WebView, url: String?) {
             session.onPageUrl(url)
             progress.visibility = View.GONE
-            if (session.bridgeAllowed) injectDownloadJs(view)
         }
 
         override fun doUpdateVisitedHistory(view: WebView, url: String?, isReload: Boolean) {
             session.onPageUrl(url)
             if (session.bridgeAllowed) {
                 if (session.insetsEnabled) view.evaluateJavascript(session.insets.js, null)
-                injectDownloadJs(view)
             }
         }
 
@@ -200,13 +221,23 @@ class WebUiActivity : ComponentActivity(), WebUiHost {
                 // The file was saved when the page finished sending it; this only lets the page's click succeed.
                 return WebResourceResponse("application/octet-stream", null, 200, "OK", mapOf("Content-Disposition" to "attachment"), ByteArrayInputStream(ByteArray(0)))
             }
-            WebUiOrigin.iconPackage(uri.scheme, uri.host, uri.path)?.let { pkg ->
+            WebUiOrigin.iconPackage(uri.scheme, uri.host, uri.path)?.takeIf { session.bridgeAllowed }?.let { pkg ->
                 val png = AppIcons.png(this@WebUiActivity, pkg)
                 val cors = mapOf("Access-Control-Allow-Origin" to "*")
                 return if (png != null) WebResourceResponse("image/png", null, 200, "OK", cors, ByteArrayInputStream(png))
                 else WebResourceResponse("text/plain", "utf-8", 404, "Not Found", cors, ByteArrayInputStream("No such package".toByteArray()))
             }
-            if (WebUiOrigin.isModuleUrl(uri.toString())) {
+            if (session.origin.isModuleUrl(uri.toString())) {
+                if (uri.path == RpcEndpoint.PATH) {
+                    val reply = endpoint.handle(
+                        request.method,
+                        request.isForMainFrame,
+                        uri.getQueryParameter("t"),
+                        uri.getQueryParameter("c"),
+                        uri.getQueryParameter("a"),
+                    )
+                    return WebResourceResponse(reply.mimeType, reply.encoding, reply.status, reply.reason, reply.headers, ByteArrayInputStream(reply.body))
+                }
                 if (request.method != "GET" && request.method != "HEAD") return error(405, "Method Not Allowed")
                 val data = runBlocking(Dispatchers.IO) { server.serve(uri.path.orEmpty()) }
                 return WebResourceResponse(data.mimeType, data.encoding, data.status, data.reason, data.headers, ByteArrayInputStream(data.body))
@@ -225,16 +256,9 @@ class WebUiActivity : ComponentActivity(), WebUiHost {
         }
     }
 
-    private fun injectDownloadJs(view: WebView) {
-        val script = downloadJs ?: assets.open("webview/download.js").bufferedReader(Charsets.UTF_8).use { it.readText() }.also { downloadJs = it }
-        view.evaluateJavascript(script, null)
-    }
-
-    private var downloadJs: String? = null
-
     private inner class PageChrome(private val session: WebUiSession) : WebChromeClient() {
         override fun onJsAlert(view: WebView, url: String?, message: String?, result: JsResult): Boolean {
-            if (!WebUiOrigin.isModuleUrl(url)) { result.cancel(); return true }
+            if (!session.origin.isModuleUrl(url)) { result.cancel(); return true }
             AlertDialog.Builder(this@WebUiActivity).setMessage(message).setCancelable(true)
                 .setPositiveButton(android.R.string.ok) { _, _ -> result.confirm() }
                 .setOnCancelListener { result.cancel() }.show()
@@ -242,7 +266,7 @@ class WebUiActivity : ComponentActivity(), WebUiHost {
         }
 
         override fun onJsConfirm(view: WebView, url: String?, message: String?, result: JsResult): Boolean {
-            if (!WebUiOrigin.isModuleUrl(url)) { result.cancel(); return true }
+            if (!session.origin.isModuleUrl(url)) { result.cancel(); return true }
             AlertDialog.Builder(this@WebUiActivity).setMessage(message).setCancelable(true)
                 .setPositiveButton(android.R.string.ok) { _, _ -> result.confirm() }
                 .setNegativeButton(android.R.string.cancel) { _, _ -> result.cancel() }
@@ -251,7 +275,7 @@ class WebUiActivity : ComponentActivity(), WebUiHost {
         }
 
         override fun onJsPrompt(view: WebView, url: String?, message: String?, defaultValue: String?, result: JsPromptResult): Boolean {
-            if (!WebUiOrigin.isModuleUrl(url)) { result.cancel(); return true }
+            if (!session.origin.isModuleUrl(url)) { result.cancel(); return true }
             val input = EditText(this@WebUiActivity).apply { setText(defaultValue.orEmpty()) }
             AlertDialog.Builder(this@WebUiActivity).setMessage(message).setView(input).setCancelable(true)
                 .setPositiveButton(android.R.string.ok) { _, _ -> result.confirm(input.text.toString()) }

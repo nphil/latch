@@ -10,6 +10,8 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.unit.Density
 import com.github.takahirom.roborazzi.captureRoboImage
+import net.nateshome.rootmanager.core.engine.BootImage
+import net.nateshome.rootmanager.core.engine.WritePlan
 import net.nateshome.rootmanager.core.fake.FakeData
 import net.nateshome.rootmanager.core.registry.PluginEntry
 import net.nateshome.rootmanager.core.registry.PluginKind
@@ -61,10 +63,11 @@ private val broken = FrameworkHealth(SelinuxMode.PERMISSIVE, wrapperMounted = fa
 
 private val verification = Verification("5d41402abc4b2a76b9719d911017c592e3b0c44298fc1c149afbf4c8996fb924", signerPinned = true, digestChecked = true)
 
-private fun confirmPage(op: WriteOp, release: Release, backup: Boolean = true): Page.ConfirmWrite {
+private fun confirmPage(op: WriteOp, release: Release, backup: Boolean = true, extras: List<BootImage> = emptyList()): Page.ConfirmWrite {
 	val c = card(magiskEntry, "31.1", release.version)
 	val target = FakeData.bootTarget.let { if (backup) it else it.copy(backup = it.backup.copy(present = false, location = "")) }
-	val write = BootWrite(op, release, "/cache/${release.asset.name}", verification, target, InstallChoices(keepVerity = true))
+	val plan = WritePlan(op.kind, listOf(if (op == WriteOp.INACTIVE_SLOT) target.inactive!! else target.active) + extras, target.backup)
+	val write = BootWrite(op, release, "/cache/${release.asset.name}", verification, plan, InstallChoices(keepVerity = true))
 	val from = Page.Package(c, release, listOf(release), DownloadState.Ready(write.file, verification), InstallChoices(), Loadable.Ready(target))
 	return Page.ConfirmWrite(c, write, from)
 }
@@ -147,6 +150,17 @@ abstract class EnginesScreenshots(private val device: String) {
 	@Test fun beyondTested_dark() = beyondTested(true)
 	@Test fun package_light() = packagePage(false)
 	@Test fun package_dark() = packagePage(true)
+	private fun d4Uninstall(dark: Boolean) = shoot("d4-uninstall", dark) {
+		BootWriteScreen(
+			confirmPage(
+				WriteOp.UNINSTALL, releaseOf(magiskEntry, "31.1"),
+				extras = listOf(BootImage("dtbo_b", "/dev/block/by-name/dtbo_b", "_b"), BootImage("dtb_b", "/dev/block/by-name/dtb_b", "_b"))
+			)
+		)
+	}
+
+	@Test fun d4Uninstall_light() = d4Uninstall(false)
+	@Test fun d4Uninstall_dark() = d4Uninstall(true)
 	@Test fun d4Confirm_light() = d4Confirm(false)
 	@Test fun d4Confirm_dark() = d4Confirm(true)
 	@Test fun console_light() = console(false)

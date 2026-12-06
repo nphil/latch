@@ -1,6 +1,7 @@
 package net.nateshome.rootmanager.feature.ask
 
 import net.nateshome.rootmanager.core.engine.Grant
+import net.nateshome.rootmanager.core.engine.MultiuserMode
 import net.nateshome.rootmanager.core.engine.Policy
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
@@ -15,8 +16,18 @@ class HelperStateTest {
 			Grant(10400, policy = Policy.DENY, until = 500),
 		)
 		assertEquals(
-			"mkdir -p /data/adb/rootmanager/deny && chmod 700 /data/adb/rootmanager && rm -f /data/adb/rootmanager/deny/* && : > /data/adb/rootmanager/deny/10291 && : > /data/adb/rootmanager/deny/10357",
+			"mkdir -p /data/adb/rootmanager/deny && chmod 700 /data/adb/rootmanager && rm -f /data/adb/rootmanager/deny/* && printf '%s\\n' 0 > /data/adb/rootmanager/deny/10291 && printf '%s\\n' 0 > /data/adb/rootmanager/deny/10357",
 			HelperState.syncDeny(rows, nowSeconds = 1000),
+		)
+	}
+
+	@Test fun aMarkerHoldsTheSecondItsDenyEndsAndTheModeIsWrittenBesideIt() {
+		val rows = listOf(Grant(10357, policy = Policy.DENY, until = 4000), Grant(10291, policy = Policy.DENY))
+		assertEquals(
+			"mkdir -p /data/adb/rootmanager/deny && chmod 700 /data/adb/rootmanager && rm -f /data/adb/rootmanager/deny/*" +
+				" && printf '%s\\n' 0 > /data/adb/rootmanager/deny/10291 && printf '%s\\n' 4000 > /data/adb/rootmanager/deny/10357" +
+				" && printf '%s\\n' 1 > /data/adb/rootmanager/multiuser",
+			HelperState.syncDeny(rows, nowSeconds = 1000, mode = MultiuserMode.OWNER_MANAGED),
 		)
 	}
 

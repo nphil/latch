@@ -19,7 +19,10 @@ import net.nateshome.rootmanager.core.engine.Policy
 import net.nateshome.rootmanager.core.engine.RebootTarget
 import net.nateshome.rootmanager.core.engine.RefusedAttempt
 import net.nateshome.rootmanager.core.engine.RefusedLogSpec
+import net.nateshome.rootmanager.core.engine.WriteKind
+import net.nateshome.rootmanager.core.engine.WritePlan
 import net.nateshome.rootmanager.core.engine.RootEngine
+import net.nateshome.rootmanager.core.engine.MultiuserMode
 import net.nateshome.rootmanager.core.engine.SettingKey
 import net.nateshome.rootmanager.core.engine.SuAction
 import net.nateshome.rootmanager.core.engine.SuLogEntry
@@ -118,7 +121,10 @@ class MagiskEngine(
         if (grant.uid < 0) return@guarded invalid("Invalid uid")
         if (grant.until < 0) return@guarded invalid("Invalid expiry")
         if (grant.policy == Policy.QUERY) return@guarded revokeGrant(grant.uid)
-        val uid = normalizeUid(grant.uid)
+        val uid = when (val key = policyUid(grant.uid)) {
+            is Outcome.Err -> return@guarded key
+            is Outcome.Ok -> key.value
+        }
         execSql(
             "REPLACE INTO policies (uid,policy,until,logging,notification) VALUES(" +
                 "$uid,${grant.policy.raw},${grant.until},${grant.logging.toInt()},${grant.notify.toInt()})",
@@ -127,7 +133,21 @@ class MagiskEngine(
 
     override suspend fun revokeGrant(uid: Int): Outcome<Unit> = guarded(Capability.GRANTS) {
         if (uid < 0) return@guarded invalid("Invalid uid")
-        execSql("DELETE FROM policies WHERE uid=${normalizeUid(uid)}")
+        val row = when (val key = policyUid(uid)) {
+            is Outcome.Err -> return@guarded key
+            is Outcome.Ok -> key.value
+        }
+        execSql("DELETE FROM policies WHERE uid=$row")
+    }
+
+    /** The row key Magisk uses for [uid] under the multiuser mode stored in its database. */
+    private suspend fun policyUid(uid: Int): Outcome<Int> {
+        val rows = select("SELECT * FROM settings")
+        if (rows is Outcome.Err) return rows
+        val raw = (DEFAULT_SETTINGS + MagiskFormats.settings((rows as Outcome.Ok).value))[SettingKey.MULTIUSER_MODE]
+        val mode = MultiuserMode.entries.firstOrNull { it.raw == raw } ?: MultiuserMode.OWNER_ONLY
+        return policyUid(uid, mode)?.let { Outcome.ok(it) }
+            ?: invalid("Owner-only mode: only the owner's apps can have a root policy")
     }
 
     /** Deletes rows whose expiry has passed (what Magisk does when its own app opens the list). */
@@ -346,14 +366,32 @@ class MagiskEngine(
         if (options.method == InstallMethod.PATCH_FILE && (image == null || !validPath(image))) {
             return refuse("Invalid boot image path", EXIT_INVALID)
         }
+        val output = options.outputPath
+        if (options.method == InstallMethod.PATCH_FILE && (output == null || !validPath(output))) {
+            return refuse("Invalid output path", EXIT_INVALID)
+        }
         return s.install(options)
     }
 
-    override fun restoreStock(engineZip: String): Flow<ShellEvent> =
-        scriptFlow(Capability.RESTORE_STOCK, "restore stock", engineZip) { it.restore(engineZip) }
+    override suspend fun planWrite(kind: WriteKind, engineZip: String, recoveryMode: Boolean): Outcome<WritePlan> {
+        val capability = when (kind) {
+            WriteKind.DIRECT -> Capability.INSTALL_DIRECT
+            WriteKind.INACTIVE_SLOT -> Capability.INSTALL_INACTIVE_SLOT
+            WriteKind.RESTORE -> Capability.RESTORE_STOCK
+            WriteKind.UNINSTALL -> Capability.UNINSTALL
+        }
+        val s = scripts
+        if (s == null || capability !in capabilities) return unsupported(capability)
+        if (!validPath(engineZip)) return invalid("Invalid package path")
+        if (!shell.isRootAvailable()) return Outcome.err(OpError.NoRoot())
+        return s.planWrite(kind, engineZip, recoveryMode)
+    }
 
-    override fun uninstall(engineZip: String): Flow<ShellEvent> =
-        scriptFlow(Capability.UNINSTALL, "uninstall", engineZip) { it.uninstall(engineZip) }
+    override fun restoreStock(engineZip: String, expected: WritePlan): Flow<ShellEvent> =
+        scriptFlow(Capability.RESTORE_STOCK, "restore stock", engineZip) { it.restore(engineZip, expected) }
+
+    override fun uninstall(engineZip: String, expected: WritePlan): Flow<ShellEvent> =
+        scriptFlow(Capability.UNINSTALL, "uninstall", engineZip) { it.uninstall(engineZip, expected) }
 
     override fun fixEnvironment(engineZip: String): Flow<ShellEvent> =
         scriptFlow(Capability.FIX_ENVIRONMENT, "fix environment", engineZip) { it.fixEnvironment(engineZip) }
@@ -451,6 +489,17 @@ class MagiskEngine(
         fun normalizeUid(uid: Int): Int {
             val appId = uid % USER_RANGE
             return if (appId < FIRST_APPLICATION_UID) appId else uid
+        }
+
+        /**
+         * The key of the policy row for [uid] (Magisk's su daemon, `uid_granted_root`): owner-only has rows
+         * for the owner's apps only (null for any other user), owner-managed keys every user's copy of an
+         * app by its app id, user-independent keys by the full uid. System uids are always the bare app id.
+         */
+        fun policyUid(uid: Int, mode: MultiuserMode): Int? {
+            if (mode == MultiuserMode.OWNER_ONLY && uid / USER_RANGE != 0) return null
+            val keyed = if (mode == MultiuserMode.OWNER_MANAGED) uid % USER_RANGE else uid
+            return normalizeUid(keyed)
         }
 
         /** The uid for [appId] in Android user [userId]. */

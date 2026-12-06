@@ -48,6 +48,7 @@ class FakeUpdates(
 	var failure: String? = null
 ) : UpdateSource {
 	val downloads = mutableListOf<String>()
+	val discarded = mutableListOf<String>()
 
 	override suspend fun feed(entry: PluginEntry): Feed = feeds[entry.id] ?: Feed.Offline("No connection")
 
@@ -55,6 +56,22 @@ class FakeUpdates(
 		downloads += "${entry.id}:${release.version}"
 		failure?.let { return DownloadResult.Failed(it) }
 		return DownloadResult.Ok(File("/cache/${release.asset.name}"), release, verification)
+	}
+
+	override suspend fun discard(file: String) {
+		discarded += file
+	}
+}
+
+/** An [ImageExporter] that records what it was handed and whether the staged file still existed then. */
+class FakeExporter(override val stagingDir: File, var place: String? = "Downloads") : ImageExporter {
+	class Export(val name: String, val path: String, val bytes: Int)
+
+	val exports = mutableListOf<Export>()
+
+	override suspend fun export(file: File, displayName: String): String? {
+		exports += Export(displayName, file.path, file.length().toInt())
+		return place
 	}
 }
 
@@ -65,8 +82,9 @@ fun environment(
 	updates: UpdateSource = FakeUpdates(),
 	pickImage: suspend () -> String? = { null },
 	authenticate: suspend () -> Boolean = { true },
-	health: suspend () -> FrameworkHealth? = { null }
-) = EnginesEnvironment(engine, framework, catalog, updates, newAudit(dir), pickImage, authenticate, health) { NOW }
+	health: suspend () -> FrameworkHealth? = { null },
+	exporter: ImageExporter? = null
+) = EnginesEnvironment(engine, framework, catalog, updates, newAudit(dir), pickImage, authenticate, health, exporter) { NOW }
 
 /** A fake HTTP layer: [handler] answers every request the client makes. */
 fun fakeClient(handler: (Request) -> Response): OkHttpClient =

@@ -1,6 +1,7 @@
 package net.nateshome.rootmanager.feature.ask
 
 import net.nateshome.rootmanager.core.engine.Grant
+import net.nateshome.rootmanager.core.engine.MultiuserMode
 import net.nateshome.rootmanager.core.shell.Quote
 
 /**
@@ -17,17 +18,24 @@ object HelperState {
 	/** Component the helper starts with `am start`. The activity is not exported; only root can start it. */
 	const val ACTIVITY = "net.nateshome.rootmanager.feature.ask.AskActivity"
 
+	/** One digit: the engine's multiuser mode, which the helper needs to find the policy key of a uid. */
+	const val MODE_FILE = "$BASE/multiuser"
+
 	/**
-	 * Makes `deny/` hold exactly one empty file per remembered deny, so the helper can skip those
-	 * uids before any window. One command; uids are plain ints.
+	 * Makes `deny/` hold exactly one file per remembered deny, so the helper can skip those requests
+	 * before any window. [denies] maps the policy key to the epoch second the deny ends (0: never); the
+	 * file holds that number, so a deny that ran out is ignored by the helper. One command; all numbers.
+	 * With [mode] the command also writes the helper's `multiuser` file.
 	 */
-	fun syncDeny(uids: Set<Int>): String {
-		require(uids.all { it >= 0 }) { "Invalid uid" }
-		val touch = uids.sorted().joinToString("") { " && : > $DENY_DIR/$it" }
-		return "mkdir -p $DENY_DIR && chmod 700 $BASE && rm -f $DENY_DIR/*$touch"
+	fun syncDeny(denies: Map<Int, Long>, mode: MultiuserMode? = null): String {
+		require(denies.all { it.key >= 0 && it.value >= 0 }) { "Invalid uid" }
+		val write = denies.toSortedMap().entries.joinToString("") { " && printf '%s\\n' ${it.value} > $DENY_DIR/${it.key}" }
+		val modeFile = if (mode == null) "" else " && printf '%s\\n' ${mode.raw} > $MODE_FILE"
+		return "mkdir -p $DENY_DIR && chmod 700 $BASE && rm -f $DENY_DIR/*$write$modeFile"
 	}
 
-	fun syncDeny(grants: List<Grant>, nowSeconds: Long): String = syncDeny(SkipRules.rememberedDenies(grants, nowSeconds))
+	fun syncDeny(grants: List<Grant>, nowSeconds: Long, mode: MultiuserMode? = null): String =
+		syncDeny(SkipRules.rememberedDenies(grants, nowSeconds), mode)
 }
 
 /**

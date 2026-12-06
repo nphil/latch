@@ -15,7 +15,7 @@ class TouchGuardTest {
 		assertFalse(TouchGuard.isObscured(0))
 	}
 
-	@Test fun coverElsewhereOnTheWindowDoesNotBlockATouchOnAButton() {
-		assertFalse(TouchGuard.isObscured(MotionEvent.FLAG_WINDOW_IS_PARTIALLY_OBSCURED))
+	@Test fun aTouchThePartlyCoveredWindowReceivedIsDroppedToo() {
+		assertTrue(TouchGuard.isObscured(MotionEvent.FLAG_WINDOW_IS_PARTIALLY_OBSCURED))
 	}
 }

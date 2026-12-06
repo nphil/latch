@@ -121,7 +121,7 @@ private fun SettingsPage(graph: AppGraph, modifier: Modifier) {
 	val nav = graph.navigator
 	SettingsScreen(
 		settings,
-		vm.info("/storage/emulated/0/Download", notifications, message),
+		vm.info(notifications, message),
 		modifier,
 		SettingsActions(
 			onThemeMode = vm::setTheme,
@@ -130,7 +130,8 @@ private fun SettingsPage(graph: AppGraph, modifier: Modifier) {
 			onRequireAuth = vm::setRequireAuth,
 			onDnsOverHttps = vm::setDnsOverHttps,
 			onRandomizeNames = vm::setRandomizeNames,
-			onDownloadDir = vm::setDownloadDir,
+			onPickDownloadFolder = vm::pickDownloadFolder,
+			onResetDownloadFolder = vm::resetDownloadFolder,
 			onRequestNotifications = vm::requestNotifications,
 			onOpenRepositories = { nav.open(Dest.DISCOVER, "repos") },
 			onOpenEngines = { nav.open(Dest.ENGINES) },

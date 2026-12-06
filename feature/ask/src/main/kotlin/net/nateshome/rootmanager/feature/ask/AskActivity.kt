@@ -8,6 +8,7 @@ import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.getValue
@@ -31,6 +32,11 @@ import net.nateshome.rootmanager.ui.theme.ThemeMode as UiThemeMode
 class AskActivity : ComponentActivity() {
 	private lateinit var model: AskViewModel
 
+	// The device-lock screen the controller asks for before it stores an allow.
+	private val deviceLock = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+		if (::model.isInitialized) model.auth.onResult(it.resultCode == RESULT_OK)
+	}
+
 	override fun onCreate(savedInstanceState: Bundle?) {
 		super.onCreate(savedInstanceState)
 		val host = application as? AskHost
@@ -44,25 +50,33 @@ class AskActivity : ComponentActivity() {
 		if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) window.setHideOverlayWindows(true)
 
 		model = ViewModelProvider(this, viewModelFactory { initializer { AskViewModel(host, engine, applicationContext) } })[AskViewModel::class.java]
+		model.auth.launch = { deviceLock.launch(it) }
 		lifecycleScope.launch { model.controller.events.collect(::onEvent) }
 		setContent {
 			val settings by model.settings.collectAsState(AppSettings())
 			AppTheme(UiThemeMode.valueOf(settings.themeMode.name), settings.dynamicColor) {
 				val state by model.controller.state.collectAsState()
 				val brand = model.brandIcon
+				// Every tap belongs to the request drawn now; once the window moves on, its old taps are dropped.
+				val token = state.token
 				BackHandler { model.controller.dismiss() }
 				AskScreen(
 					ui = model.ui(state),
-					onRememberChange = model.controller::setRemember,
-					onChoice = model.controller::choose,
-					onReopen = model.controller::reopen,
-					onClose = model.controller::done,
+					onRememberChange = { model.controller.setRemember(token, it) },
+					onChoice = { model.controller.choose(token, it) },
+					onReopen = { model.controller.reopen(token) },
+					onClose = { model.controller.done(token) },
 					brandMark = if (brand != null) ({ Image(brand, contentDescription = null, Modifier.fillMaxSize()) }) else null,
 				)
 			}
 		}
 		// A recreated activity (not a new request) must not ask again.
 		if (savedInstanceState == null) submit(intent)
+	}
+
+	override fun onDestroy() {
+		if (::model.isInitialized) model.auth.launch = null
+		super.onDestroy()
 	}
 
 	override fun onNewIntent(intent: Intent) {

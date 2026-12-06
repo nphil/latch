@@ -61,6 +61,66 @@ class ReleaseDownloaderTest {
 		assertTrue(filesLeft().isEmpty())
 	}
 
+	@Test fun `a verified file is published under its digest and nothing is left in staging`() = runBlocking {
+		val ok = downloader { identity() }.download(magiskEntry, release) as DownloadResult.Ok
+		assertEquals(File(File(File(tmp.root, "dl"), "magisk"), payloadSha).resolve(release.asset.name).canonicalPath, ok.file.canonicalPath)
+		assertEquals(listOf(ok.file.canonicalPath), filesLeft().map { it.canonicalPath })
+	}
+
+	@Test fun `two downloads of different content do not replace each other`() = runBlocking {
+		val a = ReleaseDownloader(fakeClient { it.answer(200, "first build".toByteArray()) }, File(tmp.root, "dl"), { identity() }, Inline)
+			.download(magiskEntry, releaseOf(magiskEntry, "31.2", size = 11)) as DownloadResult.Ok
+		val b = ReleaseDownloader(fakeClient { it.answer(200, "other build".toByteArray()) }, File(tmp.root, "dl"), { identity() }, Inline)
+			.download(magiskEntry, releaseOf(magiskEntry, "31.2", size = 11)) as DownloadResult.Ok
+		assertTrue(a.file.canonicalPath != b.file.canonicalPath)
+		assertEquals("first build", a.file.readText())
+		assertEquals("other build", b.file.readText())
+	}
+
+	@Test fun `the same package downloaded twice keeps one file and the first consumer keeps reading it`() = runBlocking {
+		val d = downloader { identity() }
+		val first = d.download(magiskEntry, release) as DownloadResult.Ok
+		val second = d.download(magiskEntry, release) as DownloadResult.Ok
+		assertEquals(first.file.canonicalPath, second.file.canonicalPath)
+		assertTrue(payload.contentEquals(first.file.readBytes()))
+		assertEquals(1, filesLeft().size)
+	}
+
+	@Test fun `a failed download never removes a verified file another page still uses`() = runBlocking {
+		val ok = downloader { identity() }.download(magiskEntry, release) as DownloadResult.Ok
+		val bad = downloader { identity(signers = arrayOf("00".repeat(32))) }.download(magiskEntry, release)
+		assertTrue(bad is DownloadResult.Failed)
+		assertTrue(ok.file.isFile)
+	}
+
+	@Test fun `discard deletes the published file and its folder, and only files it published`() = runBlocking {
+		val d = downloader { identity() }
+		val ok = d.download(magiskEntry, release) as DownloadResult.Ok
+		val outside = tmp.newFile("keep.apk")
+		d.discard(outside)
+		d.discard(File(tmp.root, "dl/magisk/../../keep.apk"))
+		assertTrue(outside.isFile)
+		d.discard(ok.file)
+		assertFalse(ok.file.exists())
+		assertFalse(ok.file.parentFile!!.exists())
+	}
+
+	@Test fun `leftovers older than a day are swept, recent ones are kept`() = runBlocking {
+		val dl = File(tmp.root, "dl")
+		val staging = File(dl, ".staging").apply { mkdirs() }
+		val oldPart = File(staging, "dl-old.part").apply { writeText("x"); setLastModified(NOW - 2 * 86_400_000L) }
+		val newPart = File(staging, "dl-new.part").apply { writeText("x"); setLastModified(NOW - 1_000L) }
+		val oldDir = File(dl, "magisk/old").apply { mkdirs() }
+		File(oldDir, "a.apk").writeText("x")
+		oldDir.setLastModified(NOW - 2 * 86_400_000L)
+		val freshDir = File(dl, "magisk/fresh").apply { mkdirs() }
+		File(freshDir, "b.apk").writeText("x")
+		freshDir.setLastModified(NOW - 1_000L)
+		ReleaseDownloader(fakeClient { it.answer(200, payload) }, dl, { identity() }, Inline, { NOW }).download(magiskEntry, release)
+		assertFalse(oldPart.exists() || oldDir.exists())
+		assertTrue(newPart.exists() && File(freshDir, "b.apk").exists())
+	}
+
 	@Test fun `pin comparison ignores letter case`() {
 		assertNull(ReleaseDownloader.pinProblem(pin.uppercase(), "31.2", identity()))
 		assertNull(ReleaseDownloader.pinProblem(pin, "v31.2", identity(version = "31.2")))

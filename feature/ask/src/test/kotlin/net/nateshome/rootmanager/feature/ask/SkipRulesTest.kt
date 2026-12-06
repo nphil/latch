@@ -84,7 +84,7 @@ class SkipRulesTest {
 			Grant(10401, policy = Policy.ALLOW),
 			Grant(1010402, policy = Policy.DENY),
 		)
-		assertEquals(setOf(10291, 10357, 1010402), SkipRules.rememberedDenies(rows, now))
+		assertEquals(mapOf(10291 to 0L, 10357 to now + 5, 1010402 to 0L), SkipRules.rememberedDenies(rows, now))
 	}
 
 	@Test fun decisionsStoreWhatThePlanSays() {

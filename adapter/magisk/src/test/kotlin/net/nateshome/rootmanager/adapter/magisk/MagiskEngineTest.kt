@@ -9,8 +9,13 @@ import net.nateshome.rootmanager.core.engine.DenyEntry
 import net.nateshome.rootmanager.core.engine.Grant
 import net.nateshome.rootmanager.core.engine.InstallMethod
 import net.nateshome.rootmanager.core.engine.InstallOptions
+import net.nateshome.rootmanager.core.engine.MultiuserMode
 import net.nateshome.rootmanager.core.engine.Policy
 import net.nateshome.rootmanager.core.engine.RebootTarget
+import net.nateshome.rootmanager.core.engine.BackupState
+import net.nateshome.rootmanager.core.engine.BootImage
+import net.nateshome.rootmanager.core.engine.WriteKind
+import net.nateshome.rootmanager.core.engine.WritePlan
 import net.nateshome.rootmanager.core.engine.SettingKey
 import net.nateshome.rootmanager.core.engine.SuAction
 import net.nateshome.rootmanager.core.shell.FakeShell
@@ -141,11 +146,14 @@ class MagiskEngineTest {
     private suspend fun assertSql(expected: String, block: suspend () -> Outcome<Unit>) {
         shell.reply(sql(expected), "")
         assertTrue(block() is Outcome.Ok)
-        assertEquals(listOf(sql(expected)), shell.commands)
+        assertEquals(listOf(sql(expected)), shell.commands.filter { it != sql("SELECT * FROM settings") })
         shell.clearCommands()
     }
 
+    private fun multiuser(mode: Int) = shell.reply(sql("SELECT * FROM settings"), "key=multiuser_mode|value=$mode\n")
+
     @Test fun setGrantWritesOneReplaceRow() = runBlocking {
+        multiuser(2)
         assertSql("REPLACE INTO policies (uid,policy,until,logging,notification) VALUES(10357,2,0,1,1)") {
             engine.setGrant(Grant(uid = 10357, policy = Policy.ALLOW))
         }
@@ -155,6 +163,7 @@ class MagiskEngineTest {
     }
 
     @Test fun systemUidsAreStoredAsBareAppId() = runBlocking {
+        multiuser(2)
         assertSql("REPLACE INTO policies (uid,policy,until,logging,notification) VALUES(2000,1,0,1,1)") {
             engine.setGrant(Grant(uid = 2000, policy = Policy.DENY))
         }
@@ -163,7 +172,45 @@ class MagiskEngineTest {
     }
 
     @Test fun grantWithQueryPolicyDeletesTheRow() = runBlocking {
+        multiuser(2)
         assertSql("DELETE FROM policies WHERE uid=10357") { engine.setGrant(Grant(10357, policy = Policy.QUERY)) }
+    }
+
+    @Test fun ownerManagedKeysEveryUsersCopyByAppId() = runBlocking {
+        multiuser(1)
+        assertSql("REPLACE INTO policies (uid,policy,until,logging,notification) VALUES(10357,2,0,1,1)") {
+            engine.setGrant(Grant(uid = 1010357, policy = Policy.ALLOW))
+        }
+        assertSql("REPLACE INTO policies (uid,policy,until,logging,notification) VALUES(10357,1,0,1,1)") {
+            engine.setGrant(Grant(uid = 10357, policy = Policy.DENY))
+        }
+        assertSql("DELETE FROM policies WHERE uid=10357") { engine.revokeGrant(1010357) }
+    }
+
+    @Test fun ownerOnlyHasPolicyRowsForTheOwnersAppsOnly() = runBlocking {
+        multiuser(0)
+        assertSql("REPLACE INTO policies (uid,policy,until,logging,notification) VALUES(10357,2,0,1,1)") {
+            engine.setGrant(Grant(uid = 10357, policy = Policy.ALLOW))
+        }
+        assertTrue(engine.setGrant(Grant(1010357, policy = Policy.ALLOW)).err() is OpError.InvalidInput)
+        assertTrue(engine.revokeGrant(1010357).err() is OpError.InvalidInput)
+        assertEquals(emptyList<String>(), shell.commands.filter { it.contains("policies") })
+    }
+
+    @Test fun anUnreadableOrMissingModeIsOwnerOnlyLikeMagisksDefault() = runBlocking {
+        shell.reply(sql("SELECT * FROM settings"), "")
+        assertTrue(engine.setGrant(Grant(1010357, policy = Policy.ALLOW)).err() is OpError.InvalidInput)
+        shell.reply(sql("SELECT * FROM settings"), "", exitCode = 1, stderr = "locked")
+        assertTrue(engine.setGrant(Grant(10357, policy = Policy.ALLOW)).err() is OpError.CommandFailed)
+    }
+
+    @Test fun policyKeyFollowsTheMultiuserMode() {
+        assertEquals(1010357, MagiskEngine.policyUid(1010357, MultiuserMode.USER))
+        assertEquals(10357, MagiskEngine.policyUid(1010357, MultiuserMode.OWNER_MANAGED))
+        assertEquals(10357, MagiskEngine.policyUid(10357, MultiuserMode.OWNER_ONLY))
+        assertEquals(null, MagiskEngine.policyUid(1010357, MultiuserMode.OWNER_ONLY))
+        assertEquals(2000, MagiskEngine.policyUid(1002000, MultiuserMode.USER))
+        assertEquals(null, MagiskEngine.policyUid(1002000, MultiuserMode.OWNER_ONLY))
     }
 
     @Test fun invalidGrantsRunNothing() = runBlocking {
@@ -174,6 +221,7 @@ class MagiskEngineTest {
     }
 
     @Test fun grantWriteFailureSurfaces() = runBlocking {
+        multiuser(2)
         shell.reply(sql("DELETE FROM policies WHERE uid=10357"), "", exitCode = 2, stderr = "readonly database")
         assertEquals(OpError.CommandFailed(2, "readonly database"), engine.revokeGrant(10357).err())
     }
@@ -470,7 +518,7 @@ class MagiskEngineTest {
             assertFalse(c in engine.capabilities)
         }
         for (flow in listOf(
-            engine.restoreStock(APK), engine.uninstall(APK), engine.fixEnvironment(APK),
+            engine.restoreStock(APK, plan), engine.uninstall(APK, plan), engine.fixEnvironment(APK),
             engine.install(InstallOptions(InstallMethod.DIRECT, APK)),
         )) {
             assertEquals(ShellEvent.Exit(MagiskEngine.EXIT_UNSUPPORTED), flow.toList().last())
@@ -478,6 +526,8 @@ class MagiskEngineTest {
         assertEquals(emptyList<String>(), shell.commands)
         assertTrue(engine.bootTarget().err() is OpError.Unsupported)
     }
+
+    private val plan = WritePlan(WriteKind.RESTORE, listOf(BootImage("boot_b", "/dev/block/by-name/boot_b", "_b")), BackupState(present = false))
 
     private companion object {
         const val APK = "/data/local/tmp/Magisk.apk"

@@ -152,29 +152,29 @@ private fun EngineTools(page: Page.Package, ready: Boolean, actions: PackageActi
 			is Loadable.Ready -> Unit
 		}
 		ToolRow(
-			AppIcons.Download, "Patch an image file", "Writes the patched image to Downloads. No partition is touched.",
+			AppIcons.Download, "Patch an image file", "Saves the patched image to your files. No partition is touched.",
 			"Choose", enabled = ready, onClick = actions.onPatch
 		)
 		if (target != null) {
 			val active = target.active
 			ToolRow(
 				AppIcons.Warning, "Install to ${active.partition}", "Writes the boot partition of the running slot.",
-				"Review", enabled = ready, onClick = { actions.onWrite(WriteOp.DIRECT) }
+				"Review", enabled = ready && !page.planning, onClick = { actions.onWrite(WriteOp.DIRECT) }
 			)
 			target.inactive?.let { other ->
 				ToolRow(
 					AppIcons.Warning, "Install to ${other.partition}", "Writes the other slot, for use after an update.",
-					"Review", enabled = ready, onClick = { actions.onWrite(WriteOp.INACTIVE_SLOT) }
+					"Review", enabled = ready && !page.planning, onClick = { actions.onWrite(WriteOp.INACTIVE_SLOT) }
 				)
 			}
 			ToolRow(
 				AppIcons.Warning, "Restore stock image",
 				if (target.backup.present) "Puts the saved stock ${active.partition} back." else "No stock backup found.",
-				"Review", enabled = ready, onClick = { actions.onWrite(WriteOp.RESTORE) }
+				"Review", enabled = ready && !page.planning, onClick = { actions.onWrite(WriteOp.RESTORE) }
 			)
 			ToolRow(
 				AppIcons.Trash, "Uninstall", "Removes the engine and restores the stock image. The device restarts.",
-				"Review", enabled = ready, onClick = { actions.onWrite(WriteOp.UNINSTALL) }
+				"Review", enabled = ready && !page.planning, onClick = { actions.onWrite(WriteOp.UNINSTALL) }
 			)
 		}
 		ToolRow(

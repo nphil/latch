@@ -2,65 +2,98 @@ package net.nateshome.rootmanager.feature.webui
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Test
 
 class WebUiOriginTest {
+    private val demo = ModuleOrigin.of("demo")
+    private val host = demo.host
+
     @Test fun ownOriginIsModuleUrl() {
-        assertTrue(WebUiOrigin.isModuleUrl("https://mui.kernelsu.org/index.html"))
-        assertTrue(WebUiOrigin.isModuleUrl("https://mui.kernelsu.org"))
-        assertTrue(WebUiOrigin.isModuleUrl("https://mui.kernelsu.org/a/b.html?x=1#top"))
-        assertTrue(WebUiOrigin.isModuleUrl("HTTPS://MUI.KernelSU.org/x"))
-        assertTrue(WebUiOrigin.isModuleUrl("https://mui.kernelsu.org:443/x"))
-        assertTrue(WebUiOrigin.isModuleUrl(WebUiOrigin.HOME))
+        assertTrue(demo.isModuleUrl("https://$host/index.html"))
+        assertTrue(demo.isModuleUrl("https://$host"))
+        assertTrue(demo.isModuleUrl("https://$host/a/b.html?x=1#top"))
+        assertTrue(demo.isModuleUrl("HTTPS://${host.uppercase()}/x"))
+        assertTrue(demo.isModuleUrl("https://$host:443/x"))
+        assertTrue(demo.isModuleUrl(demo.home))
     }
 
-    @Test fun lookalikesAndOtherOriginsAreNotModuleUrls() {
+    @Test fun lookalikesAndOtherSchemesAreNotModuleUrls() {
         val bad = listOf(
-            null,
-            "",
-            "http://mui.kernelsu.org/index.html",
-            "https://mui.kernelsu.org.evil.com/",
-            "https://evil.com/mui.kernelsu.org",
-            "https://evil.com#@mui.kernelsu.org",
-            "https://evilmui.kernelsu.org/",
-            "https://sub.mui.kernelsu.org/",
-            "https://mui.kernelsu.org@evil.com/",
-            "https://mui.kernelsu.org:pw@evil.com/",
-            "https://user@mui.kernelsu.org/",
-            "https://mui.kernelsu.org:8443/",
-            "https://mui.kernelsu.org:/",
-            "https:\\\\mui.kernelsu.org\\index.html",
-            "https://mui.kernelsu.org\\@evil.com/",
-            "https://mui.kernelsu.org /x",
-            "https://mui.kernelsu.org%2f@evil.com/",
-            "//mui.kernelsu.org/index.html",
-            "/index.html",
-            "javascript:alert(1)",
-            "data:text/html,<script>ksu.exec('id')</script>",
-            "file:///data/adb/modules/x/webroot/index.html",
-            "about:blank",
-            "blob:https://mui.kernelsu.org/1234",
-            "ksu://icon/com.example",
-            "https://localhost/",
-            "https://192.168.1.1/",
+            null, "", "http://$host/index.html", "https://$host.evil.com/", "https://evil.com/$host",
+            "https://evil.com#@$host", "https://evil$host/", "https://sub.$host/", "https://$host@evil.com/",
+            "https://$host:pw@evil.com/", "https://user@$host/", "https://$host:8443/", "https://$host:/",
+            "https:\\\\$host\\index.html", "https://$host\\@evil.com/", "https://$host /x", "https://$host%2f@evil.com/",
+            "//$host/index.html", "/index.html", "javascript:alert(1)", "data:text/html,<script>ksu.exec('id')</script>",
+            "file:///data/adb/modules/x/webroot/index.html", "about:blank", "blob:https://$host/1234",
+            "ksu://icon/com.example", "https://localhost/", "https://192.168.1.1/",
+            // Other origins of the same app, in particular the pre-isolation shared host.
+            "https://mui.kernelsu.org/index.html", "https://mui.${WebUiOrigin.DOMAIN}/", "https://${WebUiOrigin.DOMAIN}/",
         )
-        for (url in bad) assertFalse("should not be a module url: $url", WebUiOrigin.isModuleUrl(url))
+        for (url in bad) assertFalse("should not be a module url: $url", demo.isModuleUrl(url))
+    }
+
+    @Test fun everyModuleHasItsOwnOrigin() {
+        val other = ModuleOrigin.of("other")
+        assertNotEquals(demo.origin, other.origin)
+        assertFalse(demo.isModuleUrl(other.home))
+        assertFalse(other.isModuleUrl(demo.home))
+        assertEquals(UrlKind.BLOCKED, demo.classify(other.home))
+        assertFalse(demo.isOrigin(other.origin))
+    }
+
+    @Test fun idsThatDifferOnlyBySpellingGetDifferentOrigins() {
+        val ids = listOf("AshLooper", "ashlooper", "ash.looper", "ash-looper", "ash_looper", "Ash-Looper", "a1", "A1", "a.1", "a-1")
+        val hosts = ids.map { ModuleOrigin.of(it).host }
+        assertEquals(ids.size, hosts.toSet().size)
+    }
+
+    @Test fun hostsAreValidDnsLabels() {
+        val ids = listOf("demo", "AshLooper", "a.b_c-d", "x".repeat(200), "A_B", "zz--", "a-", "ab")
+        for (id in ids) {
+            val label = ModuleOrigin.label(id)
+            assertTrue("label for $id: $label", Regex("[a-z0-9]([a-z0-9-]*[a-z0-9])?").matches(label))
+            assertTrue(label.length <= 63)
+            assertEquals(label, ModuleOrigin.label(id))
+            assertEquals("${label}.${WebUiOrigin.DOMAIN}", ModuleOrigin.of(id).host)
+        }
+    }
+
+    @Test fun invalidModuleIdsHaveNoOrigin() {
+        for (id in listOf("", "a", "../x", "a b", "a;b", "1abc", "a\nb")) {
+            try {
+                ModuleOrigin.of(id)
+                fail("accepted $id")
+            } catch (_: IllegalArgumentException) {
+            }
+        }
+    }
+
+    @Test fun sourceOriginMustBeExactlyTheOrigin() {
+        assertTrue(demo.isOrigin(demo.origin))
+        assertTrue(demo.isOrigin(demo.origin + "/"))
+        assertFalse(demo.isOrigin(demo.home))
+        assertFalse(demo.isOrigin("null"))
+        assertFalse(demo.isOrigin(null))
+        assertFalse(demo.isOrigin("${demo.origin}?x"))
     }
 
     @Test fun webAndMailLinksOpenOutside() {
-        assertEquals(UrlKind.EXTERNAL, WebUiOrigin.classify("https://github.com/tiann/KernelSU"))
-        assertEquals(UrlKind.EXTERNAL, WebUiOrigin.classify("http://example.com/"))
-        assertEquals(UrlKind.EXTERNAL, WebUiOrigin.classify("mailto:a@b.c"))
-        assertEquals(UrlKind.EXTERNAL, WebUiOrigin.classify("tel:+123"))
+        assertEquals(UrlKind.EXTERNAL, demo.classify("https://github.com/tiann/KernelSU"))
+        assertEquals(UrlKind.EXTERNAL, demo.classify("http://example.com/"))
+        assertEquals(UrlKind.EXTERNAL, demo.classify("mailto:a@b.c"))
+        assertEquals(UrlKind.EXTERNAL, demo.classify("tel:+123"))
         // Lookalike hosts are ordinary web links: they open in the browser and never get the bridge.
-        assertEquals(UrlKind.EXTERNAL, WebUiOrigin.classify("https://mui.kernelsu.org.evil.com/"))
-        assertEquals(UrlKind.EXTERNAL, WebUiOrigin.classify("http://mui.kernelsu.org/"))
+        assertEquals(UrlKind.EXTERNAL, demo.classify("https://$host.evil.com/"))
+        // Plain-http spelling of the module host is never sent to a browser: it can only be a trick.
+        assertEquals(UrlKind.BLOCKED, demo.classify("http://$host/"))
     }
 
     @Test fun moduleUrlIsClassifiedAsModule() {
-        assertEquals(UrlKind.MODULE, WebUiOrigin.classify("https://mui.kernelsu.org/index.html"))
+        assertEquals(UrlKind.MODULE, demo.classify("https://$host/index.html"))
     }
 
     @Test fun otherSchemesAreBlocked() {
@@ -68,8 +101,9 @@ class WebUiOriginTest {
             null, "", "javascript:alert(1)", "file:///system/etc/hosts", "content://media/external/file/1",
             "intent://scan/#Intent;scheme=zxing;end", "data:text/html,hi", "about:blank", "blob:https://x/1",
             "ksu://icon/a.b", "https://", "https://user@example.com/", "not a url",
+            "https://other-1234.${WebUiOrigin.DOMAIN}/", "https://${WebUiOrigin.BLOB_DOWNLOAD_HOST}/x",
         )
-        for (url in blocked) assertEquals("should be blocked: $url", UrlKind.BLOCKED, WebUiOrigin.classify(url))
+        for (url in blocked) assertEquals("should be blocked: $url", UrlKind.BLOCKED, demo.classify(url))
     }
 
     @Test fun iconUrlNeedsValidPackage() {

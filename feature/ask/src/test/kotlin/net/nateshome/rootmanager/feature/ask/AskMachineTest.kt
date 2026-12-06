@@ -34,10 +34,10 @@ class AskMachineTest {
 	}
 
 	@Test fun allowForTenMinutesSavesThenOffersReopen() {
-		val r = asking().send(AskEvent.Chose(AskChoice.ALLOW_10_MIN, t0 + 3 * sec))
-		assertEquals(listOf<AskEffect>(AskEffect.Persist(10357, Decision.ALLOWED_10_MIN)), r.effects)
+		val r = asking().send(AskEvent.Chose(1, AskChoice.ALLOW_10_MIN, t0 + 3 * sec))
+		assertEquals(listOf<AskEffect>(AskEffect.Persist(1, 10357, Decision.ALLOWED_10_MIN)), r.effects)
 		assertEquals(Stage.SAVING, r.state.stage)
-		r.send(AskEvent.Saved(ok = true, nowMillis = t0 + 4 * sec))
+		r.send(AskEvent.Saved(1, ok = true, nowMillis = t0 + 4 * sec))
 		assertEquals(Stage.ALLOWED, r.state.stage)
 		assertEquals(Decision.ALLOWED_10_MIN, r.state.decision)
 		assertEquals(1, r.effects.size)
@@ -45,7 +45,7 @@ class AskMachineTest {
 
 	@Test fun alwaysAllowAlwaysDenyAndPlainDenyMapOneToOne() {
 		fun decisionFor(choice: AskChoice) =
-			(asking().send(AskEvent.Chose(choice, t0 + sec)).effects.single() as AskEffect.Persist).decision
+			(asking().send(AskEvent.Chose(1, choice, t0 + sec)).effects.single() as AskEffect.Persist).decision
 		assertEquals(Decision.ALLOWED_10_MIN, decisionFor(AskChoice.ALLOW_10_MIN))
 		assertEquals(Decision.ALLOWED_ALWAYS, decisionFor(AskChoice.ALWAYS_ALLOW))
 		assertEquals(Decision.DENIED, decisionFor(AskChoice.DENY))
@@ -53,17 +53,17 @@ class AskMachineTest {
 	}
 
 	@Test fun rememberOnlyChangesWhileAsking() {
-		val r = asking().send(AskEvent.RememberChanged(true))
+		val r = asking().send(AskEvent.RememberChanged(1, true))
 		assertTrue(r.state.remember)
-		r.send(AskEvent.Chose(AskChoice.ALWAYS_ALLOW, t0 + sec)).send(AskEvent.RememberChanged(false))
+		r.send(AskEvent.Chose(1, AskChoice.ALWAYS_ALLOW, t0 + sec)).send(AskEvent.RememberChanged(1, false))
 		assertTrue(r.state.remember)
-		assertEquals(false, Run().send(AskEvent.RememberChanged(true)).state.remember)
+		assertEquals(false, Run().send(AskEvent.RememberChanged(1, true)).state.remember)
 	}
 
 	@Test fun aDeniedRequestAdvancesToIdleAndFinishes() {
-		val r = asking().send(AskEvent.Chose(AskChoice.DENY, t0 + sec)).send(AskEvent.Saved(true, t0 + 2 * sec))
+		val r = asking().send(AskEvent.Chose(1, AskChoice.DENY, t0 + sec)).send(AskEvent.Saved(1, true, t0 + 2 * sec))
 		assertEquals(Stage.IDLE, r.state.stage)
-		assertEquals(listOf(AskEffect.Persist(10357, Decision.DENIED), AskEffect.Finish), r.effects)
+		assertEquals(listOf(AskEffect.Persist(1, 10357, Decision.DENIED), AskEffect.Finish), r.effects)
 	}
 
 	@Test fun noChoiceInThirtySecondsIsADenyThatStoresNothing() {
@@ -71,7 +71,7 @@ class AskMachineTest {
 		assertEquals(Stage.ASKING, r.state.stage)
 		assertEquals(1, r.state.secondsLeft)
 		r.send(AskEvent.Tick(t0 + 30 * sec))
-		assertEquals(listOf<AskEffect>(AskEffect.Persist(10357, Decision.DENIED_TIMEOUT)), r.effects)
+		assertEquals(listOf<AskEffect>(AskEffect.Persist(1, 10357, Decision.DENIED_TIMEOUT)), r.effects)
 		assertNull(Decision.DENIED_TIMEOUT.grant(10357, t0 / 1000))
 	}
 
@@ -83,26 +83,26 @@ class AskMachineTest {
 	}
 
 	@Test fun aTapAfterTheCountdownEndedCountsAsTimeout() {
-		val r = asking().send(AskEvent.Chose(AskChoice.ALWAYS_ALLOW, t0 + 31 * sec))
-		assertEquals(listOf<AskEffect>(AskEffect.Persist(10357, Decision.DENIED_TIMEOUT)), r.effects)
+		val r = asking().send(AskEvent.Chose(1, AskChoice.ALWAYS_ALLOW, t0 + 31 * sec))
+		assertEquals(listOf<AskEffect>(AskEffect.Persist(1, 10357, Decision.DENIED_TIMEOUT)), r.effects)
 	}
 
 	@Test fun backIsADismissThatStoresNothing() {
 		val r = asking().send(AskEvent.Dismissed(t0 + sec))
-		assertEquals(listOf<AskEffect>(AskEffect.Persist(10357, Decision.DENIED_DISMISSED)), r.effects)
+		assertEquals(listOf<AskEffect>(AskEffect.Persist(1, 10357, Decision.DENIED_DISMISSED)), r.effects)
 		assertNull(Decision.DENIED_DISMISSED.grant(10357, t0 / 1000))
 	}
 
 	@Test fun aSecondTapWhileSavingIsIgnored() {
-		val r = asking().send(AskEvent.Chose(AskChoice.ALLOW_10_MIN, t0 + sec))
+		val r = asking().send(AskEvent.Chose(1, AskChoice.ALLOW_10_MIN, t0 + sec))
 		val before = r.state
-		r.send(AskEvent.Chose(AskChoice.DENY, t0 + 2 * sec)).send(AskEvent.Dismissed(t0 + 2 * sec)).send(AskEvent.Tick(t0 + 40 * sec))
+		r.send(AskEvent.Chose(1, AskChoice.DENY, t0 + 2 * sec)).send(AskEvent.Dismissed(t0 + 2 * sec)).send(AskEvent.Tick(t0 + 40 * sec))
 		assertEquals(before, r.state)
 		assertEquals(1, r.effects.size)
 	}
 
 	@Test fun aFailedSaveOfAnAllowNeverShowsAllowed() {
-		val r = asking().send(AskEvent.Chose(AskChoice.ALWAYS_ALLOW, t0 + sec)).send(AskEvent.Saved(false, t0 + 2 * sec))
+		val r = asking().send(AskEvent.Chose(1, AskChoice.ALWAYS_ALLOW, t0 + sec)).send(AskEvent.Saved(1, false, t0 + 2 * sec))
 		assertEquals(Stage.IDLE, r.state.stage)
 	}
 
@@ -114,7 +114,7 @@ class AskMachineTest {
 		assertEquals(10401, r.state.uid)
 		assertEquals(listOf(10402, 10403), r.state.queue)
 
-		r.send(AskEvent.Chose(AskChoice.DENY, t0 + 3 * sec)).send(AskEvent.Saved(true, t0 + 3 * sec))
+		r.send(AskEvent.Chose(1, AskChoice.DENY, t0 + 3 * sec)).send(AskEvent.Saved(1, true, t0 + 3 * sec))
 		assertEquals(10402, r.state.uid)
 		assertEquals(Stage.ASKING, r.state.stage)
 		assertEquals(listOf(10403), r.state.queue)
@@ -123,9 +123,9 @@ class AskMachineTest {
 		assertEquals(30, r.state.secondsLeft)
 		assertEquals(false, r.state.remember)
 
-		r.send(AskEvent.Tick(t0 + 33 * sec)).send(AskEvent.Saved(true, t0 + 33 * sec))
+		r.send(AskEvent.Tick(t0 + 33 * sec)).send(AskEvent.Saved(2, true, t0 + 33 * sec))
 		assertEquals(10403, r.state.uid)
-		r.send(AskEvent.Chose(AskChoice.DENY, t0 + 34 * sec)).send(AskEvent.Saved(true, t0 + 34 * sec))
+		r.send(AskEvent.Chose(3, AskChoice.DENY, t0 + 34 * sec)).send(AskEvent.Saved(3, true, t0 + 34 * sec))
 		assertEquals(Stage.IDLE, r.state.stage)
 		assertEquals(listOf(10401, 10402, 10403), r.effects.filterIsInstance<AskEffect.Persist>().map { it.uid })
 		assertEquals(1, r.effects.count { it == AskEffect.Finish })
@@ -142,7 +142,7 @@ class AskMachineTest {
 	}
 
 	@Test fun aUidThatHadAWindowIsNotAskedAgainForSixtySeconds() {
-		val r = asking().send(AskEvent.Chose(AskChoice.DENY, t0 + 5 * sec)).send(AskEvent.Saved(true, t0 + 5 * sec))
+		val r = asking().send(AskEvent.Chose(1, AskChoice.DENY, t0 + 5 * sec)).send(AskEvent.Saved(1, true, t0 + 5 * sec))
 		assertEquals(Stage.IDLE, r.state.stage)
 		r.send(AskEvent.Arrived(10357, t0 + 59 * sec))
 		assertEquals(Stage.IDLE, r.state.stage)
@@ -168,32 +168,69 @@ class AskMachineTest {
 	}
 
 	@Test fun reopenAfterAllowOpensTheAppAndFinishes() {
-		val r = asking().send(AskEvent.Chose(AskChoice.ALLOW_10_MIN, t0 + sec)).send(AskEvent.Saved(true, t0 + sec))
+		val r = asking().send(AskEvent.Chose(1, AskChoice.ALLOW_10_MIN, t0 + sec)).send(AskEvent.Saved(1, true, t0 + sec))
 		r.effects.clear()
-		r.send(AskEvent.ReopenTapped(t0 + 2 * sec))
+		r.send(AskEvent.ReopenTapped(1, t0 + 2 * sec))
 		assertEquals(listOf(AskEffect.Reopen(10357), AskEffect.Finish), r.effects)
 		assertEquals(Stage.IDLE, r.state.stage)
 	}
 
 	@Test fun reopenWithOthersWaitingShowsTheNextOne() {
 		val r = asking().send(AskEvent.Arrived(10402, t0 + sec))
-			.send(AskEvent.Chose(AskChoice.ALWAYS_ALLOW, t0 + 2 * sec)).send(AskEvent.Saved(true, t0 + 2 * sec))
+			.send(AskEvent.Chose(1, AskChoice.ALWAYS_ALLOW, t0 + 2 * sec)).send(AskEvent.Saved(1, true, t0 + 2 * sec))
 		r.effects.clear()
-		r.send(AskEvent.ReopenTapped(t0 + 3 * sec))
+		r.send(AskEvent.ReopenTapped(1, t0 + 3 * sec))
 		assertEquals(listOf<AskEffect>(AskEffect.Reopen(10357)), r.effects)
 		assertEquals(10402, r.state.uid)
 		assertEquals(Stage.ASKING, r.state.stage)
 	}
 
 	@Test fun doneBackAndTheClockAllCloseTheAllowedPanel() {
-		fun allowed() = asking().send(AskEvent.Chose(AskChoice.ALWAYS_ALLOW, t0 + sec)).send(AskEvent.Saved(true, t0 + sec))
-		assertEquals(Stage.IDLE, allowed().send(AskEvent.DoneTapped(t0 + 2 * sec)).state.stage)
+		fun allowed() = asking().send(AskEvent.Chose(1, AskChoice.ALWAYS_ALLOW, t0 + sec)).send(AskEvent.Saved(1, true, t0 + sec))
+		assertEquals(Stage.IDLE, allowed().send(AskEvent.DoneTapped(1, t0 + 2 * sec)).state.stage)
 		assertEquals(Stage.IDLE, allowed().send(AskEvent.Dismissed(t0 + 2 * sec)).state.stage)
 		val timed = allowed()
 		timed.send(AskEvent.Tick(t0 + 30 * sec))
 		assertEquals(Stage.ALLOWED, timed.state.stage)
 		timed.send(AskEvent.Tick(t0 + 31 * sec))
 		assertEquals(Stage.IDLE, timed.state.stage)
+	}
+
+	@Test fun aTapDrawnForAnEarlierRequestCannotDecideTheNextOne() {
+		val r = Run()
+			.send(AskEvent.Arrived(10401, t0))
+			.send(AskEvent.Arrived(10402, t0))
+			.send(AskEvent.Chose(1, AskChoice.DENY, t0 + sec)).send(AskEvent.Saved(1, true, t0 + sec))
+		assertEquals(10402, r.state.uid)
+		assertEquals(2, r.state.token)
+		r.effects.clear()
+		val before = r.state
+		// The buttons of the first window are tapped late, on the second request.
+		r.send(AskEvent.Chose(1, AskChoice.ALWAYS_ALLOW, t0 + 2 * sec)).send(AskEvent.RememberChanged(1, true))
+		assertEquals(before, r.state)
+		assertTrue(r.effects.isEmpty())
+		r.send(AskEvent.Chose(2, AskChoice.DENY, t0 + 2 * sec))
+		assertEquals(listOf<AskEffect>(AskEffect.Persist(2, 10402, Decision.DENIED)), r.effects)
+	}
+
+	@Test fun aSaveAnswersOnlyTheRequestItWasWrittenFor() {
+		val r = asking().send(AskEvent.Chose(1, AskChoice.ALWAYS_ALLOW, t0 + sec))
+		val before = r.state
+		r.send(AskEvent.Saved(7, true, t0 + 2 * sec))
+		assertEquals(before, r.state)
+	}
+
+	@Test fun reopenAndDoneTapsMeantForAnotherWindowAreIgnored() {
+		val r = asking().send(AskEvent.Arrived(10402, t0))
+			.send(AskEvent.Chose(1, AskChoice.ALWAYS_ALLOW, t0 + sec)).send(AskEvent.Saved(1, true, t0 + sec))
+		assertEquals(Stage.ALLOWED, r.state.stage)
+		r.effects.clear()
+		val before = r.state
+		r.send(AskEvent.ReopenTapped(2, t0 + 2 * sec)).send(AskEvent.DoneTapped(2, t0 + 2 * sec))
+		assertEquals(before, r.state)
+		assertTrue(r.effects.isEmpty())
+		r.send(AskEvent.DoneTapped(1, t0 + 3 * sec))
+		assertEquals(10402, r.state.uid)
 	}
 
 	@Test fun backWithNothingOnScreenJustFinishes() {

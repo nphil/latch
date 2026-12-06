@@ -53,7 +53,6 @@ data class SettingsInfo(
 	val notificationsGranted: Boolean?,
 	val dynamicColorSupported: Boolean,
 	val languageSettingsAvailable: Boolean,
-	val downloadDirDefault: String,
 	val message: String? = null
 )
 
@@ -64,7 +63,8 @@ data class SettingsActions(
 	val onRequireAuth: (Boolean) -> Unit = {},
 	val onDnsOverHttps: (Boolean) -> Unit = {},
 	val onRandomizeNames: (Boolean) -> Unit = {},
-	val onDownloadDir: (String) -> Unit = {},
+	val onPickDownloadFolder: () -> Unit = {},
+	val onResetDownloadFolder: () -> Unit = {},
 	val onRequestNotifications: () -> Unit = {},
 	val onOpenRepositories: () -> Unit = {},
 	val onOpenEngines: () -> Unit = {},
@@ -173,7 +173,6 @@ private fun RootRequestsSection(settings: AppSettings, info: SettingsInfo, actio
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun UpdatesSection(settings: AppSettings, info: SettingsInfo, actions: SettingsActions) {
-	var editing by remember { mutableStateOf(false) }
 	SectionCard("Updates and sources") {
 		val channels = listOf(UpdateChannel.STABLE to "Stable", UpdateChannel.BETA to "Beta")
 		Text("Engine updates", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
@@ -191,14 +190,11 @@ private fun UpdatesSection(settings: AppSettings, info: SettingsInfo, actions: S
 		NavRow(AppIcons.Hooks, "Engines", "Root tool and Xposed framework", actions.onOpenEngines)
 		NavRow(AppIcons.Discover, "Repositories", "Where modules come from", actions.onOpenRepositories)
 		SwitchRow("DNS over HTTPS", "Looks up download servers privately", settings.dnsOverHttps, actions.onDnsOverHttps)
-		NavRow(AppIcons.Download, "Download folder", settings.downloadDir.ifEmpty { info.downloadDirDefault }, { editing = true })
-		SwitchRow("Random file names", "For patched images", settings.randomizeOutputNames, actions.onRandomizeNames)
-	}
-	if (editing) {
-		DownloadFolderDialog(settings.downloadDir, info.downloadDirDefault, { editing = false }) {
-			actions.onDownloadDir(it)
-			editing = false
+		NavRow(AppIcons.Download, "Download folder", "For patched images: " + DownloadFolder.label(settings.downloadDir), actions.onPickDownloadFolder)
+		if (settings.downloadDir.isNotEmpty()) {
+			TextButton(onClick = actions.onResetDownloadFolder, Modifier.heightIn(min = 48.dp)) { Text("Use ${DownloadFolder.DEFAULT_LABEL} again") }
 		}
+		SwitchRow("Random file names", "For patched images", settings.randomizeOutputNames, actions.onRandomizeNames)
 	}
 }
 
@@ -283,28 +279,4 @@ private fun InfoRow(glyph: ImageVector, title: String, value: String) {
 			Text(value, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
 		}
 	}
-}
-
-@Composable
-private fun DownloadFolderDialog(current: String, default: String, onDismiss: () -> Unit, onSave: (String) -> Unit) {
-	var text by remember { mutableStateOf(current) }
-	val valid = SettingsBackup.isValidDownloadDir(text.trim())
-	AlertDialog(
-		onDismissRequest = onDismiss,
-		title = { Text("Download folder") },
-		text = {
-			OutlinedTextField(
-				value = text,
-				onValueChange = { text = it },
-				singleLine = true,
-				isError = !valid,
-				label = { Text("Full path") },
-				placeholder = { Text(default) },
-				supportingText = { Text(if (valid) "Empty uses $default. Applies after the app restarts." else "Use a full path that starts with /") },
-				keyboardOptions = KeyboardOptions.Default
-			)
-		},
-		confirmButton = { TextButton(onClick = { onSave(text.trim()) }, enabled = valid) { Text("Save") } },
-		dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
-	)
 }

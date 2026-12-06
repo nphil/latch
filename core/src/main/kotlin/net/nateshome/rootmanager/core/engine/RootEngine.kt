@@ -79,11 +79,21 @@ interface RootEngine {
      */
     suspend fun bootTarget(): Outcome<BootTarget>
 
-    /** RESTORE_STOCK. [engineZip] is the official engine package the script runs from. */
-    fun restoreStock(engineZip: String): Flow<ShellEvent>
+    /**
+     * What [kind] would write, resolved with the verified [engineZip] and [recoveryMode] (the install
+     * flag; the other kinds use the device's own). This is what the confirm screen must show. Reads only.
+     * An error means the set of partitions cannot be established, and nothing may be written.
+     */
+    suspend fun planWrite(kind: WriteKind, engineZip: String, recoveryMode: Boolean): Outcome<WritePlan>
 
-    /** UNINSTALL */
-    fun uninstall(engineZip: String): Flow<ShellEvent>
+    /**
+     * RESTORE_STOCK. [engineZip] is the official engine package the script runs from. [expected] is the
+     * confirmed plan: the flow plans again first and writes nothing when it differs.
+     */
+    fun restoreStock(engineZip: String, expected: WritePlan): Flow<ShellEvent>
+
+    /** UNINSTALL. [expected] as for [restoreStock]; it includes every partition the uninstaller may restore. */
+    fun uninstall(engineZip: String, expected: WritePlan): Flow<ShellEvent>
 
     /** FIX_ENVIRONMENT */
     fun fixEnvironment(engineZip: String): Flow<ShellEvent>

@@ -97,6 +97,9 @@ class AppGraph(private val app: Application, val demo: Boolean = false) : AskHos
 	private var randomizeNames = startup.randomizeOutputNames
 
 	@Volatile
+	private var downloadDir = startup.downloadDir
+
+	@Volatile
 	private var updateChannel = startup.updateChannel
 
 	private val dns = DohDns().also { it.enabled = startup.dnsOverHttps }
@@ -120,9 +123,7 @@ class AppGraph(private val app: Application, val demo: Boolean = false) : AskHos
 		scripts = MagiskScripts(
 			shell,
 			File(app.filesDir, "magisk"),
-			Build.SUPPORTED_ABIS.toList(),
-			downloadsDir = startup.downloadDir.ifBlank { DEFAULT_DOWNLOADS },
-			randomSuffix = { outputSuffix() }
+			Build.SUPPORTED_ABIS.toList()
 		)
 	)
 	private val denySync = DenySyncEngine(rawEngine, shell)
@@ -155,6 +156,7 @@ class AppGraph(private val app: Application, val demo: Boolean = false) : AskHos
 				dns.enabled = it.dnsOverHttps
 				randomizeNames = it.randomizeOutputNames
 				updateChannel = it.updateChannel
+				downloadDir = it.downloadDir
 			}
 		}
 		WebUi.shellProvider = { shell }
@@ -220,7 +222,8 @@ class AppGraph(private val app: Application, val demo: Boolean = false) : AskHos
 			engine, framework, registry.catalog, releases, audit,
 			pickImage = { pickers?.pickImage() },
 			authenticate = { pickers?.authenticate("Confirm boot image change") == true },
-			health = ShellHealthProbe(shell)::read
+			health = ShellHealthProbe(shell)::read,
+			exporter = AndroidImageExporter(app, folder = { downloadDir }, randomize = { randomizeNames }, token = ::randomToken)
 		)
 	}
 
@@ -267,18 +270,12 @@ class AppGraph(private val app: Application, val demo: Boolean = false) : AskHos
 		}
 	}
 
-	/** Part of the name of a patched file: random when the setting is on, else the date. */
-	private fun outputSuffix(): String {
-		return if (randomizeNames) {
-			val alphabet = "abcdefghijklmnopqrstuvwxyz0123456789"
-			String(CharArray(8) { alphabet[Random.nextInt(alphabet.length)] })
-		} else {
-			LocalDate.now().toString().replace("-", "")
-		}
+	private fun randomToken(): String {
+		val alphabet = "abcdefghijklmnopqrstuvwxyz0123456789"
+		return String(CharArray(8) { alphabet[Random.nextInt(alphabet.length)] })
 	}
 
 	private companion object {
-		const val DEFAULT_DOWNLOADS = "/storage/emulated/0/Download"
 		const val REFRESH_MILLIS = 30 * 60 * 1000L
 	}
 }

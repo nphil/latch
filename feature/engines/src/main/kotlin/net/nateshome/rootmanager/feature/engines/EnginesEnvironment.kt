@@ -14,6 +14,9 @@ interface UpdateSource {
 
 	/** Downloads [release] and verifies it (signer pin or published checksum). */
 	suspend fun download(entry: PluginEntry, release: Release, onProgress: (done: Long, total: Long) -> Unit = { _, _ -> }): DownloadResult
+
+	/** The consumer of a downloaded [file] (the path of a [DownloadResult.Ok]) is done with it. */
+	suspend fun discard(file: String)
 }
 
 /**
@@ -35,6 +38,20 @@ class ReleaseService(
 
 	override suspend fun download(entry: PluginEntry, release: Release, onProgress: (Long, Long) -> Unit): DownloadResult =
 		downloader.download(entry, release, onProgress)
+
+	override suspend fun discard(file: String) = downloader.discard(File(file))
+}
+
+/**
+ * Hands a patched image to the user through the system's own file access (MediaStore or a picked
+ * document), so root never writes where users or other apps can.
+ */
+interface ImageExporter {
+	/** A folder private to the app, under the one that holds the engine's work folder; root writes patched images here. */
+	val stagingDir: File
+
+	/** Copies [file] to a new file called [displayName] where the user can find it. Never replaces a file. Returns a short place name, or null when it was not saved. */
+	suspend fun export(file: File, displayName: String): String?
 }
 
 /**
@@ -42,7 +59,8 @@ class ReleaseService(
  * adapter is active. [pickImage] lets the user choose a boot or init_boot image and returns an
  * absolute path to a readable copy (null: cancelled). [authenticate] asks for the device lock
  * before a boot image write. [health] reads the framework's SELinux and dex wrapper state
- * (`ShellHealthProbe(shell)::read`); null leaves those rows out.
+ * (`ShellHealthProbe(shell)::read`); null leaves those rows out. [exporter] saves a patched image
+ * for the user; without it patching a file is not offered.
  */
 class EnginesEnvironment(
 	val engine: RootEngine,
@@ -53,5 +71,6 @@ class EnginesEnvironment(
 	val pickImage: suspend () -> String? = { null },
 	val authenticate: suspend () -> Boolean = { true },
 	val health: suspend () -> FrameworkHealth? = { null },
+	val exporter: ImageExporter? = null,
 	val clockMillis: () -> Long = System::currentTimeMillis
 )

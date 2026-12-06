@@ -39,7 +39,10 @@ class WebUiSession(
     val host: WebUiHost,
     val scope: CoroutineScope,
     val modulesDir: String = WebUiPaths.MODULES_DIR,
+    /** Secret of this page session for synchronous bridge calls; only the injected bridge script knows it. */
+    val rpcToken: String = RpcToken.generate(),
 ) : BridgeContext {
+    val origin: ModuleOrigin = ModuleOrigin.of(moduleId)
     val moduleDir: String = WebUiPaths.moduleDir(moduleId, modulesDir)
 
     /** True only while the page shown comes from the module's own origin. Read on bridge threads. */
@@ -64,6 +67,6 @@ class WebUiSession(
 
     /** Called for every top-level page start; decides whether the bridge may answer. */
     fun onPageUrl(url: String?) {
-        bridgeAllowed = WebUiOrigin.isModuleUrl(url)
+        bridgeAllowed = origin.isModuleUrl(url)
     }
 }

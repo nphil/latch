@@ -61,7 +61,7 @@ object WebrootCommands {
 }
 
 /**
- * Answers requests for `https://mui.kernelsu.org/...`. Nothing outside the module's webroot (and
+ * Answers requests for the module's own origin (`https://<label>.mui.invalid/...`). Nothing outside the module's webroot (and
  * its `.config/{style,js}` custom files) can be returned.
  */
 class WebrootServer(
@@ -73,6 +73,7 @@ class WebrootServer(
     private val colorsCss: () -> String = { "" },
     modulesDir: String = WebUiPaths.MODULES_DIR,
 ) {
+    private val origin = ModuleOrigin.of(moduleId)
     private val webroot = WebUiPaths.webroot(moduleId, modulesDir)
     private val configDir = WebUiPaths.configDir(moduleId)
 
@@ -111,7 +112,7 @@ class WebrootServer(
         val isHtml = mime == "text/html"
         var body = bytes
         if (isHtml) body = injectHtml(String(bytes, Charsets.UTF_8)).toByteArray(Charsets.UTF_8)
-        return WebResponseData(200, "OK", mime, MimeTypes.encodingFor(mime), config.headersFor(name, isHtml), body)
+        return WebResponseData(200, "OK", mime, MimeTypes.encodingFor(mime), config.headersFor(name, HostPolicy.isDocumentLike(mime), origin), body)
     }
 
     private suspend fun injectHtml(html: String): String {
@@ -189,7 +190,7 @@ object CustomFiles {
             val name = line.removePrefix("$folder/")
             if (!safeName.matches(name)) continue
             val ext = name.substringAfterLast('.', "").lowercase()
-            val url = "${WebUiOrigin.ORIGIN}/.config/$folder/$name"
+            val url = "/.config/$folder/$name"
             when {
                 folder == "style" && ext == "css" ->
                     head.append("\n<link data-user-extension rel=\"stylesheet\" href=\"$url\" type=\"text/css\" />")

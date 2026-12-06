@@ -9,10 +9,11 @@ package net.nateshome.rootmanager.feature.webui
 
 import net.nateshome.rootmanager.core.shell.Quote
 import java.net.URI
+import java.security.MessageDigest
 
 /** What to do with a URL the WebView wants to open. */
 enum class UrlKind {
-    /** A page served from the installed module's own folder: keeps the `ksu` bridge. */
+    /** A page served from the module's own folder and origin: keeps the `ksu` bridge. */
     MODULE,
 
     /** A web, mail or phone link: handed to the system, never loaded in the WebView. */
@@ -23,27 +24,22 @@ enum class UrlKind {
 }
 
 /**
- * The one origin whose pages get the bridge. KernelSU modules expect this host, so it is kept.
- * Requests to it are answered from the module's `webroot/` and never leave the device.
+ * The web origin of one module's pages: `https://<label>.mui.invalid`, where the label is made
+ * from the module id plus a hash of it. Each module therefore has its own `localStorage`,
+ * IndexedDB and cookies, and a page can only ever be mistaken for its own module.
+ *
+ * The `.invalid` top-level domain can never resolve, so a request that somehow escaped the
+ * host's interception would fail instead of reaching the network. Requests to this origin are
+ * answered from the module's `webroot/` and never leave the device.
  */
-object WebUiOrigin {
-    const val SCHEME = "https"
-    const val HOST = "mui.kernelsu.org"
-    const val ORIGIN = "$SCHEME://$HOST"
-    const val HOME = "$ORIGIN/index.html"
-
-    /** Scheme of `ksu://icon/<package>` app icon URLs. */
-    const val ICON_SCHEME = "ksu"
-    const val ICON_HOST = "icon"
-
-    /** Internal host for spooled blob downloads (served by the download bridge). */
-    const val BLOB_DOWNLOAD_HOST = "blob-download.kernelsu.internal"
-
-    private val externalSchemes = setOf("http", "https", "mailto", "tel")
+class ModuleOrigin private constructor(val moduleId: String, val host: String) {
+    /** `https://<label>.mui.invalid`, as used for allowed-origin rules and `{domain}`. */
+    val origin: String get() = "${WebUiOrigin.SCHEME}://$host"
+    val home: String get() = "$origin/index.html"
 
     /**
-     * True only for `https://mui.kernelsu.org[:443]/...` with no user info. Anything that does
-     * not parse strictly (backslashes, spaces, control characters, odd authorities) is false.
+     * True only for `https://<this module's host>[:443]/...` with no user info. Anything that
+     * does not parse strictly (backslashes, spaces, control characters, odd authorities) is false.
      */
     fun isModuleUrl(url: String?): Boolean {
         if (url == null) return false
@@ -52,18 +48,74 @@ object WebUiOrigin {
         } catch (_: Exception) {
             return false
         }
-        if (!SCHEME.equals(uri.scheme, ignoreCase = true)) return false
+        if (!WebUiOrigin.SCHEME.equals(uri.scheme, ignoreCase = true)) return false
         if (uri.rawUserInfo != null) return false
-        val host = uri.host ?: return false
-        if (!HOST.equals(host, ignoreCase = true)) return false
+        val h = uri.host ?: return false
+        if (!host.equals(h, ignoreCase = true)) return false
         if (uri.port != -1 && uri.port != 443) return false
         val authority = uri.rawAuthority ?: return false
-        return authority.equals(host, ignoreCase = true) || authority.equals("$host:443", ignoreCase = true)
+        return authority.equals(h, ignoreCase = true) || authority.equals("$h:443", ignoreCase = true)
+    }
+
+    /** [text] is exactly this origin (what WebView reports as the source of a message), without path or query. */
+    fun isOrigin(text: String?): Boolean {
+        if (!isModuleUrl(text)) return false
+        val uri = URI(text!!)
+        return (uri.rawPath.isNullOrEmpty() || uri.rawPath == "/") && uri.rawQuery == null && uri.rawFragment == null
     }
 
     fun classify(url: String?): UrlKind {
-        if (url == null) return UrlKind.BLOCKED
         if (isModuleUrl(url)) return UrlKind.MODULE
+        return WebUiOrigin.classifyForeign(url)
+    }
+
+    companion object {
+        private const val MAX_SLUG = 40
+        private const val HASH_HEX = 20
+
+        /** Throws [IllegalArgumentException] when [moduleId] is not a valid module id. */
+        fun of(moduleId: String): ModuleOrigin = ModuleOrigin(Quote.moduleId(moduleId), "${label(moduleId)}.${WebUiOrigin.DOMAIN}")
+
+        /**
+         * A valid DNS label that is unique per id: the id lower-cased with everything but letters
+         * and digits turned into `-` (readable in debugging), then 80 bits of its SHA-256. Ids that
+         * differ only by case, `.`, `_` or `-` get different labels.
+         */
+        fun label(moduleId: String): String {
+            val slug = moduleId.lowercase()
+                .map { if (it in 'a'..'z' || it in '0'..'9') it else '-' }
+                .joinToString("")
+                .replace(Regex("-+"), "-")
+                .trim('-')
+                .take(MAX_SLUG)
+                .trimEnd('-')
+                .ifEmpty { "m" }
+            val digest = MessageDigest.getInstance("SHA-256").digest(moduleId.toByteArray(Charsets.UTF_8))
+            val hex = digest.joinToString("") { "%02x".format(it) }.take(HASH_HEX)
+            return "$slug-$hex"
+        }
+    }
+}
+
+/** Constants and URL rules that do not depend on the module. */
+object WebUiOrigin {
+    const val SCHEME = "https"
+
+    /** Parent domain of every module origin. Never resolves (RFC 2606), so nothing can leak to the network. */
+    const val DOMAIN = "mui.invalid"
+
+    /** Scheme of `ksu://icon/<package>` app icon URLs. */
+    const val ICON_SCHEME = "ksu"
+    const val ICON_HOST = "icon"
+
+    /** Internal host for spooled blob downloads (the page clicks a link to it; the download is saved by the host). */
+    const val BLOB_DOWNLOAD_HOST = "blob-download.kernelsu.internal"
+
+    private val externalSchemes = setOf("http", "https", "mailto", "tel")
+
+    /** For URLs that are not the module's own: web, mail and phone links open outside; the rest is dropped. */
+    fun classifyForeign(url: String?): UrlKind {
+        if (url == null) return UrlKind.BLOCKED
         val uri = try {
             URI(url)
         } catch (_: Exception) {
@@ -73,7 +125,10 @@ object WebUiOrigin {
         if (scheme !in externalSchemes) return UrlKind.BLOCKED
         // Web links need a real host; mailto and tel carry their target in the scheme-specific part.
         if (scheme == "http" || scheme == "https") {
-            if (uri.host.isNullOrEmpty() || uri.rawUserInfo != null) return UrlKind.BLOCKED
+            val host = uri.host
+            if (host.isNullOrEmpty() || uri.rawUserInfo != null) return UrlKind.BLOCKED
+            // Another module's page (or the spool host) is never opened in a browser either.
+            if (host.endsWith(".$DOMAIN", ignoreCase = true) || host.equals(BLOB_DOWNLOAD_HOST, ignoreCase = true)) return UrlKind.BLOCKED
         }
         return UrlKind.EXTERNAL
     }

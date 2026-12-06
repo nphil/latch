@@ -8,7 +8,6 @@
  */
 package net.nateshome.rootmanager.feature.webui
 
-import android.webkit.JavascriptInterface
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -23,17 +22,17 @@ class KsuBridge(private val session: WebUiSession) {
     private val runningSpawns = AtomicInteger()
 
     /** Synchronous: the command's output, trimmed. Empty when refused or failed to start. */
-    @JavascriptInterface
+    @Rpc
     fun exec(cmd: String): String {
         if (!session.bridgeAllowed) return ""
         val command = ExecCommands.runCatchingOrNull { ExecCommands.exec(cmd, null) } ?: return ""
         return session.runRoot(command).out.trim()
     }
 
-    @JavascriptInterface
+    @Rpc
     fun exec(cmd: String, callbackFunc: String) = exec(cmd, null, callbackFunc)
 
-    @JavascriptInterface
+    @Rpc
     fun exec(cmd: String, options: String?, callbackFunc: String) {
         if (!session.bridgeAllowed || !JsCallbacks.isValidCallbackName(callbackFunc)) return
         val command = try {
@@ -56,7 +55,7 @@ class KsuBridge(private val session: WebUiSession) {
     }
 
     /** [args] is a JSON array; each element reaches the program as one argument. */
-    @JavascriptInterface
+    @Rpc
     fun spawn(command: String, args: String, options: String?, callbackFunc: String) {
         if (!session.bridgeAllowed || !JsCallbacks.isValidCallbackName(callbackFunc)) return
         val line = try {
@@ -97,29 +96,29 @@ class KsuBridge(private val session: WebUiSession) {
         }
     }
 
-    @JavascriptInterface
+    @Rpc
     fun toast(msg: String) {
         if (session.bridgeAllowed) session.host.toast(msg)
     }
 
-    @JavascriptInterface
+    @Rpc
     fun fullScreen(enable: Boolean) {
         if (!session.bridgeAllowed) return
         session.host.setFullScreen(enable)
         enableEdgeToEdge(enable)
     }
 
-    @JavascriptInterface
+    @Rpc
     fun enableEdgeToEdge() = enableEdgeToEdge(true)
 
-    @JavascriptInterface
+    @Rpc
     fun enableEdgeToEdge(enable: Boolean) {
         if (!session.bridgeAllowed) return
         session.insetsEnabled = enable
         session.host.setEdgeToEdge(enable)
     }
 
-    @JavascriptInterface
+    @Rpc
     fun moduleInfo(): String {
         if (!session.bridgeAllowed) return "{}"
         val module = when (val found = session.lookupBlocking()) {
@@ -131,28 +130,28 @@ class KsuBridge(private val session: WebUiSession) {
     }
 
     @Deprecated("Use ksu.pm().listPackages()")
-    @JavascriptInterface
+    @Rpc
     fun listPackages(type: String): String = if (session.bridgeAllowed) pm.listPackages(type) else "[]"
 
-    @JavascriptInterface
+    @Rpc
     fun listUserPackages(): String = if (session.bridgeAllowed) pm.listPackages("user") else "[]"
 
-    @JavascriptInterface
+    @Rpc
     fun listSystemPackages(): String = if (session.bridgeAllowed) pm.listPackages("system") else "[]"
 
     @Deprecated("Use ksu.pm().getPackagesInfo()")
-    @JavascriptInterface
+    @Rpc
     fun getPackagesInfo(packageNamesJson: String): String =
         if (session.bridgeAllowed) PackagesJson.getPackagesInfo(session.host.loadPackages(), packageNamesJson, perUser = false) else "[]"
 
-    @JavascriptInterface
+    @Rpc
     fun createShortcut(): Boolean = session.bridgeAllowed && runCatching { session.host.createShortcut() }.getOrDefault(false)
 
-    @JavascriptInterface
+    @Rpc
     fun hasShortcut(): Boolean = session.bridgeAllowed && runCatching { session.host.hasShortcut() }.getOrDefault(false)
 
     /** True when the shell reports success; for pages that only need a yes or no. */
-    @JavascriptInterface
+    @Rpc
     fun execBool(cmd: String): Boolean {
         if (!session.bridgeAllowed) return false
         val command = ExecCommands.runCatchingOrNull { ExecCommands.exec(cmd, null) } ?: return false
@@ -160,18 +159,16 @@ class KsuBridge(private val session: WebUiSession) {
     }
 
     /** This app is not MMRL; pages that branch on this take their generic path. */
-    @JavascriptInterface
+    @Rpc
     fun mmrl(): Boolean = false
 
-    @JavascriptInterface
+    @Rpc
     fun exit() {
         if (session.bridgeAllowed) session.host.finishPage()
     }
 
-    @JavascriptInterface
     fun io(): KsuIo? = if (session.bridgeAllowed) io else null
 
-    @JavascriptInterface
     fun pm(): KsuPm? = if (session.bridgeAllowed) pm else null
 
     fun destroy() = io.destroy()
@@ -183,14 +180,14 @@ class KsuBridge(private val session: WebUiSession) {
 
 /** `ksu.pm()`: package lists and details for every user. */
 class KsuPm(private val session: WebUiSession) {
-    @JavascriptInterface
+    @Rpc
     fun version(): Int = PackagesJson.PM_VERSION
 
-    @JavascriptInterface
+    @Rpc
     fun listPackages(type: String): String =
         if (session.bridgeAllowed) PackagesJson.listPackages(session.host.loadPackages(), type) else "[]"
 
-    @JavascriptInterface
+    @Rpc
     fun getPackagesInfo(packageNamesJson: String): String =
         if (session.bridgeAllowed) PackagesJson.getPackagesInfo(session.host.loadPackages(), packageNamesJson, perUser = true) else "[]"
 }

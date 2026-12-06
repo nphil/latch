@@ -9,10 +9,13 @@ import net.nateshome.rootmanager.core.OpError
 import net.nateshome.rootmanager.core.Outcome
 import net.nateshome.rootmanager.core.engine.Capability
 import net.nateshome.rootmanager.core.engine.DenyEntry
+import net.nateshome.rootmanager.core.engine.BootImage
 import net.nateshome.rootmanager.core.engine.BootTarget
 import net.nateshome.rootmanager.core.engine.EngineStatus
 import net.nateshome.rootmanager.core.engine.Grant
 import net.nateshome.rootmanager.core.engine.InstallOptions
+import net.nateshome.rootmanager.core.engine.WriteKind
+import net.nateshome.rootmanager.core.engine.WritePlan
 import net.nateshome.rootmanager.core.engine.LogLine
 import net.nateshome.rootmanager.core.engine.Module
 import net.nateshome.rootmanager.core.engine.RebootTarget
@@ -43,6 +46,8 @@ class FakeEngine(
     settings: Map<String, Int> = FakeData.magiskSettings,
     suLog: List<SuLogEntry> = FakeData.suLog,
     engineLog: List<LogLine> = FakeData.engineLog,
+    /** Partitions an uninstall restores besides the boot image (dtb, dtbo): shown on the confirm screen. */
+    uninstallExtras: List<BootImage> = emptyList(),
 ) : RootEngine {
     override val id: String = "magisk"
     override val displayName: String = "Magisk"
@@ -57,6 +62,19 @@ class FakeEngine(
     private var engineLog = engineLog
     private val refused = MutableSharedFlow<RefusedAttempt>(extraBufferCapacity = 16)
     private val log = ArrayList<String>()
+
+    /** Partitions an uninstall restores besides the boot image; tests can change it between plan and write. */
+    @Volatile var uninstallExtras: List<BootImage> = uninstallExtras
+
+    /** When set, every [planWrite] fails with this message. */
+    @Volatile var planError: String? = null
+
+    /** The exit code of a successful-looking install to the other slot (4 = image written, slot not activated). */
+    @Volatile var inactiveSlotExit: Int = 0
+
+    /** Every [planWrite] call, oldest first (`DIRECT:recovery=false`). */
+    val plans: List<String> get() = synchronized(lock) { planLog.toList() }
+    private val planLog = ArrayList<String>()
 
     /** Operations performed, oldest first, for test assertions (for example `reboot:SOFT`). */
     val operations: List<String> get() = synchronized(lock) { log.toList() }
@@ -207,7 +225,39 @@ class FakeEngine(
             net.nateshome.rootmanager.core.engine.InstallMethod.DIRECT -> Capability.INSTALL_DIRECT
             net.nateshome.rootmanager.core.engine.InstallMethod.INACTIVE_SLOT -> Capability.INSTALL_INACTIVE_SLOT
         }
-        return console(cap, "install:${options.method}") { FakeData.consoleLines("Install ${options.method}") to 0 }
+        return console(cap, "install:${options.method}") {
+            val kind = when (options.method) {
+                net.nateshome.rootmanager.core.engine.InstallMethod.DIRECT -> WriteKind.DIRECT
+                net.nateshome.rootmanager.core.engine.InstallMethod.INACTIVE_SLOT -> WriteKind.INACTIVE_SLOT
+                else -> null
+            }
+            when {
+                kind != null && options.expected?.let { e -> plan(kind)?.let(e::sameWrites) } != true ->
+                    listOf("! The boot partition is not what was confirmed; nothing was written") to 1
+                kind == null && options.outputPath != null -> {
+                    val out = java.io.File(options.outputPath!!)
+                    if (out.exists()) {
+                        listOf("! The output file already exists") to 1
+                    } else {
+                        out.writeBytes(ByteArray(16) { it.toByte() })
+                        FakeData.consoleLines("Install ${options.method}") to 0
+                    }
+                }
+                kind == WriteKind.INACTIVE_SLOT && inactiveSlotExit != 0 ->
+                    (FakeData.consoleLines("Install ${options.method}") + "! Image written, slot not activated") to inactiveSlotExit
+                else -> FakeData.consoleLines("Install ${options.method}") to 0
+            }
+        }
+    }
+
+    private fun plan(kind: WriteKind): WritePlan? {
+        val t = bootTargetValue
+        val images = when (kind) {
+            WriteKind.INACTIVE_SLOT -> listOf(t.inactive ?: return null)
+            WriteKind.UNINSTALL -> listOf(t.active) + uninstallExtras
+            else -> listOf(t.active)
+        }
+        return WritePlan(kind, images, t.backup)
     }
 
     /** What [bootTarget] returns; tests and previews can replace it. */
@@ -218,11 +268,30 @@ class FakeEngine(
         return Outcome.ok(bootTargetValue)
     }
 
-    override fun restoreStock(engineZip: String): Flow<ShellEvent> =
-        console(Capability.RESTORE_STOCK, "restoreStock") { FakeData.consoleLines("Restore stock images") to 0 }
+    override suspend fun planWrite(kind: WriteKind, engineZip: String, recoveryMode: Boolean): Outcome<WritePlan> {
+        val cap = when (kind) {
+            WriteKind.DIRECT -> Capability.INSTALL_DIRECT
+            WriteKind.INACTIVE_SLOT -> Capability.INSTALL_INACTIVE_SLOT
+            WriteKind.RESTORE -> Capability.RESTORE_STOCK
+            WriteKind.UNINSTALL -> Capability.UNINSTALL
+        }
+        if (cap !in capabilities) return unsupported(cap)
+        synchronized(lock) { planLog += "$kind:recovery=$recoveryMode" }
+        planError?.let { return Outcome.err(OpError.Failed(it)) }
+        return plan(kind)?.let { Outcome.ok(it) } ?: Outcome.err(OpError.Failed("This device has no second slot"))
+    }
 
-    override fun uninstall(engineZip: String): Flow<ShellEvent> =
-        console(Capability.UNINSTALL, "uninstall") { FakeData.consoleLines("Uninstall") to 0 }
+    override fun restoreStock(engineZip: String, expected: WritePlan): Flow<ShellEvent> =
+        console(Capability.RESTORE_STOCK, "restoreStock") {
+            if (expected.sameWrites(plan(WriteKind.RESTORE)!!)) FakeData.consoleLines("Restore stock images") to 0
+            else listOf("! The boot partition is not what was confirmed; nothing was written") to 1
+        }
+
+    override fun uninstall(engineZip: String, expected: WritePlan): Flow<ShellEvent> =
+        console(Capability.UNINSTALL, "uninstall") {
+            if (expected.sameWrites(plan(WriteKind.UNINSTALL)!!)) FakeData.consoleLines("Uninstall") to 0
+            else listOf("! The boot partition is not what was confirmed; nothing was written") to 1
+        }
 
     override fun fixEnvironment(engineZip: String): Flow<ShellEvent> =
         console(Capability.FIX_ENVIRONMENT, "fixEnvironment") { FakeData.consoleLines("Fix environment") to 0 }
@@ -255,7 +324,7 @@ class FakeEngine(
             return@flow
         }
         val (lines, code) = body()
-        if (code == 0) note(op)
+        if (code == 0 || code == WritePlan.EXIT_SLOT_NOT_ACTIVATED) note(op)
         for (line in lines) {
             if (lineDelayMs > 0) delay(lineDelayMs)
             emit(ShellEvent.Line(line, isError = code != 0))

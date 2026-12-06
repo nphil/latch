@@ -46,7 +46,7 @@ object SettingsBackup {
 		val version = root["version"]?.jsonPrimitive?.contentOrNull?.toIntOrNull() ?: error("No version")
 		require(version in 1..VERSION) { "Made by a newer version" }
 		val downloadDir = root.string("downloadDir") ?: base.downloadDir
-		require(isValidDownloadDir(downloadDir)) { "The download folder in the file is not valid" }
+		require(DownloadFolder.isValid(downloadDir)) { "The download folder in the file is not valid" }
 		base.copy(
 			themeMode = root.string("themeMode")?.let { name -> ThemeMode.entries.firstOrNull { it.name == name } } ?: base.themeMode,
 			dynamicColor = root.bool("dynamicColor") ?: base.dynamicColor,
@@ -62,10 +62,6 @@ object SettingsBackup {
 			activeEngineId = root.string("activeEngineId") ?: base.activeEngineId
 		)
 	}
-
-	/** Empty (the default) or an absolute path with no `..` and no line breaks. */
-	fun isValidDownloadDir(path: String): Boolean =
-		path.isEmpty() || (path.startsWith("/") && '\n' !in path && '\r' !in path && path.split('/').none { it == ".." })
 
 	private fun JsonObject.string(key: String): String? = (this[key] as? JsonPrimitive)?.takeIf { it.isString }?.content
 	private fun JsonObject.bool(key: String): Boolean? = (this[key] as? JsonPrimitive)?.booleanOrNull

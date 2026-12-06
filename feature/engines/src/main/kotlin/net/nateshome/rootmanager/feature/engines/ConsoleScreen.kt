@@ -22,6 +22,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import net.nateshome.rootmanager.core.engine.WritePlan
 import net.nateshome.rootmanager.ui.components.ConsoleView
 import net.nateshome.rootmanager.ui.components.Space
 import net.nateshome.rootmanager.ui.components.StatusKind
@@ -52,7 +53,8 @@ fun ConsoleScreen(page: Page.Console, modifier: Modifier = Modifier, actions: Co
 						CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
 						SubtleText("Running. Keep this screen open.")
 					}
-					page.exitCode == 0 -> StatusPill(StatusKind.Ok, "Finished")
+					page.exitCode == 0 -> StatusPill(StatusKind.Ok, page.result ?: "Finished")
+					page.exitCode == WritePlan.EXIT_SLOT_NOT_ACTIVATED && page.result != null -> StatusPill(StatusKind.Warn, page.result)
 					else -> StatusPill(StatusKind.Bad, "Failed (exit ${page.exitCode ?: 1})")
 				}
 			}
