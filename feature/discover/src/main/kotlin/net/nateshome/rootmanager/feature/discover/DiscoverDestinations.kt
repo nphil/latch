@@ -129,15 +129,15 @@ internal fun DiscoverContent(
 					ViewMenu(browse.prefs, actions)
 				}
 				DiscoverTab.REPOS -> {}
-				DiscoverTab.UPDATES -> HeaderAction(AppIcons.Refresh, "Check now", { actions.onRefresh(true) })
+				DiscoverTab.UPDATES -> HeaderAction(AppIcons.Refresh, "Check now", { actions.onRefresh(true) }, enabled = !queue.checking)
 				DiscoverTab.XPOSED -> {
-					HeaderAction(AppIcons.Refresh, "Reload", xactions.onReload)
+					HeaderAction(AppIcons.Refresh, "Reload", xactions.onReload, enabled = !xposed.loading)
 					XposedSortMenu(xposed.sort, xactions)
 				}
 			}
 		})
 		SectionTabs(
-			DiscoverTab.entries.map { t -> SectionTab(t.name, if (t == DiscoverTab.UPDATES && queue.updates.isNotEmpty()) "${t.label()} ${queue.updates.size}" else t.label()) },
+			DiscoverTab.entries.map { t -> SectionTab(t.name, t.label(), badge = if (t == DiscoverTab.UPDATES && queue.updates.isNotEmpty()) queue.updates.size.toString() else null) },
 			tab.name, { id -> onTab(DiscoverTab.valueOf(id)) }
 		)
 		if (message != null) {

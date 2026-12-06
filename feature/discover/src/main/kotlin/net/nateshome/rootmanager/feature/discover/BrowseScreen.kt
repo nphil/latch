@@ -95,8 +95,8 @@ private fun BrowseList(ui: BrowseUi, actions: DiscoverActions, onGoRepos: () -> 
 		if (ui.repoChoices.size > 1) item { RepoChips(ui, actions) }
 		// One status row for "old data" and "a repository failed", never two stacked.
 		val notes = listOfNotNull(
-			ui.staleAge?.let { "Updated $it" },
-			ui.failedRepos.takeIf { it > 0 && !ui.refreshing }?.let { if (it == 1) "1 repository failed" else "$it repositories failed" }
+			ui.staleAge?.removeSuffix(" ago"),
+			ui.failedRepos.takeIf { it > 0 && !ui.refreshing }?.let { "$it failed" }
 		)
 		if (notes.isNotEmpty()) {
 			item { Banner(notes.joinToString(" · "), kind = BannerKind.Caution, glyph = AppIcons.Clock, actionLabel = "Refresh", onAction = { actions.onRefresh(true) }) }

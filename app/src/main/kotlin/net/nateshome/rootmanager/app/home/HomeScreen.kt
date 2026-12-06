@@ -4,11 +4,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -33,7 +30,6 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import net.nateshome.rootmanager.core.engine.Capability
 import net.nateshome.rootmanager.core.engine.RebootTarget
 import net.nateshome.rootmanager.ui.components.ActionButton
 import net.nateshome.rootmanager.ui.components.ActionStyle
@@ -66,7 +62,7 @@ data class HomeActions(
 
 /** Two columns from this width; the page is capped at [WIDE_MAX] so cards never stretch. */
 private val WIDE_AT = 720.dp
-private val WIDE_MAX = 1120.dp
+private val WIDE_MAX = 960.dp
 
 /**
  * Home: what needs attention, then the root tool, the Xposed framework, modules and root access.
@@ -101,19 +97,20 @@ fun HomeScreen(
 					)
 					if (message != null) Banner(message, kind = BannerKind.Blocked, actionLabel = "Dismiss", onAction = onDismissMessage)
 					if (staleAge != null) StaleBanner(staleAge, onRefresh = actions.onRefresh)
-					if (data.attention.isNotEmpty()) AttentionCard(data.attention, actions) { target -> pending = target }
 					if (wide) {
 						Row(horizontalArrangement = Arrangement.spacedBy(Space.S5)) {
 							Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.S5)) {
+								if (data.attention.isNotEmpty()) AttentionCard(data.attention, actions) { target -> pending = target }
 								EngineCard(data, actions)
-								FrameworkCard(data, actions)
 							}
 							Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.S5)) {
+								FrameworkCard(data, actions)
 								ModulesCard(data, actions)
 								RootAccessCard(data, actions)
 							}
 						}
 					} else {
+						if (data.attention.isNotEmpty()) AttentionCard(data.attention, actions) { target -> pending = target }
 						EngineCard(data, actions)
 						FrameworkCard(data, actions)
 						ModulesCard(data, actions)
@@ -142,14 +139,13 @@ fun HomeScreen(
 	}
 }
 
-/** The reboot choices as a 2 by 3 grid of glyph tiles. Picking one leads to [RebootConfirmContent]. */
+/** The reboot choices as glyph tiles, three then two, so no tile sits alone. Picking one leads to [RebootConfirmContent]. */
 @Composable
 fun RebootSheetContent(options: List<RebootOption>, onPick: (RebootOption) -> Unit, modifier: Modifier = Modifier) {
-	Column(modifier.fillMaxWidth().padding(start = Space.S5, end = Space.S5, bottom = Space.S6), verticalArrangement = Arrangement.spacedBy(Space.S3)) {
-		options.chunked(2).forEach { pair ->
+	Column(modifier.fillMaxWidth().padding(start = Space.S5, end = Space.S5, top = Space.S2, bottom = Space.S7), verticalArrangement = Arrangement.spacedBy(Space.S3)) {
+		options.chunked(3).forEach { row ->
 			Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.S3)) {
-				pair.forEach { RebootTile(it, Modifier.weight(1f), onPick) }
-				if (pair.size == 1) Spacer(Modifier.weight(1f))
+				row.forEach { RebootTile(it, Modifier.weight(1f), onPick) }
 			}
 		}
 	}
@@ -164,12 +160,12 @@ private fun RebootTile(option: RebootOption, modifier: Modifier, onPick: (Reboot
 		contentColor = MaterialTheme.colorScheme.onSecondaryContainer
 	) {
 		Column(
-			Modifier.fillMaxWidth().padding(Space.S3),
+			Modifier.fillMaxWidth().padding(horizontal = Space.S2, vertical = Space.S3),
 			horizontalAlignment = Alignment.CenterHorizontally,
 			verticalArrangement = Arrangement.spacedBy(Space.S2, Alignment.CenterVertically)
 		) {
 			Icon(option.glyph, null, Modifier.size(28.dp))
-			Text(option.label, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
+			Text(option.label, style = MaterialTheme.typography.labelLarge, textAlign = TextAlign.Center, maxLines = 1)
 		}
 	}
 }
@@ -215,7 +211,6 @@ private fun AttentionCard(items: List<Attention>, actions: HomeActions, askReboo
 	}
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun EngineCard(data: HomeData, actions: HomeActions) {
 	SectionCard(
@@ -238,21 +233,10 @@ private fun EngineCard(data: HomeData, actions: HomeActions) {
 			return@SectionCard
 		}
 		LinkRow("${data.engineName} ${data.engine.version}", actions.onOpenEngines)
-		FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.S2), verticalArrangement = Arrangement.spacedBy(Space.S2)) {
-			if (Capability.ZYGISK in data.capabilities) FeatureChip("Zygisk", data.engine.zygisk)
-			FeatureChip("Ramdisk", data.engine.ramdisk)
-			if (Capability.DENYLIST in data.capabilities) FeatureChip("DenyList", data.engine.denylistEnforced)
-		}
 		data.engineUpdate?.let { u ->
 			ActionButton("Update to ${u.latest}", actions.onOpenEngines, Modifier.fillMaxWidth(), ActionStyle.Primary, AppIcons.Download)
 		}
 	}
-}
-
-/** A feature that is on (check) or off (dash). The state glyph and the spoken words carry it, not colour alone. */
-@Composable
-private fun FeatureChip(name: String, on: Boolean) {
-	StatusPill(if (on) StatusKind.Ok else StatusKind.Off, name, description = if (on) "$name on" else "$name off")
 }
 
 @Composable
@@ -267,9 +251,7 @@ private fun FrameworkCard(data: HomeData, actions: HomeActions) {
 		if (f == null) {
 			LinkRow("No framework running", actions.onOpenEngines)
 		} else {
-			LinkRow("${data.frameworkName} ${f.version}", actions.onOpenEngines) {
-				CountChip(AppIcons.Modules, f.enabledModules, "${f.enabledModules} modules on")
-			}
+			NavRow("${data.frameworkName} ${f.version}", actions.onOpenEngines, value = "${f.enabledModules} on")
 		}
 	}
 }

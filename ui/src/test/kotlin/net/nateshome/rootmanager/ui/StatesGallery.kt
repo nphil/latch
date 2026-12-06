@@ -78,8 +78,8 @@ class StatesGallery : ScreenshotTest("phone") {
 				SectionCard("Console") {
 					ConsoleView(listOf("- Checking environment", "W/ no ramdisk, using boot image", "! install failed (exit 1)"), Modifier.height(110.dp))
 				}
-				HoldButtonFace("Remove module", "Hold to remove at next boot", 0f)
-				HoldButtonFace("Remove module", "Hold to remove at next boot", 0.6f)
+				HoldButtonFace("Remove module", 0f)
+				HoldButtonFace("Remove module", 0.6f)
 				StaleBanner("14 min ago", onRefresh = {})
 				EmptyState("No modules", actionLabel = "Install from file")
 				ErrorState("Root shell was denied.", onRetry = {})
@@ -99,13 +99,13 @@ class StatesGallery : ScreenshotTest("phone") {
 				Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
 				verticalArrangement = Arrangement.spacedBy(12.dp)
 			) {
-				ScreenHeader("Modules", actions = { HeaderAction(AppIcons.More, "More", {}) })
-				ScreenHeader("Scope", onBack = {}, subtitle = "Encore Tweaks", actions = { HeaderAction(AppIcons.Refresh, "Refresh", {}, enabled = false) })
+				ScreenHeader("Xposed", actions = { HeaderAction(AppIcons.More, "More", {}) })
 				SectionTabs(listOf(SectionTab("modules", "Modules"), SectionTab("logs", "Logs", badge = "3"), SectionTab("settings", "Settings")), tab, { tab = it })
 				FilterChipRow(
 					listOf("all", "enabled", "disabled", "updates", "with actions", "hidden", "system").map { ChipOption(it, it.replaceFirstChar(Char::uppercase)) },
 					chips, { chips = if (it in chips) chips - it else chips + it }
 				)
+				ScreenHeader("Scope", onBack = {}, subtitle = "Encore Tweaks", actions = { HeaderAction(AppIcons.Refresh, "Refresh", {}, enabled = false) })
 				SectionCard {
 					ToggleRow("Zygisk", true, {}, glyph = AppIcons.Hooks)
 					ToggleRow("Enforce DenyList", false, {}, glyph = AppIcons.Root, caption = "Hides root from listed apps")
@@ -119,7 +119,7 @@ class StatesGallery : ScreenshotTest("phone") {
 					{ m -> ActionButton("Run action", {}, m, glyph = AppIcons.Play) },
 					{ m -> ActionButton("Settings", {}, m, glyph = AppIcons.Settings) }
 				)
-				HoldButtonFace("Remove module", "Hold to remove at next boot", 0.6f)
+				HoldButtonFace("Remove module", 0.6f)
 				EmptyState("Nothing here", actionLabel = "Add one")
 			}
 		}

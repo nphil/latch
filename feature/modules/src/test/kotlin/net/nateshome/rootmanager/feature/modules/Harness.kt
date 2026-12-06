@@ -32,7 +32,7 @@ object Fixtures {
 	private val framework = FakeFramework()
 
 	fun items(): List<ModuleItem> = runBlocking {
-		moduleItems(engine.modules().getOrThrow(), framework.modules().getOrThrow(), FakeData.moduleUpdates)
+		moduleItems(engine.modules().getOrThrow(), framework.modules().getOrThrow(), FakeData.moduleUpdates, scopeCounts = FakeData.xScopes.mapValues { it.value.size })
 	}
 
 	fun state(filter: ModuleFilter = ModuleFilter.ALL, rebootPending: Boolean = false) = ModulesState(

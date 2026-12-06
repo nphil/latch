@@ -89,7 +89,7 @@ internal fun PaletteSpec.toDarkScheme(): ColorScheme {
 		onTertiaryContainer = tertiary.mix(Color.White, 0.72f),
 		error = Color(0xFFFFB4AB),
 		onError = Color(0xFF690005),
-		errorContainer = Color(0xFF93000A),
+		errorContainer = Color(0xFF5A1D1B),
 		onErrorContainer = Color(0xFFFFDAD6),
 		background = bg,
 		onBackground = onBg,

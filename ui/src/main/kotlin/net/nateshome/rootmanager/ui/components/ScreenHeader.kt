@@ -8,7 +8,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -32,6 +34,8 @@ fun ScreenHeader(
 	subtitle: String? = null,
 	actions: @Composable RowScope.() -> Unit = {}
 ) {
+	// Screens sit on the backdrop, not a Surface: icons must follow onBackground, not the default black.
+	CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onBackground) {
 	Row(
 		modifier.fillMaxWidth().heightIn(min = if (onBack == null) 64.dp else Tokens.PrimaryButtonHeight),
 		verticalAlignment = Alignment.CenterVertically,
@@ -54,6 +58,7 @@ fun ScreenHeader(
 			}
 		}
 		actions()
+	}
 	}
 }
 

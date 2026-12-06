@@ -52,6 +52,10 @@ fun EnginesScreen(
 	}
 }
 
+/** Why a card shows "Problem": the engine's own error, else the first severe health issue. */
+internal fun problemReason(card: PluginCard): String? =
+	card.problem ?: card.health?.issues()?.firstOrNull { it.severe }?.text
+
 /** The single status of a card: the most important thing first. */
 internal fun statusOf(card: PluginCard): Triple<StatusKind, String, androidx.compose.ui.graphics.vector.ImageVector?>? = when {
 	!card.installed -> Triple(StatusKind.Off, "Not installed", null)
@@ -69,7 +73,13 @@ private fun PluginCardView(card: PluginCard, nowMillis: Long, actions: OverviewA
 		title = card.name,
 		trailing = { statusOf(card)?.let { (kind, label, glyph) -> if (glyph != null) StatusPill(kind, label, glyph = glyph) else StatusPill(kind, label) } }
 	) {
-		if (card.problem != null) Banner(card.problem, kind = BannerKind.Blocked)
+		// The Problem pill says what is wrong, once, right here; Repair opens the page that can fix it.
+		problemReason(card)?.let { reason ->
+			Banner(
+				reason, kind = BannerKind.Blocked,
+				actionLabel = if (card.canManage) "Repair" else null, onAction = { actions.onManage(card) }
+			)
+		}
 		if (card.installed) {
 			Text(card.version, style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onSurface)
 		}

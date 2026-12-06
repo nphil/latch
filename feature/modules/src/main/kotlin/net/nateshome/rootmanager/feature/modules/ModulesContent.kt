@@ -125,7 +125,7 @@ private fun ModuleItem.badges(): List<RowBadge> = buildList {
 	if (kind == ModuleKind.XPOSED) add(RowBadge(StatusKind.Info, "Xposed", AppIcons.Hooks, glyphOnly = true))
 	if (pendingRemove) add(RowBadge(StatusKind.Bad, "Removed at next boot", AppIcons.Trash, glyphOnly = true))
 	else if (pendingUpdate) add(RowBadge(StatusKind.Warn, "Updates at next boot", AppIcons.Refresh, glyphOnly = true))
-	if (update != null) add(RowBadge(StatusKind.Info, shortVersion(update.latest), AppIcons.Download))
+	if (update != null) add(RowBadge(StatusKind.Info, "Update to ${shortVersion(update.latest)}", AppIcons.Download, glyphOnly = true))
 }
 
 /**
@@ -310,7 +310,7 @@ private fun ModuleDetail(item: ModuleItem, data: ModulesState, actions: ModulesA
 	) {
 		ScreenHeader(
 			item.name, onBack = onBack,
-			subtitle = listOfNotNull(shortVersion(item.version).ifBlank { null }, item.author.ifBlank { null }, if (item.kind == ModuleKind.XPOSED) item.id else null).joinToString(" · ").ifBlank { null },
+			subtitle = listOfNotNull(shortVersion(item.version).ifBlank { null }, item.author.ifBlank { null }, if (item.kind == ModuleKind.XPOSED && item.name != item.id) item.id else null).joinToString(" · ").ifBlank { null },
 		)
 		val badges = item.badges()
 		if (badges.isNotEmpty()) {
@@ -330,9 +330,9 @@ private fun ModuleDetail(item: ModuleItem, data: ModulesState, actions: ModulesA
 			if (showUpdate || showAction || showWebUi || showScope) {
 				val buttons = buildList<@Composable (Modifier) -> Unit> {
 					if (showUpdate) add { m -> ActionButton("Update", { actions.onUpdate(item) }, m, ActionStyle.Primary, AppIcons.Download) }
-					if (showAction) add { m -> ActionButton("Action", { actions.onRunAction(item) }, m, glyph = AppIcons.Play) }
+					if (showAction) add { m -> ActionButton("Run", { actions.onRunAction(item) }, m, glyph = AppIcons.Play) }
 					if (showWebUi) add { m -> ActionButton("Settings", { actions.onOpenWebUi(item) }, m, glyph = AppIcons.Settings) }
-					if (showScope) add { m -> ActionButton("Scope", { actions.onOpenScope(item) }, m, glyph = AppIcons.Hooks) }
+					if (showScope) add { m -> ActionButton(item.scopeCount?.let { "Scope $it" } ?: "Scope", { actions.onOpenScope(item) }, m, glyph = AppIcons.Hooks) }
 				}
 				EqualButtonRow(*buttons.toTypedArray())
 			}

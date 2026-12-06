@@ -67,8 +67,9 @@ fun ModuleRow(
 	) {
 		Row(
 			Modifier
+				.fillMaxWidth()
 				.clickable(role = Role.Button, onClick = onClick)
-				.heightIn(min = Space.Target)
+				.heightIn(min = 112.dp)
 				.padding(Space.S4),
 			horizontalArrangement = Arrangement.spacedBy(Space.S4),
 			verticalAlignment = Alignment.CenterVertically
@@ -80,23 +81,21 @@ fun ModuleRow(
 			}
 			Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.S1)) {
 				Text(name, style = MaterialTheme.typography.titleMedium, color = colors.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
-				if (subtitle.isNotBlank()) {
-					Text(subtitle, style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-				}
-				if (description.isNotBlank()) {
-					Text(description, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-				}
-				if (badges.isNotEmpty()) {
-					FlowRow(
-						Modifier.fillMaxWidth().padding(top = Space.S1),
-						horizontalArrangement = Arrangement.spacedBy(Space.S2),
-						verticalArrangement = Arrangement.spacedBy(Space.S2)
-					) {
-						badges.forEach {
-							StatusPill(it.kind, it.label, glyph = it.glyph ?: it.kind.glyph, labelVisible = !it.glyphOnly)
-						}
+				// Version and badges share one line of fixed height, so every row is the same height.
+				Row(
+					Modifier.fillMaxWidth().heightIn(min = Tokens.ChipHeight),
+					horizontalArrangement = Arrangement.spacedBy(Space.S2),
+					verticalAlignment = Alignment.CenterVertically
+				) {
+					Text(
+						subtitle.ifBlank { " " }, Modifier.weight(1f, fill = false),
+						style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis
+					)
+					badges.forEach {
+						StatusPill(it.kind, it.label, glyph = it.glyph ?: it.kind.glyph, labelVisible = !it.glyphOnly)
 					}
 				}
+				Text(description.ifBlank { " " }, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
 			}
 			Switch(
 				checked = enabled,

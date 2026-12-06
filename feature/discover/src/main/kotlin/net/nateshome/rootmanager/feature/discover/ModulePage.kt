@@ -96,7 +96,7 @@ internal fun ModulePage(ui: ModulePageUi, actions: DiscoverActions, onBack: (() 
 			Row(horizontalArrangement = Arrangement.spacedBy(Space.S2)) {
 				if (blocked) StatusPill(StatusKind.Bad, "Blacklisted", glyph = AppIcons.Close)
 				else if (entry.isInstalled && !entry.hasUpdate) StatusPill(StatusKind.Ok, "Installed", glyph = AppIcons.Check)
-				if (m.isVerified) StatusPill(StatusKind.Ok, "Verified", glyph = Glyphs.Verified, labelVisible = false)
+				if (m.isVerified) StatusPill(StatusKind.Ok, "Verified", glyph = Glyphs.Verified)
 			}
 		}
 
@@ -109,14 +109,17 @@ internal fun ModulePage(ui: ModulePageUi, actions: DiscoverActions, onBack: (() 
 			Banner(listOfNotNull(n.title, n.message).filter { it.isNotBlank() }.joinToString(": "), kind = BannerKind.Info)
 		}
 
-		if (latest != null) {
-			ActionButton(
-				(if (entry.hasUpdate) "Update to " else "Install ") + shortVersion(latest.version),
-				{ actions.onRequestInstall(latest) }, Modifier.fillMaxWidth(), ActionStyle.Primary, AppIcons.Download, enabled = !blocked
-			)
+		if (latest != null || entry.isInstalled) {
+			SectionCard {
+				if (latest != null) {
+					ActionButton(
+						(if (entry.hasUpdate) "Update to " else "Install ") + shortVersion(latest.version),
+						{ actions.onRequestInstall(latest) }, Modifier.fillMaxWidth(), ActionStyle.Primary, AppIcons.Download, enabled = !blocked
+					)
+				}
+				if (entry.isInstalled) ToggleRow("Update alerts", !ui.ignored, { actions.onIgnore(entry.id, !it) }, glyph = Glyphs.Muted)
+			}
 		}
-
-		if (entry.isInstalled) ToggleRow("Update alerts", !ui.ignored, { actions.onIgnore(entry.id, !it) }, glyph = Glyphs.Muted)
 
 		About(ui, link)
 		Screenshots(m, onOpen = { shot = it })

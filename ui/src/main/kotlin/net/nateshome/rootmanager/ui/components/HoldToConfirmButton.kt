@@ -31,7 +31,9 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -39,13 +41,19 @@ import net.nateshome.rootmanager.ui.icons.AppIcons
 import net.nateshome.rootmanager.ui.theme.AppMotion
 import net.nateshome.rootmanager.ui.theme.status
 
+/** "Remove module" -> "Hold to remove module"; a label that already starts with "Hold" is kept. */
+internal fun holdText(label: String): String =
+	if (label.startsWith("Hold", ignoreCase = true)) label else "Hold to " + label.replaceFirstChar { it.lowercase() }
+
 /**
- * The look of the danger button at a given hold [progress] (0..1): a filled error-container
- * button, 56 dp, with the progress fill drawn BEHIND the label and clipped to the shape.
+ * The look of the danger button at a given hold [progress] (0..1): the same error-container
+ * style as every danger button, 56 dp, one line "Hold to <verb>". The container is clipped to
+ * the shape and the progress fill is a faint wash inside it, drawn behind the label; the label
+ * keeps one colour that stays above 4.5:1 over both the filled and the unfilled part.
  * Public so galleries can show a held state.
  */
 @Composable
-fun HoldButtonFace(label: String, hint: String, progress: Float, modifier: Modifier = Modifier) {
+fun HoldButtonFace(label: String, progress: Float, modifier: Modifier = Modifier) {
 	val colors = MaterialTheme.colorScheme
 	val shape = Tokens.ButtonShape
 	Box(
@@ -54,25 +62,19 @@ fun HoldButtonFace(label: String, hint: String, progress: Float, modifier: Modif
 			.heightIn(min = Tokens.PrimaryButtonHeight)
 			.clip(shape)
 			.background(colors.errorContainer)
+			.drawBehind {
+				val p = progress.coerceIn(0f, 1f)
+				if (p > 0f) drawRect(colors.onErrorContainer.copy(alpha = 0.16f), size = Size(size.width * p, size.height))
+			},
+		contentAlignment = Alignment.Center
 	) {
-		Box(
-			Modifier
-				.matchParentSize()
-				.drawBehind {
-					val p = progress.coerceIn(0f, 1f)
-					if (p > 0f) drawRect(colors.error.copy(alpha = 0.32f), size = Size(size.width * p, size.height))
-				}
-		)
 		Row(
-			Modifier.align(Alignment.Center).padding(horizontal = Space.S6, vertical = Space.S2),
+			Modifier.padding(horizontal = Space.S6, vertical = Space.S2),
 			verticalAlignment = Alignment.CenterVertically,
 			horizontalArrangement = Arrangement.spacedBy(Space.S3)
 		) {
 			Icon(AppIcons.Trash, null, Modifier.size(20.dp), tint = colors.onErrorContainer)
-			Column {
-				Text(label, style = MaterialTheme.typography.labelLarge, color = colors.onErrorContainer)
-				Text(hint, style = MaterialTheme.typography.bodySmall, color = colors.onErrorContainer.copy(alpha = 0.85f))
-			}
+			Text(holdText(label), style = MaterialTheme.typography.labelLarge, color = colors.onErrorContainer, maxLines = 1, overflow = TextOverflow.Ellipsis)
 		}
 	}
 }
@@ -107,7 +109,7 @@ class HoldGate(private val holdMillis: Long, private val now: () -> Long) {
 /**
  * Danger action that needs a deliberate hold ([holdMillis]) before it fires.
  * Releasing early cancels. Screen readers get a long-click action instead of the hold.
- * The hold is timed on [uptimeMillis] (see [HoldGate]); the bar only shows it.
+ * [hint] is only spoken (screen readers); the button itself shows "Hold to <label>". The hold is timed on [uptimeMillis] (see [HoldGate]); the bar only shows it.
  */
 @Composable
 fun HoldToConfirmButton(
@@ -123,10 +125,11 @@ fun HoldToConfirmButton(
 	val confirmed = rememberUpdatedState(onConfirmed)
 	val clock = rememberUpdatedState(uptimeMillis)
 	HoldButtonFace(
-		label, hint, progress.value,
+		label, progress.value,
 		modifier
 			.semantics(mergeDescendants = true) {
 				role = Role.Button
+				stateDescription = hint
 				onLongClick(label = label) { confirmed.value(); true }
 			}
 			.pointerInput(holdMillis) {

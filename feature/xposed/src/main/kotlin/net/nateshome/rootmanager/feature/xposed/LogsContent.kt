@@ -31,9 +31,9 @@ import androidx.compose.ui.unit.dp
 import net.nateshome.rootmanager.core.xposed.LogKind
 import net.nateshome.rootmanager.ui.components.Banner
 import net.nateshome.rootmanager.ui.components.BannerKind
-import net.nateshome.rootmanager.ui.components.ChipOption
 import net.nateshome.rootmanager.ui.components.EmptyState
-import net.nateshome.rootmanager.ui.components.FilterChipRow
+import net.nateshome.rootmanager.ui.components.SectionTab
+import net.nateshome.rootmanager.ui.components.SectionTabs
 import net.nateshome.rootmanager.ui.components.HeaderAction
 import net.nateshome.rootmanager.ui.components.Loadable
 import net.nateshome.rootmanager.ui.components.LoadableContent
@@ -57,13 +57,13 @@ data class XposedLogsActions(
 fun XposedLogsContent(state: Loadable<XposedLogsState>, actions: XposedLogsActions, modifier: Modifier = Modifier) {
 	LoadableContent(state, modifier, onRetry = actions.onRefresh) { s, _ ->
 		Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(Space.S3)) {
+			SectionTabs(
+				listOf(SectionTab(LogKind.MODULES.name, "Modules"), SectionTab(LogKind.VERBOSE.name, "Verbose")),
+				s.kind.name,
+				{ actions.onKind(LogKind.valueOf(it)) },
+			)
 			Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-				FilterChipRow(
-					listOf(ChipOption(LogKind.MODULES.name, "Modules"), ChipOption(LogKind.VERBOSE.name, "Verbose")),
-					setOf(s.kind.name),
-					{ actions.onKind(LogKind.valueOf(it)) },
-					Modifier.weight(1f),
-				)
+				SearchField(s.query, actions.onQuery, Modifier.weight(1f))
 				HeaderAction(AppIcons.Refresh, "Reload", actions.onRefresh)
 				HeaderAction(AppIcons.Download, "Save log", actions.onSave)
 				var menu by remember { mutableStateOf(false) }
@@ -85,7 +85,6 @@ fun XposedLogsContent(state: Loadable<XposedLogsState>, actions: XposedLogsActio
 					}
 				}
 			}
-			SearchField(s.query, actions.onQuery)
 			s.message?.let { Banner(it, kind = BannerKind.Caution, actionLabel = "OK", onAction = actions.onDismissMessage) }
 			if (s.lines.isEmpty()) {
 				EmptyState(if (s.total == 0) "Log is empty" else "No match", modifier = Modifier.weight(1f), icon = AppIcons.Root)

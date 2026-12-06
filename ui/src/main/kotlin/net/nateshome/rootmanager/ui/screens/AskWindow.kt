@@ -13,7 +13,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
@@ -103,7 +103,7 @@ fun AskWindow(
 			Column(Modifier.traversalSlot(0f), verticalArrangement = Arrangement.spacedBy(Space.S4)) {
 				Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.S2)) {
 					if (brandMark != null) Box(Modifier.size(28.dp)) { brandMark() }
-					Text("Root request", Modifier.semantics { heading() }, style = MaterialTheme.typography.labelLarge, color = colors.onSurfaceVariant)
+					Text("Root request", Modifier.semantics { heading() }, style = MaterialTheme.typography.titleSmall, color = colors.onSurfaceVariant)
 				}
 				Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.S4)) {
 					AppIconSlot(request)
@@ -151,7 +151,7 @@ private fun Details(packageText: String) {
 			verticalAlignment = Alignment.CenterVertically,
 			horizontalArrangement = Arrangement.spacedBy(Space.S1)
 		) {
-			Text("Details", style = MaterialTheme.typography.labelLarge, color = colors.onSurfaceVariant)
+			Text("Details", style = MaterialTheme.typography.titleSmall, color = colors.onSurfaceVariant)
 			Icon(if (open) AppIcons.ChevronDown else AppIcons.ChevronRight, null, Modifier.size(18.dp), tint = colors.onSurfaceVariant)
 		}
 		if (open) {
@@ -191,7 +191,7 @@ private fun AppIconSlot(request: AskRequest) {
 	if (request.icon != null) {
 		Image(request.icon, contentDescription = null, Modifier.size(64.dp))
 	} else {
-		Surface(shape = CircleShape, color = MaterialTheme.colorScheme.primary, modifier = Modifier.size(64.dp)) {
+		Surface(shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.primary, modifier = Modifier.size(64.dp)) {
 			Box(contentAlignment = Alignment.Center) {
 				Icon(AppIcons.Modules, null, Modifier.size(32.dp), tint = MaterialTheme.colorScheme.onPrimary)
 			}
@@ -234,7 +234,7 @@ private fun AskingBody(
 		verticalAlignment = Alignment.CenterVertically
 	) {
 		Checkbox(checked = remember, onCheckedChange = null, modifier = Modifier.padding(end = Space.S3))
-		Text("Remember", style = MaterialTheme.typography.bodyLarge, color = colors.onSurface)
+		Text("Remember", style = MaterialTheme.typography.titleMedium, color = colors.onSurface)
 	}
 	Column(Modifier.traversalSlot(3f), verticalArrangement = Arrangement.spacedBy(Space.S3)) {
 		ActionButton(

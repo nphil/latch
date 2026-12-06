@@ -1,16 +1,25 @@
 package net.nateshome.rootmanager.feature.root
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import net.nateshome.rootmanager.core.engine.Capability
 import net.nateshome.rootmanager.core.engine.MountNamespace
 import net.nateshome.rootmanager.core.engine.MultiuserMode
@@ -18,8 +27,7 @@ import net.nateshome.rootmanager.core.engine.SuNotification
 import net.nateshome.rootmanager.ui.components.ActionButton
 import net.nateshome.rootmanager.ui.components.Banner
 import net.nateshome.rootmanager.ui.components.BannerKind
-import net.nateshome.rootmanager.ui.components.ChipOption
-import net.nateshome.rootmanager.ui.components.FilterChipRow
+import net.nateshome.rootmanager.ui.components.NavRow
 import net.nateshome.rootmanager.ui.components.Loadable
 import net.nateshome.rootmanager.ui.components.LoadableContent
 import net.nateshome.rootmanager.ui.components.ScreenHeader
@@ -43,16 +51,21 @@ data class SettingsActions(
 	val onBack: () -> Unit = {}
 )
 
-/** One-of-several setting: label, then one scrolling line of choices. */
+/** One-of-several setting: a row with the current value that opens a menu of choices. */
 @Composable
 private fun <T> Choice(title: String, options: List<Pair<T, String>>, selected: T, onSelect: (T) -> Unit) {
-	Column(verticalArrangement = Arrangement.spacedBy(Space.S2)) {
-		Text(title, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
-		FilterChipRow(
-			options.mapIndexed { i, o -> ChipOption(i.toString(), o.second) },
-			setOf(options.indexOfFirst { it.first == selected }.toString()),
-			onToggle = { onSelect(options[it.toInt()].first) }
-		)
+	var open by remember { mutableStateOf(false) }
+	Box {
+		NavRow(title, { open = true }, value = options.firstOrNull { it.first == selected }?.second)
+		DropdownMenu(open, { open = false }) {
+			options.forEach { (value, label) ->
+				DropdownMenuItem(
+					text = { Text(label) },
+					onClick = { open = false; onSelect(value) },
+					leadingIcon = { if (value == selected) Icon(AppIcons.Check, null, Modifier.size(20.dp)) }
+				)
+			}
+		}
 	}
 }
 
@@ -62,7 +75,7 @@ fun EngineSettingsScreen(state: Loadable<SettingsData>, modifier: Modifier = Mod
 	LoadableContent(state, modifier, onRetry = actions.onRefresh) { d, _ ->
 		val caps = d.capabilities
 		Column(
-			Modifier.contentWidth().verticalScroll(rememberScrollState()).padding(Space.S4),
+			Modifier.contentWidth().verticalScroll(rememberScrollState()).padding(start = Space.S4, end = Space.S4, top = Space.S4, bottom = Space.S8),
 			verticalArrangement = Arrangement.spacedBy(Space.S4)
 		) {
 			ScreenHeader("Engine settings", onBack = actions.onBack)

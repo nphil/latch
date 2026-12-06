@@ -33,7 +33,6 @@ import net.nateshome.rootmanager.ui.components.SectionCard
 import net.nateshome.rootmanager.ui.components.Space
 import net.nateshome.rootmanager.ui.components.StatusKind
 import net.nateshome.rootmanager.ui.components.StatusPill
-import net.nateshome.rootmanager.ui.components.Tokens
 import net.nateshome.rootmanager.ui.components.ToggleRow
 import net.nateshome.rootmanager.ui.components.contentWidth
 import net.nateshome.rootmanager.ui.icons.AppIcons
@@ -71,11 +70,10 @@ data class SettingsActions(
 )
 
 private val WIDE_AT = 720.dp
-private val WIDE_MAX = 1120.dp
 
 /**
- * Settings: Appearance, Root requests, Updates and sources, Backup and About, in two even
- * columns when the screen is wide (capped so the cards never stretch).
+ * Settings: Appearance, Root requests, Updates and sources, Backup and About, in one column
+ * that stops at 840 dp and is centred on wide screens.
  */
 @Composable
 fun SettingsScreen(
@@ -88,30 +86,16 @@ fun SettingsScreen(
 		val wide = maxWidth >= WIDE_AT
 		Column(Modifier.verticalScroll(rememberScrollState()).padding(vertical = Space.S4)) {
 			Column(
-				Modifier.contentWidth(if (wide) WIDE_MAX else Tokens.ContentMaxWidth).padding(horizontal = if (wide) Space.S6 else Space.S4),
+				Modifier.contentWidth().padding(horizontal = if (wide) Space.S6 else Space.S4),
 				verticalArrangement = Arrangement.spacedBy(Space.S5)
 			) {
 				ScreenHeader("Settings")
 				if (info.message != null) Banner(info.message)
-				if (wide) {
-					Row(horizontalArrangement = Arrangement.spacedBy(Space.S5)) {
-						Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.S5)) {
-							AppearanceSection(settings, info, actions)
-							RootRequestsSection(settings, info, actions)
-						}
-						Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.S5)) {
-							UpdatesSection(settings, actions)
-							DataSection(actions)
-							AboutSection(info, actions)
-						}
-					}
-				} else {
-					AppearanceSection(settings, info, actions)
-					RootRequestsSection(settings, info, actions)
-					UpdatesSection(settings, actions)
-					DataSection(actions)
-					AboutSection(info, actions)
-				}
+				AppearanceSection(settings, info, actions)
+				RootRequestsSection(settings, info, actions)
+				UpdatesSection(settings, actions)
+				DataSection(actions)
+				AboutSection(info, actions)
 			}
 		}
 	}

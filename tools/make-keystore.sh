@@ -10,10 +10,10 @@
 #   ./tools/make-keystore.sh
 #
 # Then, in GitHub → Settings → Secrets and variables → Actions, add TWO secrets:
-#   ANDROID_KEYSTORE_BASE64    ANDROID_KEYSTORE_PASSWORD
+#   ROOTMGR_KEYSTORE    ROOTMGR_KEYSTORE_PASSWORD
 # The alias defaults to `release` and the key password to the store
-# password, which is what this script sets. ANDROID_KEY_ALIAS and
-# ANDROID_KEY_PASSWORD only need setting for a keystore made some other way.
+# password, which is what this script sets. ROOTMGR_KEY_ALIAS and
+# ROOTMGR_KEY_PASSWORD only need setting for a keystore made some other way.
 set -euo pipefail
 
 OUT="${1:-release.jks}"
@@ -52,11 +52,11 @@ echo "Keystore written to $OUT"
 echo
 echo "Add these as GitHub repository secrets:"
 echo
-echo "  ANDROID_KEYSTORE_BASE64 ="
+echo "  ROOTMGR_KEYSTORE ="
 base64 -w0 "$OUT" 2>/dev/null || base64 "$OUT" | tr -d '\n'
 echo
 echo
-echo "  ANDROID_KEYSTORE_PASSWORD = <the password you just entered>"
+echo "  ROOTMGR_KEYSTORE_PASSWORD = <the password you just entered>"
 echo
 echo "That is all CI needs. The alias ($ALIAS) and the key password default"
 echo "to match what this script just created."

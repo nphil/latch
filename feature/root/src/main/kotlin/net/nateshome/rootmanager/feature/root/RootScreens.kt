@@ -173,12 +173,12 @@ private fun RootList(data: RootData, selected: Int?, actions: RootActions, onOpe
 
 @Composable
 private fun RefusedCard(refused: List<RefusedRow>, actions: RootActions) {
-	Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.errorContainer, contentColor = MaterialTheme.colorScheme.onErrorContainer) {
+	Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerHigh, contentColor = MaterialTheme.colorScheme.onSurface) {
 		Column(Modifier.padding(Space.S5), verticalArrangement = Arrangement.spacedBy(Space.S3)) {
 			Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.S3)) {
-				Icon(AppIcons.Warning, null, Modifier.size(22.dp))
+				Icon(AppIcons.Warning, null, Modifier.size(22.dp), tint = MaterialTheme.colorScheme.error)
 				Text("Refused", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-				ActionButton("Clear", actions.onClearRefused, style = ActionStyle.DangerTonal, glyph = AppIcons.Close)
+				ActionButton("Clear", actions.onClearRefused, glyph = AppIcons.Close)
 			}
 			refused.take(5).forEach { r ->
 				Row(Modifier.fillMaxWidth().heightIn(min = Space.Target), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.S3)) {

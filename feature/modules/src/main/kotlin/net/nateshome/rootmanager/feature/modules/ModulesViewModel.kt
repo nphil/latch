@@ -63,6 +63,7 @@ class ModulesViewModel(
 
 	private var rootModules: List<Module> = emptyList()
 	private var xModules: List<XModule> = emptyList()
+	private var scopeCounts: Map<String, Int> = emptyMap()
 	private var updateMap: Map<String, Update> = emptyMap()
 	private var filter = ModuleFilter.ALL
 	private var changedThisSession = false
@@ -161,6 +162,9 @@ class ModulesViewModel(
 			xModules = emptyList()
 			if (x is Outcome.Err && x.error !is OpError.Unsupported) errors += x.error
 		}
+		scopeCounts = if (framework != null && FrameworkCapability.SCOPE in framework.capabilities) {
+			xModules.mapNotNull { m -> framework.scope(m.packageName).getOrNull()?.let { m.packageName to it.size } }.toMap()
+		} else emptyMap()
 		val previous = _state.value
 		if (rootModules.isEmpty() && xModules.isEmpty() && errors.isNotEmpty() && previous !is Loadable.Ready) {
 			_state.value = Loadable.Error(errors.first().message)
@@ -173,7 +177,7 @@ class ModulesViewModel(
 
 	private fun publish() {
 		if (!loaded) return
-		val items = moduleItems(rootModules, xModules, updateMap, appLabel)
+		val items = moduleItems(rootModules, xModules, updateMap, appLabel, scopeCounts)
 		_state.value = Loadable.Ready(
 			ModulesState(
 				items = items,

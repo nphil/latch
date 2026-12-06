@@ -1,5 +1,6 @@
 package net.nateshome.rootmanager.feature.xposed
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -10,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Checkbox
@@ -45,6 +47,7 @@ import net.nateshome.rootmanager.ui.components.LoadableContent
 import net.nateshome.rootmanager.ui.components.ScreenHeader
 import net.nateshome.rootmanager.ui.components.Space
 import net.nateshome.rootmanager.ui.components.ToggleRow
+import net.nateshome.rootmanager.ui.components.Tokens
 import net.nateshome.rootmanager.ui.icons.AppIcons
 
 data class ScopeActions(
@@ -95,7 +98,7 @@ fun ScopeContent(
 			if (s.rows.isEmpty()) {
 				EmptyState("No apps", modifier = Modifier.weight(1f), icon = AppIcons.Discover)
 			} else {
-				LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.S4), contentPadding = PaddingValues(bottom = Space.S4)) {
+				LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.S4), contentPadding = PaddingValues(bottom = if (s.dirty) Tokens.PrimaryButtonHeight else Space.S4)) {
 					items(s.rows, key = { it.entry.target }) { row -> ScopeRowItem(row, icons) { actions.onToggle(row.entry) } }
 				}
 			}
@@ -166,6 +169,7 @@ private fun ScopeRowItem(row: ScopeRow, icons: IconLoader, onClick: () -> Unit) 
 		Modifier.fillMaxWidth(),
 		shape = MaterialTheme.shapes.large,
 		color = if (row.selected) colors.primaryContainer else colors.surfaceContainer,
+		border = if (row.selected) BorderStroke(2.dp, colors.primary) else null,
 	) {
 		Row(
 			Modifier.clickable(role = Role.Checkbox, onClick = onClick).heightIn(min = 64.dp).padding(horizontal = Space.S4, vertical = Space.S2),
@@ -177,6 +181,7 @@ private fun ScopeRowItem(row: ScopeRow, icons: IconLoader, onClick: () -> Unit) 
 				Text(row.label, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
 				Text(row.packageName, style = MaterialTheme.typography.labelMedium, color = if (row.selected) colors.onPrimaryContainer else colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
 			}
+			if (row.recommended) Icon(AppIcons.Plus, "Recommended", Modifier.size(18.dp), tint = colors.tertiary)
 			Checkbox(checked = row.selected, onCheckedChange = null)
 		}
 	}

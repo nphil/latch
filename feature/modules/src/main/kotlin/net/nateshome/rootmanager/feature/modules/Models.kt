@@ -27,6 +27,8 @@ data class ModuleItem(
 	val hasAction: Boolean = false,
 	val hasWebUi: Boolean = false,
 	val update: Update? = null,
+	/** Apps an Xposed module hooks; null when unknown. */
+	val scopeCount: Int? = null,
 ) {
 	/** The change only takes effect after a reboot. */
 	val needsReboot: Boolean get() = pendingRemove || pendingUpdate
@@ -60,6 +62,7 @@ fun moduleItems(
 	xposed: List<XModule>,
 	updates: Map<String, Update> = emptyMap(),
 	appLabel: (String) -> String? = { null },
+	scopeCounts: Map<String, Int> = emptyMap(),
 ): List<ModuleItem> {
 	val rootItems = root.map {
 		ModuleItem(
@@ -74,7 +77,7 @@ fun moduleItems(
 		ModuleItem(
 			key = "xposed:${it.packageName}", id = it.packageName, kind = ModuleKind.XPOSED,
 			name = label ?: it.packageName, description = if (label != null) it.packageName else "",
-			enabled = it.enabled,
+			enabled = it.enabled, scopeCount = scopeCounts[it.packageName],
 		)
 	}.sortedBy { it.name.lowercase() }
 	return rootItems + xItems

@@ -2,6 +2,7 @@ package net.nateshome.rootmanager.feature.engines
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -29,7 +30,7 @@ fun consequence(op: WriteOp, partition: String): String = when (op) {
 	WriteOp.DIRECT -> "Replaces $partition with a patched copy. If the patched image does not boot, restore the stock image from a computer with fastboot."
 	WriteOp.INACTIVE_SLOT -> "Replaces $partition, the slot that is not running, with a patched copy. The device keeps running as it is. Magisk then tries to make that slot the next one to boot, and the result says whether that worked."
 	WriteOp.RESTORE -> "Puts the saved stock $partition back. The engine stops working until it is installed again."
-	WriteOp.UNINSTALL -> "Removes the engine and puts the stock $partition back, and the other listed images when it has a backup of them, then restarts the device."
+	WriteOp.UNINSTALL -> "Removes the engine, puts the stock $partition (and the images listed below) back, then restarts."
 }
 
 /**
@@ -65,27 +66,30 @@ fun BootWriteScreen(page: Page.ConfirmWrite, modifier: Modifier = Modifier, onCa
 		ScreenHeader(opTitle(w.op), onBack = if (page.busy) null else onCancel)
 		Banner(consequence(w.op, image.partition), kind = BannerKind.Caution)
 		SectionCard("Boot image") {
-			LabeledValue("Partition") {
+			Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(Space.S3)) {
 				Text(image.partition, style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onSurface)
-				SubtleText(slotWord)
+				SubtleText(slotWord, Modifier.weight(1f))
 			}
-			LabeledValue("Device") { MonoText(image.device) }
-			if (w.plan.backup.present) StatusPill(StatusKind.Ok, "Stock backup found") else StatusPill(StatusKind.Warn, "No stock backup")
+			MonoText(image.device)
+			Text("${w.release.version}  \u00b7  ${w.release.asset.name}", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
+			MonoText(shortHash(w.verification.sha256))
+			FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.S2), verticalArrangement = Arrangement.spacedBy(Space.S2)) {
+				if (w.plan.backup.present) StatusPill(StatusKind.Ok, "Stock backup") else StatusPill(StatusKind.Warn, "No stock backup")
+				when {
+					w.verification.signerPinned -> StatusPill(StatusKind.Ok, "Signer verified")
+					w.verification.digestChecked -> StatusPill(StatusKind.Ok, "Checksum verified")
+					else -> StatusPill(StatusKind.Warn, "Not signature-checked")
+				}
+			}
 		}
 		if (w.alsoWritten.isNotEmpty()) {
 			SectionCard("Also written") {
 				w.alsoWritten.forEach { other ->
-					LabeledValue(other.partition) { MonoText(other.device) }
+					Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.S3)) {
+						Text(other.partition, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+						MonoText(other.device, Modifier.weight(1f))
+					}
 				}
-			}
-		}
-		SectionCard("Package") {
-			LabeledValue("Release") { Text("${w.release.version}  \u00b7  ${w.release.asset.name}", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface) }
-			LabeledValue("SHA-256") { MonoText(shortHash(w.verification.sha256)) }
-			when {
-				w.verification.signerPinned -> StatusPill(StatusKind.Ok, "Signer verified")
-				w.verification.digestChecked -> StatusPill(StatusKind.Ok, "Checksum verified")
-				else -> StatusPill(StatusKind.Warn, "Not signature-checked")
 			}
 		}
 		TestedRange.warning("Release", w.release.version, page.card.tested)?.let { Banner(it, kind = BannerKind.Caution) }
