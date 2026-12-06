@@ -7,7 +7,6 @@ import androidx.compose.ui.graphics.luminance
 import net.nateshome.rootmanager.core.Brand
 import net.nateshome.rootmanager.ui.theme.AppPalettes
 import net.nateshome.rootmanager.ui.theme.StatusColors
-import net.nateshome.rootmanager.ui.theme.backdropColors
 import net.nateshome.rootmanager.ui.theme.brandPalette
 import net.nateshome.rootmanager.ui.theme.toDarkScheme
 import net.nateshome.rootmanager.ui.theme.toLightScheme
@@ -36,10 +35,7 @@ class ContrastTest {
 			out += Triple("onSurfaceVariant on $n", s.onSurfaceVariant, bg)
 			out += Triple("primary on $n", s.primary, bg)
 		}
-		for ((i, bg) in backdropColors(spec, dark).withIndex()) {
-			out += Triple("onBackground on backdrop$i", s.onBackground, bg)
-			out += Triple("onSurfaceVariant on backdrop$i", s.onSurfaceVariant, bg)
-		}
+		out += Triple("onBackground on background", s.onBackground, s.background)
 		out += Triple("onPrimary on primary", s.onPrimary, s.primary)
 		out += Triple("onPrimaryContainer on primaryContainer", s.onPrimaryContainer, s.primaryContainer)
 		out += Triple("onSecondaryContainer on secondaryContainer", s.onSecondaryContainer, s.secondaryContainer)

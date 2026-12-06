@@ -3,6 +3,8 @@ package net.nateshome.rootmanager.feature.discover
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -35,6 +37,10 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import net.nateshome.rootmanager.ui.components.ActionButton
+import net.nateshome.rootmanager.ui.components.ActionStyle
+import net.nateshome.rootmanager.ui.components.EqualButtonRow
+import net.nateshome.rootmanager.ui.components.ScreenHeader
+import net.nateshome.rootmanager.ui.components.shortVersion
 import net.nateshome.rootmanager.ui.components.EmptyState
 import net.nateshome.rootmanager.ui.components.NavRow
 import net.nateshome.rootmanager.ui.components.ToggleRow
@@ -45,16 +51,25 @@ import net.nateshome.rootmanager.ui.components.StatusKind
 import net.nateshome.rootmanager.ui.components.StatusPill
 import net.nateshome.rootmanager.ui.icons.AppIcons
 
-/** MM-01..MM-05, MM-39: the repository list, add by address, suggestions, catalogue, and the blacklist switch. */
+/** MM-01..MM-05, MM-39: the repository list with the add field, suggestions, catalogue and blacklist switch; a repository's page is the detail pane. */
 @Composable
 internal fun ReposScreen(ui: ReposUi, actions: DiscoverActions, modifier: Modifier = Modifier) {
+	val placeholder = PanePlaceholder("Pick a repository", Glyphs.Repo)
+	PaneHost(
+		selected = ui.selectedUrl, onSelect = actions.onSelectRepo, placeholder = placeholder,
+		list = { open -> RepoList(ui, open, actions) },
+		detail = { _, onBack ->
+			val state = ui.selected
+			if (state == null) Placeholder(placeholder) else RepoDetail(state, ui.nowMillis, actions, onBack)
+		},
+		modifier = modifier
+	)
+}
+
+@Composable
+private fun RepoList(ui: ReposUi, open: (String) -> Unit, actions: DiscoverActions) {
 	var address by rememberSaveable { mutableStateOf("") }
-	var asking by remember { mutableStateOf<Repo?>(null) }
-	LazyColumn(
-		modifier.fillMaxWidth(),
-		contentPadding = PaddingValues(Space.S4),
-		verticalArrangement = Arrangement.spacedBy(Space.S4)
-	) {
+	LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(Space.S4), verticalArrangement = Arrangement.spacedBy(Space.S3)) {
 		item {
 			AddRow(address, { address = it }, ui.adding) {
 				actions.onAddRepo(address)
@@ -66,7 +81,7 @@ internal fun ReposScreen(ui: ReposUi, actions: DiscoverActions, modifier: Modifi
 			item { EmptyState("No repositories", icon = Glyphs.Repo) }
 		}
 		items(ui.repos, key = { it.repo.url }) { state ->
-			RepoCard(state, ui.nowMillis, actions, onDelete = { asking = state.repo })
+			RepoRow(state, ui.nowMillis, selected = state.repo.url == ui.selectedUrl, onClick = { open(state.repo.url) })
 		}
 		if (ui.suggestions.isNotEmpty()) {
 			item {
@@ -84,20 +99,70 @@ internal fun ReposScreen(ui: ReposUi, actions: DiscoverActions, modifier: Modifi
 			}
 		}
 	}
-	asking?.let { repo ->
+}
+
+/** One repository's page: where it is, when it was read, on or off, refresh, remove, links, and its modules. */
+@Composable
+private fun RepoDetail(state: RepoState, nowMillis: Long, actions: DiscoverActions, onBack: (() -> Unit)?) {
+	val repo = state.repo
+	var asking by remember { mutableStateOf(false) }
+	val modules = state.index?.modules.orEmpty()
+	LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(Space.S4), verticalArrangement = Arrangement.spacedBy(Space.S4)) {
+		item { ScreenHeader(repo.title, onBack = onBack) }
+		item { RepoStatus(state, nowMillis) }
+		item {
+			SectionCard {
+				Column {
+					InfoRow("Address", repo.url)
+					InfoRow("Modules", (if (modules.isEmpty()) repo.moduleCount else modules.size).toString())
+					if (repo.fetchedAtMillis > 0) InfoRow("Refreshed", Format.ago(nowMillis, repo.fetchedAtMillis))
+				}
+				ToggleRow("On", repo.enabled, { actions.onRepoEnabled(repo.url, it) }, glyph = AppIcons.Check)
+			}
+		}
+		item {
+			EqualButtonRow(
+				{ m -> ActionButton("Refresh", { actions.onRefreshRepo(repo.url) }, m, glyph = AppIcons.Refresh, enabled = !state.loading) },
+				{ m -> ActionButton("Remove", { asking = true }, m, ActionStyle.DangerTonal, AppIcons.Trash) }
+			)
+		}
+		val links = listOfNotNull(
+			repo.website?.takeIf { it.isNotBlank() }?.let { Triple(AppIcons.OpenOut, "Website", it) },
+			repo.donate?.takeIf { it.isNotBlank() }?.let { Triple(Glyphs.Star, "Donate", it) },
+			repo.support?.takeIf { it.isNotBlank() }?.let { Triple(AppIcons.Info, "Support", it) }
+		)
+		if (links.isNotEmpty()) {
+			item { SectionCard { Column { links.forEach { (g, label, url) -> LinkRow(g, label, { actions.onOpenUrl(url) }) } } } }
+		}
+		if (modules.isNotEmpty()) {
+			item { SectionCard("Modules") { Column { modules.forEach { m -> NavRow(m.name.ifBlank { m.id }, { actions.onOpen(m.id) }, value = shortVersion(m.latestVersion?.version ?: m.version)) } } } }
+		}
+	}
+	if (asking) {
 		AlertDialog(
-			onDismissRequest = { asking = null },
+			onDismissRequest = { asking = false },
 			icon = { Icon(AppIcons.Trash, null) },
 			title = { Text("Remove ${repo.title}?") },
 			text = {
 				Column(verticalArrangement = Arrangement.spacedBy(Space.S4)) {
 					Text("Its modules disappear from the lists. Installed modules stay.")
-					HoldToConfirmButton("Remove", { actions.onRemoveRepo(repo.url); asking = null }, Modifier.fillMaxWidth())
+					HoldToConfirmButton("Remove", { actions.onRemoveRepo(repo.url); asking = false }, Modifier.fillMaxWidth())
 				}
 			},
 			confirmButton = {},
-			dismissButton = { TextButton(onClick = { asking = null }, Modifier.heightIn(min = Space.Target)) { Text("Keep") } }
+			dismissButton = { TextButton(onClick = { asking = false }, Modifier.heightIn(min = Space.Target)) { Text("Keep") } }
 		)
+	}
+}
+
+@Composable
+private fun RepoStatus(state: RepoState, nowMillis: Long) {
+	val repo = state.repo
+	when {
+		state.loading -> StatusPill(StatusKind.Info, "Updating", glyph = AppIcons.Refresh)
+		state.error != null && state.index == null -> StatusPill(StatusKind.Bad, "Failed", description = state.error)
+		state.stale -> StatusPill(StatusKind.Warn, "Old copy, " + Format.ago(nowMillis, repo.fetchedAtMillis), glyph = AppIcons.Clock)
+		repo.fetchedAtMillis > 0 -> StatusPill(StatusKind.Ok, Format.ago(nowMillis, repo.fetchedAtMillis), glyph = AppIcons.Clock)
 	}
 }
 
@@ -126,11 +191,10 @@ private fun AddableRow(name: String, host: String, enabled: Boolean, onAdd: () -
 }
 
 @Composable
-private fun RepoCard(state: RepoState, nowMillis: Long, actions: DiscoverActions, onDelete: () -> Unit) {
+private fun RepoRow(state: RepoState, nowMillis: Long, selected: Boolean, onClick: () -> Unit) {
 	val repo = state.repo
-	var menu by remember { mutableStateOf(false) }
-	TapCard {
-		Row(Modifier.padding(start = Space.Inset, top = Space.S2, bottom = Space.S2, end = Space.S2), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.S3)) {
+	TapCard(selected = selected, onClick = onClick) {
+		Row(Modifier.padding(Space.S4), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.S4)) {
 			Picture(state.index?.cover, Glyphs.Repo)
 			Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.S1)) {
 				Text(repo.title, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -138,30 +202,9 @@ private fun RepoCard(state: RepoState, nowMillis: Long, actions: DiscoverActions
 					listOf(Format.host(repo.url), if (repo.moduleCount > 0) "${repo.moduleCount} modules" else "").filter { it.isNotBlank() }.joinToString(" · "),
 					style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis
 				)
-				when {
-					state.loading -> StatusPill(StatusKind.Info, "Updating", glyph = AppIcons.Refresh)
-					state.error != null && state.index == null -> StatusPill(StatusKind.Bad, "Failed", description = state.error)
-					state.stale -> StatusPill(StatusKind.Warn, "Old copy, " + Format.ago(nowMillis, repo.fetchedAtMillis), glyph = AppIcons.Clock)
-					repo.fetchedAtMillis > 0 -> StatusPill(StatusKind.Ok, Format.ago(nowMillis, repo.fetchedAtMillis), glyph = AppIcons.Clock)
-				}
+				RepoStatus(state, nowMillis)
 			}
-			Switch(repo.enabled, { actions.onRepoEnabled(repo.url, it) })
-			Box {
-				GlyphButton(AppIcons.More, "Options", { menu = true })
-				DropdownMenu(menu, { menu = false }) {
-					DropdownMenuItem(text = { Text("Refresh") }, leadingIcon = { Icon(AppIcons.Refresh, null, Modifier.size(20.dp)) }, onClick = { menu = false; actions.onRefreshRepo(repo.url) })
-					repo.website?.takeIf { it.isNotBlank() }?.let { link ->
-						DropdownMenuItem(text = { Text("Website") }, leadingIcon = { Icon(AppIcons.OpenOut, null, Modifier.size(20.dp)) }, onClick = { menu = false; actions.onOpenUrl(link) })
-					}
-					repo.donate?.takeIf { it.isNotBlank() }?.let { link ->
-						DropdownMenuItem(text = { Text("Donate") }, leadingIcon = { Icon(Glyphs.Star, null, Modifier.size(20.dp)) }, onClick = { menu = false; actions.onOpenUrl(link) })
-					}
-					repo.support?.takeIf { it.isNotBlank() }?.let { link ->
-						DropdownMenuItem(text = { Text("Support") }, leadingIcon = { Icon(AppIcons.Info, null, Modifier.size(20.dp)) }, onClick = { menu = false; actions.onOpenUrl(link) })
-					}
-					DropdownMenuItem(text = { Text("Remove") }, leadingIcon = { Icon(AppIcons.Trash, null, Modifier.size(20.dp)) }, onClick = { menu = false; onDelete() })
-				}
-			}
+			if (!repo.enabled) Icon(Glyphs.Muted, "Off", Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
 		}
 	}
 }

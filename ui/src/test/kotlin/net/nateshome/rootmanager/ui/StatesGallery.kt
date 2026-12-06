@@ -18,7 +18,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import net.nateshome.rootmanager.ui.components.ActionButton
 import net.nateshome.rootmanager.ui.components.ActionStyle
-import net.nateshome.rootmanager.ui.components.Backdrop
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import net.nateshome.rootmanager.ui.components.Banner
 import net.nateshome.rootmanager.ui.components.BannerKind
 import net.nateshome.rootmanager.ui.components.ChipOption
@@ -57,7 +58,7 @@ class StatesGallery : ScreenshotTest("phone") {
 	@OptIn(ExperimentalLayoutApi::class)
 	@Composable
 	private fun Gallery() {
-		Backdrop {
+		Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
 			Column(
 				Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
 				verticalArrangement = Arrangement.spacedBy(16.dp)
@@ -94,7 +95,7 @@ class StatesGallery : ScreenshotTest("phone") {
 	private fun Primitives() {
 		var tab by remember { mutableStateOf("modules") }
 		var chips by remember { mutableStateOf(setOf("all")) }
-		Backdrop {
+		Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
 			Column(
 				Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
 				verticalArrangement = Arrangement.spacedBy(12.dp)

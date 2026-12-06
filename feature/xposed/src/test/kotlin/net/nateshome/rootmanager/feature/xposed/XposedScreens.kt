@@ -7,25 +7,18 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
-/** Xposed screens on fakes: modules, scope picker (default, filtered, recommended), logs, settings. */
+/** Xposed screens on fakes: scope picker (default, filtered, recommended), logs, settings. */
 abstract class XposedScreens(device: String) : ScreenshotTest(device) {
 	private val module = "com.example.app2"
 
-	private fun frame(tab: XposedTab, reboot: Boolean = false, hideTabs: Boolean = false, content: @Composable () -> Unit): @Composable () -> Unit = {
-		InShell { XposedFrame(tab, {}, reboot, if (reboot) ({}) else null, hideTabs = hideTabs, content = content) }
-	}
-
-	private fun modules(dark: Boolean, reboot: Boolean = false) {
-		val vm = XposedModulesViewModel(Fixtures.env(), Fixtures.inline())
-		shoot("modules", if (reboot) "reboot" else "list", dark, content = frame(XposedTab.MODULES, reboot) {
-			XposedModulesContent(vm.state.value, XposedModulesActions())
-		})
+	private fun frame(title: String?, reboot: Boolean = false, content: @Composable () -> Unit): @Composable () -> Unit = {
+		InShell { XposedFrame(title, if (title != null) ({}) else null, reboot, if (reboot) ({}) else null, content = content) }
 	}
 
 	private fun scope(name: String, dark: Boolean, scale: Float = 1f, setup: ScopeViewModel.() -> Unit = {}) {
 		val vm = ScopeViewModel(Fixtures.env(), module, Fixtures.inline())
 		vm.setup()
-		shoot("scope", name, dark, scale, frame(XposedTab.MODULES, hideTabs = true) {
+		shoot("scope", name, dark, scale, frame(null) {
 			ScopeContent(vm.state.value, ScopeActions())
 		})
 	}
@@ -39,21 +32,13 @@ abstract class XposedScreens(device: String) : ScreenshotTest(device) {
 
 	private fun logs(dark: Boolean) {
 		val vm = XposedLogsViewModel(Fixtures.env(), Fixtures.inline())
-		shoot("logs", "modules", dark, content = frame(XposedTab.LOGS) { XposedLogsContent(vm.state.value, XposedLogsActions()) })
+		shoot("logs", "modules", dark, content = frame("Xposed logs") { XposedLogsContent(vm.state.value, XposedLogsActions()) })
 	}
 
 	private fun settings(dark: Boolean) {
 		val vm = XposedSettingsViewModel(Fixtures.env(), Fixtures.inline())
-		shoot("settings", "settings", dark, content = frame(XposedTab.SETTINGS) { XposedSettingsContent(vm.state.value, XposedSettingsActions()) })
+		shoot("settings", "settings", dark, content = frame("Xposed settings") { XposedSettingsContent(vm.state.value, XposedSettingsActions()) })
 	}
-
-	@Test fun modules_light() = modules(false)
-	@Test fun modules_dark() = modules(true)
-	@Test fun modules_light_200() = shoot("modules", "list", false, 2f, frame(XposedTab.MODULES) {
-		XposedModulesContent(XposedModulesViewModel(Fixtures.env(), Fixtures.inline()).state.value, XposedModulesActions())
-	})
-	@Test fun modulesReboot_light() = modules(false, reboot = true)
-	@Test fun modulesReboot_dark() = modules(true, reboot = true)
 
 	@Test fun scopeDefault_light() = scope("default", false)
 	@Test fun scopeDefault_dark() = scope("default", true)

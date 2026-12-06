@@ -166,12 +166,12 @@ hosts: 495,870 domains
 		)
 	}
 
-	val repos = ReposUi(
+	fun repos(selected: String? = null) = ReposUi(
 		repos = states, suggestions = SuggestedRepos.list.take(1), blacklistAlerts = true, nowMillis = NOW,
-		catalogue = CatalogueUi.Closed
+		catalogue = CatalogueUi.Closed, selectedUrl = selected
 	)
 
-	fun queue(running: Boolean = false): QueueUi {
+	fun queue(running: Boolean = false, selected: String? = null): QueueUi {
 		val up = QueueRow("stevenblock", "StevenBlock", "v2.0", version("v2.1", 2100, 125_000), QueueKind.UPDATE, "Fixture Repo",
 			progress = if (running) ItemProgress.Downloading(60_000, 125_000) else null)
 		val vec = QueueRow("zygisk_vector", "Vector", "v2.1 (3000-abc)", version("v2.2", 3100, 4_900_000), QueueKind.UPDATE,
@@ -181,7 +181,9 @@ hosts: 495,870 domains
 			updates = listOf(up, vec),
 			muted = listOf(QueueRow("encore", "Encore Tweaks", "5.2.2", version("5.3.0", 1600, 2_500_000), QueueKind.UPDATE, "Fixture Repo")),
 			added = listOf(QueueRow("ad_shield", "Ad Shield", "", version("0.9", 9, 300_000), QueueKind.ADDED, progress = if (running) ItemProgress.Failed("Server answered 404") else null)),
-			running = running, lastCheckedMillis = NOW - 600_000, nowMillis = NOW
+			running = running, lastCheckedMillis = NOW - 600_000, nowMillis = NOW,
+			selectedId = selected,
+			changelog = if (selected == null) DocState.None else DocState.Ready(Markdown.parse("## v2.1\n\n- Faster list updates\n- Fixes a crash on boot"))
 		)
 	}
 

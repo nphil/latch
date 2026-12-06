@@ -65,7 +65,7 @@ fun SetupScreen(
 				if (extras.message != null) Banner(extras.message)
 				val groups = listOf(
 					"Root and helper" to listOf(CheckId.ROOT, CheckId.HELPER_INSTALLED, CheckId.HELPER_RUNNING),
-					"Permissions" to listOf(CheckId.NOTIFICATIONS, CheckId.AUTOSTART, CheckId.POPUP, CheckId.OVERLAY, CheckId.BATTERY)
+					"Permissions" to listOf(CheckId.NOTIFICATIONS, CheckId.AUTOSTART, CheckId.POPUP, CheckId.BATTERY)
 				)
 				groups.forEach { (title, ids) ->
 					val rows = checks.filter { it.id in ids }

@@ -268,4 +268,35 @@ class ModulesViewModelTest {
 		vm.toggleSelect("root:encore"); vm.toggleSelect("root:encore")
 		assertFalse(vm.ready().selecting)
 	}
+
+	@Test fun tapWithoutSelectionNeverSelects() {
+		val vm = vm()
+		assertFalse(vm.tapRow("root:encore"))
+		assertFalse(vm.tapRow("root:stevenblock"))
+		assertTrue(vm.ready().selection.isEmpty())
+	}
+
+	@Test fun longPressStartsSelectingAndTapsThenFlipOneRowEach() {
+		val vm = vm()
+		vm.toggleSelect("root:encore")
+		assertEquals(setOf("root:encore"), vm.ready().selection)
+		assertTrue(vm.tapRow("xposed:com.example.app2"))
+		assertEquals(setOf("root:encore", "xposed:com.example.app2"), vm.ready().selection)
+		assertTrue(vm.tapRow("root:encore"))
+		assertEquals(setOf("xposed:com.example.app2"), vm.ready().selection)
+		assertTrue(vm.tapRow("xposed:com.example.app2"))
+		assertFalse(vm.ready().selecting)
+		assertFalse(vm.tapRow("root:encore"))
+	}
+
+	@Test fun selectAllTakesOnlyWhatTheFilterShowsAndClearEnds() {
+		val vm = vm()
+		vm.setFilter(ModuleFilter.XPOSED)
+		vm.selectAll()
+		val shown = vm.ready().visible.map { it.key }.toSet()
+		assertTrue(shown.isNotEmpty() && shown.all { it.startsWith("xposed:") })
+		assertEquals(shown, vm.ready().selection)
+		vm.clearSelection()
+		assertFalse(vm.ready().selecting)
+	}
 }

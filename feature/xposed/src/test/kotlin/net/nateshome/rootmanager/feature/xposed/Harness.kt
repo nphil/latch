@@ -123,7 +123,7 @@ abstract class ScreenshotTest(private val device: String) {
 
 @Composable
 fun InShell(content: @Composable () -> Unit) {
-	AdaptiveShell(Destinations.all, XposedDestinations.ID, onSelect = {}, Modifier.fillMaxSize()) {
+	AdaptiveShell(Destinations.all, Destinations.SETTINGS, onSelect = {}, Modifier.fillMaxSize()) {
 		Box(Modifier.fillMaxSize()) { content() }
 	}
 }

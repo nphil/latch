@@ -1,6 +1,8 @@
 package net.nateshome.rootmanager.ui.shell
 
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.adaptive.currentWindowAdaptiveInfo
 import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteScaffold
@@ -18,15 +20,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
-import net.nateshome.rootmanager.ui.components.Backdrop
 import net.nateshome.rootmanager.ui.icons.AppIcons
 
 /** One place the shell can go. */
 data class ShellDestination(val id: String, val label: String, val icon: ImageVector)
 
 /**
- * The app frame: a bottom bar on a compact window, a navigation rail when wider, over the
- * theme's ambient backdrop. It keeps every screen clear of the status bar and display cutouts. [content] fills the rest and decides its own panes.
+ * The app frame: a bottom bar on a compact window, a navigation rail when wider, over the flat surface colour. It keeps every screen clear of the status bar and display cutouts. [content] fills the rest and decides its own panes.
  */
 @Composable
 fun AdaptiveShell(
@@ -39,7 +39,7 @@ fun AdaptiveShell(
 	val layoutType = NavigationSuiteScaffoldDefaults.calculateFromAdaptiveInfo(currentWindowAdaptiveInfo())
 	// Five bottom-bar labels only fit on one line up to about 130% text; past that the bar shows icons.
 	val showLabels = layoutType != NavigationSuiteType.NavigationBar || LocalDensity.current.fontScale <= 1.3f
-	Backdrop(modifier) {
+	Surface(modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
 		NavigationSuiteScaffold(
 			navigationSuiteItems = {
 				destinations.forEach { d ->
@@ -72,7 +72,6 @@ object Destinations {
 	const val HOME = "home"
 	const val ROOT = "root"
 	const val MODULES = "modules"
-	const val XPOSED = "xposed"
 	const val SETTINGS = "settings"
 
 	/** Not tabs: Discover opens from Modules > Browse, Engines from Home's engine cards. */
@@ -83,7 +82,6 @@ object Destinations {
 		ShellDestination(HOME, "Home", AppIcons.Home),
 		ShellDestination(ROOT, "Root", AppIcons.Root),
 		ShellDestination(MODULES, "Modules", AppIcons.Modules),
-		ShellDestination(XPOSED, "Xposed", AppIcons.Hooks),
 		ShellDestination(SETTINGS, "Settings", AppIcons.Settings)
 	)
 }

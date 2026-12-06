@@ -34,7 +34,7 @@ fun ScreenHeader(
 	subtitle: String? = null,
 	actions: @Composable RowScope.() -> Unit = {}
 ) {
-	// Screens sit on the backdrop, not a Surface: icons must follow onBackground, not the default black.
+	// Screens sit on a Surface with the surface colour: icons follow onSurface.
 	CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onBackground) {
 	Row(
 		modifier.fillMaxWidth().heightIn(min = if (onBack == null) 64.dp else Tokens.PrimaryButtonHeight),

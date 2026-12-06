@@ -23,7 +23,6 @@ class AndroidDeviceFacts(private val context: Context) : DeviceFacts {
 		Build.VERSION.SDK_INT < 33 ||
 			ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
 
-	override fun canDrawOverlays(): Boolean = Settings.canDrawOverlays(context)
 
 	override fun ignoresBatteryOptimizations(): Boolean =
 		context.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(context.packageName)
@@ -41,7 +40,6 @@ object SetupLinks {
 			CheckId.POPUP -> listOf(
 				Intent("miui.intent.action.APP_PERM_EDITOR").setClassName("com.miui.securitycenter", "com.miui.permcenter.permissions.PermissionsEditorActivity").putExtra("extra_pkgname", pkg)
 			)
-			CheckId.OVERLAY -> listOf(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$pkg")))
 			CheckId.BATTERY -> listOf(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
 			CheckId.NOTIFICATIONS -> listOf(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, pkg))
 			else -> emptyList()

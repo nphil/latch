@@ -27,7 +27,9 @@ private data class QueueAux(
 	val status: FeedStatus,
 	val alerts: Boolean,
 	val installed: List<Module>,
-	val black: Map<String, BlacklistEntry>
+	val black: Map<String, BlacklistEntry>,
+	val selectedId: String?,
+	val changelog: DocState
 )
 
 /** A module the user lined up to install by hand ("Install all"). */
@@ -44,6 +46,10 @@ class DiscoverViewModel(
 	private val query = MutableStateFlow("")
 	private val repoFilter = MutableStateFlow<String?>(null)
 	private val selectedId = MutableStateFlow<String?>(null)
+	private val selectedRepo = MutableStateFlow<String?>(null)
+	private val selectedUpdate = MutableStateFlow<String?>(null)
+	private val updateDoc = MutableStateFlow<DocState>(DocState.None)
+	private var updateJob: Job? = null
 	private val root = MutableStateFlow(RootInfo(platform = env.engine.id))
 	private val refreshing = MutableStateFlow(false)
 	private val adding = MutableStateFlow(false)
@@ -77,7 +83,8 @@ class DiscoverViewModel(
 		}.stateIn(scope, SharingStarted.Eagerly, emptyList())
 
 	val repos: StateFlow<ReposUi> =
-		combine(env.repos.states, catalogue, adding, env.store.blacklistAlerts, refreshing) { states, cat, add, alerts, busy ->
+		combine(env.repos.states, catalogue, adding, env.store.blacklistAlerts, combine(refreshing, selectedRepo) { a, b -> a to b }) { states, cat, add, alerts, rb ->
+			val (busy, selRepo) = rb
 			val have = states.map { it.repo.url }.toSet()
 			ReposUi(
 				repos = states,
@@ -86,7 +93,8 @@ class DiscoverViewModel(
 				adding = add,
 				refreshing = busy || states.any { it.loading },
 				blacklistAlerts = alerts,
-				nowMillis = env.clockMillis()
+				nowMillis = env.clockMillis(),
+				selectedUrl = selRepo
 			)
 		}.stateIn(scope, SharingStarted.Eagerly, ReposUi())
 
@@ -123,11 +131,11 @@ class DiscoverViewModel(
 
 	val queue: StateFlow<QueueUi> = combine(
 		env.feed.available, queued, progress, running,
-		combine(env.feed.status, env.store.blacklistAlerts, env.feed.installedModules, blocking) { s, alerts, installed, black ->
-			QueueAux(s, alerts, installed, black)
+		combine(env.feed.status, env.store.blacklistAlerts, env.feed.installedModules, blocking, combine(selectedUpdate, updateDoc) { a, b -> a to b }) { s, alerts, installed, black, sel ->
+			QueueAux(s, alerts, installed, black, sel.first, sel.second)
 		}
 	) { available, adds, prog, busy, aux ->
-		val (status, alerts, installed, black) = aux
+		val (status, alerts, installed, black, selId, doc) = aux
 		fun row(u: AvailableUpdate) = QueueRow(
 			u.module.id, u.module.name.ifBlank { u.module.id }, u.module.version, u.version, QueueKind.UPDATE,
 			u.sourceName, blacklisted = u.module.id in black, progress = prog[u.module.id]
@@ -141,7 +149,9 @@ class DiscoverViewModel(
 			checking = status.checking,
 			lastCheckedMillis = status.lastCheckedMillis,
 			failures = status.failures,
-			nowMillis = env.clockMillis()
+			nowMillis = env.clockMillis(),
+			selectedId = selId,
+			changelog = doc
 		)
 	}.stateIn(scope, SharingStarted.Eagerly, QueueUi())
 
@@ -240,6 +250,25 @@ class DiscoverViewModel(
 
 	fun openUrl(url: String) {
 		if (Urls.parse(url, env.policy) != null) env.openUrl(url)
+	}
+
+	// Detail panes of Repos and Updates
+
+	fun selectRepo(url: String?) {
+		selectedRepo.value = url
+	}
+
+	/** Picks a row of the update queue and reads that version's changelog. */
+	fun selectUpdate(id: String?) {
+		selectedUpdate.value = id
+		updateJob?.cancel()
+		updateDoc.value = DocState.None
+		val q = queue.value
+		val url = (q.updates + q.added + q.muted).firstOrNull { it.id == id }?.version?.changelog
+		if (!url.isNullOrBlank()) {
+			updateDoc.value = DocState.Loading
+			updateJob = scope.launch { updateDoc.value = loadDoc(url) }
+		}
 	}
 
 	// Module page

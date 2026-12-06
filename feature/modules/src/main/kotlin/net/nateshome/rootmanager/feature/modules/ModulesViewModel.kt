@@ -111,9 +111,27 @@ class ModulesViewModel(
 	fun setPinUpdates(on: Boolean) { pinUpdates = on; publish() }
 	fun setPinEnabled(on: Boolean) { pinEnabled = on; publish() }
 
-	/** Adds or removes [key] from the selection; an empty selection ends selecting. */
+	/** Long press on a row: starts selecting with it, or flips it while already selecting. */
 	fun toggleSelect(key: String) {
 		selection = if (key in selection) selection - key else selection + key
+		publish()
+	}
+
+	/**
+	 * Plain tap on a row. While selecting it flips the row and returns true; otherwise it changes
+	 * nothing and returns false, and the caller opens the module. Decided here, not from the last
+	 * drawn state, so a tap right after a long press cannot open a page instead.
+	 */
+	fun tapRow(key: String): Boolean {
+		if (selection.isEmpty()) return false
+		toggleSelect(key)
+		return true
+	}
+
+	/** Picks every module the current filter shows. */
+	fun selectAll() {
+		val shown = (state.value as? Loadable.Ready)?.value?.visible.orEmpty()
+		selection = selection + shown.map { it.key }
 		publish()
 	}
 

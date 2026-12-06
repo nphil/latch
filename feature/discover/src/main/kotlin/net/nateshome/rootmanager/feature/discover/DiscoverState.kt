@@ -59,8 +59,12 @@ data class ReposUi(
 	val adding: Boolean = false,
 	val refreshing: Boolean = false,
 	val blacklistAlerts: Boolean = true,
-	val nowMillis: Long = 0
-)
+	val nowMillis: Long = 0,
+	/** Address of the repository shown in the detail pane. */
+	val selectedUrl: String? = null
+) {
+	val selected: RepoState? get() = repos.firstOrNull { it.repo.url == selectedUrl }
+}
 
 data class BrowseUi(
 	val entries: List<CatalogEntry> = emptyList(),
@@ -152,8 +156,12 @@ data class QueueUi(
 	val checking: Boolean = false,
 	val lastCheckedMillis: Long = 0,
 	val failures: Int = 0,
-	val nowMillis: Long = 0
+	val nowMillis: Long = 0,
+	/** Id of the row shown in the detail pane, and that version's changelog. */
+	val selectedId: String? = null,
+	val changelog: DocState = DocState.None
 ) {
+	val selected: QueueRow? get() = (updates + added + muted).firstOrNull { it.id == selectedId }
 	val isEmpty: Boolean get() = updates.isEmpty() && muted.isEmpty() && added.isEmpty()
 }
 

@@ -1,5 +1,7 @@
 package net.nateshome.rootmanager.feature.ask
 
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.Modifier
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Size
@@ -13,7 +15,8 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import com.github.takahirom.roborazzi.captureRoboImage
 import net.nateshome.rootmanager.core.fake.FakeData
-import net.nateshome.rootmanager.ui.components.Backdrop
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import net.nateshome.rootmanager.ui.theme.AppTheme
 import net.nateshome.rootmanager.ui.theme.ThemeMode
 import org.junit.Rule
@@ -70,7 +73,7 @@ abstract class AskScreenshots(private val device: String) {
 			val d = LocalDensity.current
 			CompositionLocalProvider(LocalDensity provides Density(d.density, fontScale)) {
 				AppTheme(if (dark) ThemeMode.DARK else ThemeMode.LIGHT, dynamicColor = false) {
-					Backdrop {
+					Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
 						AskScreen(
 							ui = AskUi(app.toRequest(icon), requireNotNull(state.phase(canReopen)), remember),
 							onRememberChange = {},

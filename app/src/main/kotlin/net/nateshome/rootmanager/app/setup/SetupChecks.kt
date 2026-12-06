@@ -6,7 +6,7 @@ import net.nateshome.rootmanager.core.shell.RootShell
 import net.nateshome.rootmanager.feature.ask.HelperState
 import net.nateshome.rootmanager.feature.ask.HelperStatus
 
-enum class CheckId { ROOT, HELPER_INSTALLED, HELPER_RUNNING, NOTIFICATIONS, AUTOSTART, POPUP, OVERLAY, BATTERY }
+enum class CheckId { ROOT, HELPER_INSTALLED, HELPER_RUNNING, NOTIFICATIONS, AUTOSTART, POPUP, BATTERY }
 
 enum class CheckState { OK, MISSING, UNKNOWN }
 
@@ -47,7 +47,6 @@ interface DeviceFacts {
 	/** Xiaomi, Redmi, POCO: the MIUI/HyperOS permission rows apply. */
 	val isHyperOs: Boolean
 	fun notificationsAllowed(): Boolean
-	fun canDrawOverlays(): Boolean
 	fun ignoresBatteryOptimizations(): Boolean
 }
 
@@ -60,7 +59,6 @@ enum class OpMode { ALLOW, DENY, DEFAULT, UNKNOWN }
 object HyperOsOps {
 	const val AUTOSTART = "10008"
 	const val BACKGROUND_POPUP = "10021"
-	const val OVERLAY = "SYSTEM_ALERT_WINDOW"
 	const val RUN_IN_BACKGROUND = "RUN_ANY_IN_BACKGROUND"
 
 	fun read(pkg: String, op: String): String = Quote.command("cmd", "appops", "get", pkg, op)
@@ -70,7 +68,7 @@ object HyperOsOps {
 	private val MODE = Regex("(?:^|[:;\\s])(allow|ignore|deny|errored|foreground|default)\\b", RegexOption.IGNORE_CASE)
 
 	/**
-	 * `MIUIOP(10008): ignore; rejectTime=0` or `SYSTEM_ALERT_WINDOW: allow`; "No operations." means
+	 * `MIUIOP(10008): ignore; rejectTime=0` or `RUN_ANY_IN_BACKGROUND: allow`; "No operations." means
 	 * nothing was ever set, so the line `Default mode: x` (when printed) decides.
 	 */
 	fun parse(lines: List<String>): OpMode {
@@ -109,7 +107,6 @@ class SetupChecker(
 				add(opCheck(CheckId.AUTOSTART, "Autostart", HyperOsOps.AUTOSTART, root))
 				add(opCheck(CheckId.POPUP, "Pop-ups while in background", HyperOsOps.BACKGROUND_POPUP, root))
 			}
-			add(overlay(root))
 			add(battery(root))
 		}
 	}
@@ -159,12 +156,6 @@ class SetupChecker(
 		}
 	}
 
-	private fun overlay(root: Boolean): SetupCheck = if (facts.canDrawOverlays()) {
-		SetupCheck(CheckId.OVERLAY, "Display over other apps", CheckState.OK, "Allowed", canOpenSettings = true)
-	} else {
-		SetupCheck(CheckId.OVERLAY, "Display over other apps", CheckState.MISSING, "Needed for the Ask window", if (root) Fix.ROOT_COMMAND else Fix.NONE, canOpenSettings = true)
-	}
-
 	private fun battery(root: Boolean): SetupCheck = if (facts.ignoresBatteryOptimizations()) {
 		SetupCheck(CheckId.BATTERY, "Battery: no restrictions", CheckState.OK, "Unrestricted", canOpenSettings = true)
 	} else {
@@ -177,7 +168,6 @@ class SetupChecker(
 		return when (id) {
 			CheckId.AUTOSTART -> setOp(pkg, HyperOsOps.AUTOSTART) { HyperOsOps.parse(shell.run(HyperOsOps.read(pkg, HyperOsOps.AUTOSTART)).stdout) == OpMode.ALLOW }
 			CheckId.POPUP -> setOp(pkg, HyperOsOps.BACKGROUND_POPUP) { HyperOsOps.parse(shell.run(HyperOsOps.read(pkg, HyperOsOps.BACKGROUND_POPUP)).stdout) == OpMode.ALLOW }
-			CheckId.OVERLAY -> setOp(pkg, HyperOsOps.OVERLAY) { facts.canDrawOverlays() }
 			CheckId.BATTERY -> {
 				shell.run(HyperOsOps.allow(pkg, HyperOsOps.RUN_IN_BACKGROUND))
 				val result = shell.run(HyperOsOps.whitelist(pkg))
@@ -198,7 +188,7 @@ class SetupChecker(
 
 	private fun verdict(stuck: Boolean, error: String): FixResult =
 		if (stuck) FixResult(true, "Fixed")
-		else FixResult(false, "The system did not keep the change${if (error.isBlank()) "" else ": ${error.lineSequence().first()}"}. Open the settings page instead.")
+		else FixResult(false, "Couldn't change it${if (error.isBlank()) "" else ": ${error.lineSequence().first()}"}. Open settings instead.")
 
 	private companion object {
 		/** The bracket keeps pgrep from matching its own command line. */

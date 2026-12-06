@@ -151,7 +151,7 @@ screens)
     write_note "magisk --install-module helper.zip (rootmanager_helper)"
     magisk --install-module "$W/helper.zip" > "$OUT/helper-install.txt" 2>&1 || say "helper install returned non-zero"
   fi
-  for x in home root "root/$APPUID" denylist modules modules/rootmanager_helper xposed "scope/$APPPKG" discover engines settings setup audit ask-preview; do
+  for x in home root "root/$APPUID" denylist modules modules/rootmanager_helper xposed xposed-logs xposed-settings "scope/$APPPKG" discover engines settings setup audit ask-preview; do
     n=$(echo "$x" | tr '/' '_')
     say "deep link rootmanager://$x"
     am start -W -a android.intent.action.VIEW -d "rootmanager://$x" > "$OUT/$n.am.txt" 2>&1 || true

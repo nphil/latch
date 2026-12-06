@@ -25,7 +25,6 @@ object Fixtures {
 		SetupCheck(CheckId.NOTIFICATIONS, "Notifications", CheckState.OK, "Allowed"),
 		SetupCheck(CheckId.AUTOSTART, "Autostart", CheckState.MISSING, "Blocked", Fix.ROOT_COMMAND, canOpenSettings = true),
 		SetupCheck(CheckId.POPUP, "Pop-ups while in background", CheckState.OK, "Allowed"),
-		SetupCheck(CheckId.OVERLAY, "Display over other apps", CheckState.OK, "Allowed"),
 		SetupCheck(CheckId.BATTERY, "Battery unrestricted", CheckState.MISSING, "Restricted", Fix.ROOT_COMMAND, canOpenSettings = true)
 	)
 

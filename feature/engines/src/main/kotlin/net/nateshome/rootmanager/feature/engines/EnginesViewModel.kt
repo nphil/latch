@@ -68,7 +68,10 @@ data class PluginCard(
 	val canUpdate: Boolean = false,
 	/** The install, restore, uninstall and fix entries are offered (capability-guarded). */
 	val canManage: Boolean = false
-)
+) {
+	/** The boot-image tools (install, restore, uninstall) apply: engines only. */
+	val isBootManaged: Boolean get() = canManage && kind == PluginKind.ENGINE
+}
 
 /** The framework health rows of a card. */
 internal fun FrameworkHealth.facts(): List<Fact> = buildList {
@@ -276,7 +279,8 @@ class EnginesViewModel(
 			health = health,
 			problem = problem,
 			canUpdate = installed && if (isEngine) engineCaps.any { engine.supports(it) } else engine.supports(Capability.MODULE_INSTALL),
-			canManage = isEngine && engineCaps.any { engine.supports(it) }
+			// An engine is managed through its boot-image capabilities; a framework through the engine's module install.
+			canManage = if (isEngine) engineCaps.any { engine.supports(it) } else engine.supports(Capability.MODULE_INSTALL)
 		)
 	}
 
@@ -291,9 +295,9 @@ class EnginesViewModel(
 		val candidates = candidates(card)
 		val release = if (update) card.latest else candidates.firstOrNull { it.version == card.version } ?: card.latest
 		_state.update {
-			it.copy(page = Page.Package(card, release, candidates, DownloadState.Idle, InstallChoices(), if (card.canManage) Loadable.Loading else null))
+			it.copy(page = Page.Package(card, release, candidates, DownloadState.Idle, InstallChoices(), if (card.isBootManaged) Loadable.Loading else null))
 		}
-		if (card.canManage) scope.launch { loadTarget() }
+		if (card.isBootManaged) scope.launch { loadTarget() }
 		if (release != null) startDownload(release)
 	}
 

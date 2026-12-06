@@ -182,57 +182,6 @@ class ScopeViewModelTest {
 	}
 }
 
-class ModulesViewModelTest {
-	private fun vm(fw: FakeFramework = FakeFramework()): Pair<XposedModulesViewModel, XposedEnvironment> {
-		val env = Fixtures.env(framework = LoggedFramework(fw))
-		return XposedModulesViewModel(env, Fixtures.inline()) to env
-	}
-
-	private fun XposedModulesViewModel.items() = state.ready().items.associateBy { it.packageName }
-
-	@Test fun hintsExplainEnabledModulesThatDoNothing() {
-		val (vm, _) = vm()
-		val items = vm.items()
-		assertEquals(ModuleHint.NO_SCOPE, items.getValue("com.example.app4").hint)
-		assertEquals(ModuleHint.NOT_INSTALLED, items.getValue("com.example.app6").hint)
-		assertEquals(ModuleHint.LOG_ERROR, items.getValue("com.example.app5").hint)
-		assertTrue(items.getValue("com.example.app5").hintDetail.startsWith("module com.example.app5 failed"))
-		assertEquals(null, items.getValue("com.example.app2").hint)
-		assertEquals(null, items.getValue("com.example.app1").hint) // disabled: nothing to explain
-		assertEquals(4, items.getValue("com.example.app2").scopeCount)
-	}
-
-	@Test fun toggleWritesAuditsAndMarksReboot() {
-		val fw = FakeFramework()
-		val (vm, env) = vm(fw)
-		vm.setEnabled("com.example.app1", true)
-		eventually { vm.items().getValue("com.example.app1").enabled }
-		assertTrue(fw.operations.contains("modules:enable:com.example.app1"))
-		assertTrue(env.rebootPending.value)
-		val e = runBlocking { env.audit.entries() }.single()
-		assertEquals("enable module", e.action); assertEquals("com.example.app1", e.target)
-	}
-
-	@Test fun failedToggleShowsMessageAndNoReboot() {
-		val (vm, env) = vm()
-		vm.setEnabled("not a package", true)
-		eventually { vm.state.ready().message != null }
-		assertFalse(env.rebootPending.value)
-		assertFalse(runBlocking { env.audit.entries() }.single().ok)
-	}
-
-	@Test fun searchFiltersByLabelAndPackage() {
-		val (vm, _) = vm()
-		vm.setQuery("Quiet")
-		assertEquals(listOf("com.example.app4"), vm.state.ready().items.map { it.packageName })
-	}
-
-	@Test fun unsupportedFrameworkIsAnError() {
-		val (vm, _) = vm(FakeFramework(setOf(FrameworkCapability.LOG_READ)))
-		assertTrue(vm.state.value is Loadable.Error)
-	}
-}
-
 class LogsAndSettingsViewModelTest {
 	@Test fun searchFiltersLinesAndKeepsTotal() {
 		val vm = XposedLogsViewModel(Fixtures.env(), Fixtures.inline())

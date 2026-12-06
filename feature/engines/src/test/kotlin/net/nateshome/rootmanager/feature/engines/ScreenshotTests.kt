@@ -51,7 +51,7 @@ private fun card(
 		tested = tested,
 		installedTested = TestedRange.of(version, tested),
 		latestTested = release?.let { TestedRange.of(it.version, tested) } ?: TestedState.UNKNOWN,
-		canUpdate = true, canManage = entry.kind == PluginKind.ENGINE
+		canUpdate = true, canManage = true
 	)
 }
 
@@ -93,7 +93,8 @@ abstract class EnginesScreenshots(private val device: String) {
 	private fun overview(dark: Boolean) = shoot("overview", dark) {
 		EnginesScreen(
 			Loadable.Ready(listOf(card(magiskEntry, "31.1", "31.1", facts = magiskFacts), card(vectorEntry, "2.2", "2.2", facts = vectorFacts, health = healthy))),
-			NOW
+			NOW,
+			actions = OverviewActions(onOpenFrameworkLogs = {}, onOpenFrameworkSettings = {})
 		)
 	}
 
@@ -124,6 +125,21 @@ abstract class EnginesScreenshots(private val device: String) {
 		)
 	}
 
+	private fun vectorOverview(dark: Boolean) = shoot("vector-overview", dark) {
+		EnginesScreen(
+			Loadable.Ready(listOf(card(vectorEntry, "2.1", "2.2", facts = vectorFacts, health = healthy))),
+			NOW,
+			actions = OverviewActions(onOpenFrameworkLogs = {}, onOpenFrameworkSettings = {})
+		)
+	}
+
+	private fun vectorPackage(dark: Boolean) = shoot("vector-package", dark) {
+		val r = releaseOf(vectorEntry, "2.2")
+		PackageScreen(
+			Page.Package(card(vectorEntry, "2.2", "2.2", facts = vectorFacts, health = healthy), r, listOf(r, releaseOf(vectorEntry, "2.1")), DownloadState.Ready("/cache/${r.asset.name}", verification), InstallChoices(), null)
+		)
+	}
+
 	private fun d4Confirm(dark: Boolean) = shoot("d4-confirm", dark) {
 		BootWriteScreen(confirmPage(WriteOp.DIRECT, releaseOf(magiskEntry, "31.2"), backup = false))
 	}
@@ -148,6 +164,10 @@ abstract class EnginesScreenshots(private val device: String) {
 	@Test fun updateAvailable_dark() = updateAvailable(true)
 	@Test fun beyondTested_light() = beyondTested(false)
 	@Test fun beyondTested_dark() = beyondTested(true)
+	@Test fun vectorOverview_light() = vectorOverview(false)
+	@Test fun vectorOverview_dark() = vectorOverview(true)
+	@Test fun vectorPackage_light() = vectorPackage(false)
+	@Test fun vectorPackage_dark() = vectorPackage(true)
 	@Test fun package_light() = packagePage(false)
 	@Test fun package_dark() = packagePage(true)
 	private fun d4Uninstall(dark: Boolean) = shoot("d4-uninstall", dark) {

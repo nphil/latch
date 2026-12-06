@@ -2,6 +2,8 @@ package net.nateshome.rootmanager.feature.discover
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -18,6 +20,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.ui.unit.dp
 import net.nateshome.rootmanager.ui.components.ActionButton
@@ -25,17 +29,34 @@ import net.nateshome.rootmanager.ui.components.ActionStyle
 import net.nateshome.rootmanager.ui.components.Banner
 import net.nateshome.rootmanager.ui.components.BannerKind
 import net.nateshome.rootmanager.ui.components.EmptyState
+import net.nateshome.rootmanager.ui.components.NavRow
+import net.nateshome.rootmanager.ui.components.ScreenHeader
+import net.nateshome.rootmanager.ui.components.SectionCard
 import net.nateshome.rootmanager.ui.components.Space
 import net.nateshome.rootmanager.ui.components.StatusKind
 import net.nateshome.rootmanager.ui.components.StatusPill
 import net.nateshome.rootmanager.ui.components.shortVersion
 import net.nateshome.rootmanager.ui.icons.AppIcons
 
-/** MM-22..MM-26: modules with newer versions, update all, the hand-made queue, and muted modules. */
+/** MM-22..MM-26: modules with newer versions, update all, the hand-made queue, and muted modules; the picked one opens beside it. */
 @Composable
-internal fun QueueScreen(ui: QueueUi, actions: DiscoverActions, onOpen: (String) -> Unit, modifier: Modifier = Modifier) {
+internal fun QueueScreen(ui: QueueUi, actions: DiscoverActions, modifier: Modifier = Modifier) {
+	val placeholder = PanePlaceholder("Pick an update", AppIcons.Download)
+	PaneHost(
+		selected = ui.selectedId, onSelect = actions.onSelectUpdate, placeholder = placeholder,
+		list = { open -> QueueList(ui, open, actions) },
+		detail = { _, onBack ->
+			val row = ui.selected
+			if (row == null) Placeholder(placeholder) else UpdateDetail(row, ui, actions, onBack)
+		},
+		modifier = modifier
+	)
+}
+
+@Composable
+private fun QueueList(ui: QueueUi, open: (String) -> Unit, actions: DiscoverActions) {
 	LazyColumn(
-		modifier.fillMaxWidth(),
+		Modifier.fillMaxSize(),
 		contentPadding = PaddingValues(Space.S4),
 		verticalArrangement = Arrangement.spacedBy(Space.S3)
 	) {
@@ -54,18 +75,18 @@ internal fun QueueScreen(ui: QueueUi, actions: DiscoverActions, onOpen: (String)
 			item {
 				GroupHeader("Updates", AppIcons.Download, ui.updates.size, "Update all", enabled = !ui.running && ui.updates.any { !it.blacklisted }, onClick = actions.onUpdateAll)
 			}
-			items(ui.updates, key = { "up:" + it.id }) { QueueItemRow(it, ui.running, actions, onOpen) }
+			items(ui.updates, key = { "up:" + it.id }) { QueueItemRow(it, ui.running, it.id == ui.selectedId, actions, open) }
 		}
 		if (ui.added.isNotEmpty()) {
 			item {
 				GroupHeader("Queued", Glyphs.Queue, ui.added.size, "Install all", enabled = !ui.running && ui.added.any { !it.blacklisted }, onClick = actions.onInstallAdded)
 			}
-			items(ui.added, key = { "add:" + it.id }) { QueueItemRow(it, ui.running, actions, onOpen) }
+			items(ui.added, key = { "add:" + it.id }) { QueueItemRow(it, ui.running, it.id == ui.selectedId, actions, open) }
 		}
 		if (ui.muted.isNotEmpty()) {
 			item { GroupHeader("Muted", Glyphs.Muted, ui.muted.size, null, enabled = false, onClick = {}) }
 			items(ui.muted, key = { "mute:" + it.id }) { row ->
-				TapCard(onClick = { onOpen(row.id) }) {
+				TapCard(selected = row.id == ui.selectedId, onClick = { open(row.id) }) {
 					Row(Modifier.heightIn(min = Space.Target).padding(start = Space.S4, top = Space.S2, bottom = Space.S2, end = Space.S2), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.S3)) {
 						RowText(row, Modifier.weight(1f))
 						ActionButton("Unmute", { actions.onIgnore(row.id, false) }, glyph = AppIcons.Check)
@@ -100,8 +121,8 @@ private fun RowText(row: QueueRow, modifier: Modifier) {
 }
 
 @Composable
-private fun QueueItemRow(row: QueueRow, running: Boolean, actions: DiscoverActions, onOpen: (String) -> Unit) {
-	TapCard(onClick = { onOpen(row.id) }) {
+private fun QueueItemRow(row: QueueRow, running: Boolean, selected: Boolean, actions: DiscoverActions, onOpen: (String) -> Unit) {
+	TapCard(selected = selected, onClick = { onOpen(row.id) }) {
 		Column(Modifier.padding(start = Space.S4, top = Space.S2, bottom = Space.S3, end = Space.S2), verticalArrangement = Arrangement.spacedBy(Space.S2)) {
 			Row(Modifier.heightIn(min = Space.Target), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.S3)) {
 				RowText(row, Modifier.weight(1f))
@@ -114,14 +135,44 @@ private fun QueueItemRow(row: QueueRow, running: Boolean, actions: DiscoverActio
 					GlyphButton(AppIcons.Close, "Remove from queue", { actions.onQueueRemove(row.id) }, enabled = !running)
 				}
 			}
-			when (val p = row.progress) {
-				null, ItemProgress.Waiting -> {}
-				is ItemProgress.Downloading ->
-					if (p.total > 0) LinearProgressIndicator(progress = { (p.done.toFloat() / p.total).coerceIn(0f, 1f) }, Modifier.fillMaxWidth().padding(end = Space.S2))
-					else LinearProgressIndicator(Modifier.fillMaxWidth().padding(end = Space.S2))
-				is ItemProgress.Done -> StatusPill(StatusKind.Ok, if (p.reused) "Ready, already downloaded" else "Ready", glyph = AppIcons.Check)
-				is ItemProgress.Failed -> StatusPill(StatusKind.Bad, p.message, glyph = AppIcons.Close)
-			}
+			ItemProgressView(row.progress, Modifier.padding(end = Space.S2))
+		}
+	}
+}
+
+@Composable
+private fun ItemProgressView(progress: ItemProgress?, modifier: Modifier = Modifier) {
+	when (val p = progress) {
+		null, ItemProgress.Waiting -> {}
+		is ItemProgress.Downloading ->
+			if (p.total > 0) LinearProgressIndicator(progress = { (p.done.toFloat() / p.total).coerceIn(0f, 1f) }, modifier.fillMaxWidth())
+			else LinearProgressIndicator(modifier.fillMaxWidth())
+		is ItemProgress.Done -> StatusPill(StatusKind.Ok, if (p.reused) "Ready, already downloaded" else "Ready", glyph = AppIcons.Check, modifier = modifier)
+		is ItemProgress.Failed -> StatusPill(StatusKind.Bad, p.message, glyph = AppIcons.Close, modifier = modifier)
+	}
+}
+
+/** The picked update: what changes, the one button for it, and that version's changelog. */
+@Composable
+private fun UpdateDetail(row: QueueRow, ui: QueueUi, actions: DiscoverActions, onBack: (() -> Unit)?) {
+	val from = shortVersion(row.installedVersion)
+	val to = shortVersion(row.version.version)
+	val muted = ui.muted.any { it.id == row.id }
+	Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(Space.S4), verticalArrangement = Arrangement.spacedBy(Space.S4)) {
+		ScreenHeader(row.name, onBack = onBack, subtitle = (if (from.isBlank()) to else "$from → $to") + if (row.sourceName.isNotBlank()) " · " + row.sourceName else "")
+		if (row.blacklisted) Banner("On the blacklist: install is off.", kind = BannerKind.Blocked)
+		ItemProgressView(row.progress)
+		when {
+			muted -> ActionButton("Unmute", { actions.onIgnore(row.id, false) }, Modifier.fillMaxWidth(), ActionStyle.Primary, AppIcons.Check)
+			row.kind == QueueKind.UPDATE -> ActionButton("Update to $to", { actions.onUpdateOne(row.id) }, Modifier.fillMaxWidth(), ActionStyle.Primary, AppIcons.Download, enabled = !ui.running && !row.blacklisted)
+			else -> ActionButton("Remove from queue", { actions.onQueueRemove(row.id) }, Modifier.fillMaxWidth(), ActionStyle.Tonal, AppIcons.Close, enabled = !ui.running)
+		}
+		SectionCard { NavRow("Open module", { actions.onOpen(row.id) }, glyph = AppIcons.Discover) }
+		when (val d = ui.changelog) {
+			DocState.None -> {}
+			DocState.Loading -> SectionCard("Changelog") { LinearProgressIndicator(Modifier.fillMaxWidth()) }
+			is DocState.Ready -> SectionCard("Changelog") { MarkdownView(d.blocks, actions.onOpenUrl) }
+			is DocState.Failed -> SectionCard("Changelog") { Text(d.message, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
 		}
 	}
 }

@@ -10,14 +10,10 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -32,83 +28,51 @@ import net.nateshome.rootmanager.core.xposed.LogKind
 import net.nateshome.rootmanager.ui.components.Banner
 import net.nateshome.rootmanager.ui.components.BannerKind
 import net.nateshome.rootmanager.ui.components.ScreenHeader
-import net.nateshome.rootmanager.ui.components.SectionTab
-import net.nateshome.rootmanager.ui.components.SectionTabs
 import net.nateshome.rootmanager.ui.components.Space
 import net.nateshome.rootmanager.ui.components.contentWidth
 import net.nateshome.rootmanager.ui.icons.AppIcons
-import net.nateshome.rootmanager.ui.shell.Destinations
 
-/** The three pages next to the module list. */
-enum class XposedTab { MODULES, LOGS, SETTINGS }
-
-/** The Xposed place of the app shell. */
+/** The Xposed screens this app opens from elsewhere: the scope picker, the logs and the settings. Each is a drill-down with Back. */
 object XposedDestinations {
-	/** The shell destination id this screen fills. */
-	const val ID: String = Destinations.XPOSED
-
-	/**
-	 * Modules, logs and settings, with the scope picker one step in. [openScope] opens the picker
-	 * for that package straight away (Modules' `onOpenScope`); System Back closes it.
-	 */
-	@Composable
-	fun Content(env: XposedEnvironment, modifier: Modifier = Modifier, openScope: String? = null) {
-		var tab by rememberSaveable { mutableStateOf(XposedTab.MODULES) }
-		var scopeFor by rememberSaveable { mutableStateOf(openScope) }
-		LaunchedEffect(openScope) { if (openScope != null) { tab = XposedTab.MODULES; scopeFor = openScope } }
-		val pending by env.rebootPending.collectAsState()
-		val modules = viewModel<XposedModulesViewModel>(key = "rm-xposed-modules", factory = factory { XposedModulesViewModel(env, it) })
-
-		XposedFrame(tab, { scopeFor = null; tab = it }, pending, env.callbacks.onSoftReboot?.let { { env.softReboot() } }, modifier, hideTabs = scopeFor != null) {
-			val pkg = scopeFor
-			when {
-				pkg != null -> ScopePage(env, pkg, onBack = { scopeFor = null; modules.refresh() })
-				tab == XposedTab.MODULES -> {
-					val state by modules.state.collectAsState()
-					XposedModulesContent(
-						state,
-						XposedModulesActions(modules::setEnabled, { scopeFor = it }, modules::setQuery, modules::refresh, modules::dismissMessage),
-					)
-				}
-				tab == XposedTab.LOGS -> LogsPage(env)
-				else -> SettingsPage(env)
-			}
-		}
-	}
-
-	/** The scope picker for [packageName] on its own, for a host that wants no tabs. */
+	/** The scope picker for [packageName] (Modules' `onOpenScope`); Back and System Back call [onBack]. */
 	@Composable
 	fun ScopePicker(env: XposedEnvironment, packageName: String, onBack: () -> Unit, modifier: Modifier = Modifier) {
 		val pending by env.rebootPending.collectAsState()
-		XposedFrame(XposedTab.MODULES, {}, pending, env.callbacks.onSoftReboot?.let { { env.softReboot() } }, modifier, hideTabs = true) {
+		XposedFrame(null, null, pending, env.callbacks.onSoftReboot?.let { { env.softReboot() } }, modifier) {
 			ScopePage(env, packageName, onBack)
 		}
 	}
+
+	/** The framework log, with the saved copy and rotate actions. */
+	@Composable
+	fun Logs(env: XposedEnvironment, onBack: () -> Unit, modifier: Modifier = Modifier) {
+		val pending by env.rebootPending.collectAsState()
+		XposedFrame("Xposed logs", onBack, pending, env.callbacks.onSoftReboot?.let { { env.softReboot() } }, modifier) { LogsPage(env) }
+	}
+
+	/** Framework settings, with backup and restore. */
+	@Composable
+	fun Settings(env: XposedEnvironment, onBack: () -> Unit, modifier: Modifier = Modifier) {
+		val pending by env.rebootPending.collectAsState()
+		XposedFrame("Xposed settings", onBack, pending, env.callbacks.onSoftReboot?.let { { env.softReboot() } }, modifier) { SettingsPage(env) }
+	}
 }
 
-/** Header and section tabs, a reboot banner when a write is waiting, then the page. */
+/** An optional header with Back, a reboot banner when a write is waiting, then the page. */
 @Composable
 internal fun XposedFrame(
-	tab: XposedTab,
-	onTab: (XposedTab) -> Unit,
+	title: String?,
+	onBack: (() -> Unit)?,
 	rebootPending: Boolean,
 	onReboot: (() -> Unit)?,
 	modifier: Modifier = Modifier,
-	hideTabs: Boolean = false,
 	content: @Composable () -> Unit,
 ) {
 	Column(
 		modifier.fillMaxSize().contentWidth().padding(horizontal = Space.S5, vertical = Space.S4),
 		verticalArrangement = Arrangement.spacedBy(Space.S3),
 	) {
-		if (!hideTabs) {
-			ScreenHeader("Xposed")
-			SectionTabs(
-				listOf(SectionTab(XposedTab.MODULES.name, "Modules"), SectionTab(XposedTab.LOGS.name, "Logs"), SectionTab(XposedTab.SETTINGS.name, "Settings")),
-				tab.name,
-				{ onTab(XposedTab.valueOf(it)) },
-			)
-		}
+		if (title != null) ScreenHeader(title, onBack = onBack)
 		if (rebootPending) {
 			Banner(
 				"Soft reboot to apply", kind = BannerKind.Caution, glyph = AppIcons.Power,

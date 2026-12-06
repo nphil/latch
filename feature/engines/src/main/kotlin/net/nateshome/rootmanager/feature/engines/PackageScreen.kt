@@ -79,7 +79,7 @@ fun PackageScreen(page: Page.Package, modifier: Modifier = Modifier, actions: Pa
 				"Install ${card.name} ${page.release.version}", actions.onInstallModule,
 				Modifier.fillMaxWidth(), ActionStyle.Primary, AppIcons.Download, enabled = ready != null
 			)
-		} else if (card.canManage) {
+		} else if (card.isBootManaged) {
 			EngineTools(page, ready != null, actions)
 		}
 	}

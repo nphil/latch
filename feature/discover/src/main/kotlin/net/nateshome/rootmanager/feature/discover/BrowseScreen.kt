@@ -46,50 +46,20 @@ import net.nateshome.rootmanager.ui.components.StatusPill
 import net.nateshome.rootmanager.ui.components.shortVersion
 import net.nateshome.rootmanager.ui.icons.AppIcons
 
-/** Screen width from which the list and the module page sit side by side. */
-internal val WIDE = 720.dp
-
 /** MM-06..MM-11: browse and search across repositories; the module page is the detail pane. */
 @Composable
-internal fun BrowseScreen(
-	ui: BrowseUi,
-	page: ModulePageUi?,
-	actions: DiscoverActions,
-	onGoRepos: () -> Unit,
-	header: @Composable () -> Unit,
-	modifier: Modifier = Modifier
-) {
-	BoxWithConstraints(modifier.fillMaxSize()) {
-		val wide = maxWidth >= WIDE
-		BackHandler(enabled = page != null && !wide) { actions.onOpen(null) }
-		if (wide) {
-			Row(Modifier.fillMaxSize()) {
-				Column(Modifier.width(this@BoxWithConstraints.maxWidth * 0.42f).fillMaxHeight()) {
-					header()
-					BrowseList(ui, actions, onGoRepos, Modifier.weight(1f).fillMaxWidth())
-				}
-				Box(Modifier.weight(1f).fillMaxHeight()) {
-					if (page == null) {
-						EmptyState("Pick a module", modifier = Modifier.fillMaxSize(), icon = AppIcons.Discover)
-					} else {
-						ModulePage(page, actions, onBack = null)
-					}
-				}
-			}
-		} else if (page != null) {
-			ModulePage(page, actions, onBack = { actions.onOpen(null) })
-		} else {
-			Column(Modifier.fillMaxSize()) {
-				header()
-				BrowseList(ui, actions, onGoRepos, Modifier.weight(1f).fillMaxWidth())
-			}
-		}
-	}
+internal fun BrowseScreen(ui: BrowseUi, page: ModulePageUi?, actions: DiscoverActions, onGoRepos: () -> Unit, modifier: Modifier = Modifier) {
+	PaneHost(
+		selected = ui.selectedId, onSelect = actions.onOpen, placeholder = PanePlaceholder("Pick a module", AppIcons.Discover),
+		list = { open -> BrowseList(ui, open, actions, onGoRepos) },
+		detail = { _, onBack -> if (page == null) Placeholder(PanePlaceholder("Pick a module", AppIcons.Discover)) else ModulePage(page, actions, onBack) },
+		modifier = modifier
+	)
 }
 
 @Composable
-private fun BrowseList(ui: BrowseUi, actions: DiscoverActions, onGoRepos: () -> Unit, modifier: Modifier = Modifier) {
-	LazyColumn(modifier, contentPadding = PaddingValues(Space.S4), verticalArrangement = Arrangement.spacedBy(Space.S3)) {
+private fun BrowseList(ui: BrowseUi, open: (String) -> Unit, actions: DiscoverActions, onGoRepos: () -> Unit) {
+	LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(Space.S4), verticalArrangement = Arrangement.spacedBy(Space.S3)) {
 		if (ui.refreshing) item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
 		item { SearchField(ui.query, actions.onQuery) }
 		if (ui.repoChoices.size > 1) item { RepoChips(ui, actions) }
@@ -109,7 +79,7 @@ private fun BrowseList(ui: BrowseUi, actions: DiscoverActions, onGoRepos: () -> 
 			item { EmptyState("Nothing found", icon = AppIcons.Discover) }
 		}
 		items(ui.entries, key = { it.repoUrl + "|" + it.id }) { e ->
-			DiscoverRow(e, ui.prefs, selected = e.id == ui.selectedId, onClick = { actions.onOpen(e.id) })
+			DiscoverRow(e, ui.prefs, selected = e.id == ui.selectedId, onClick = { open(e.id) })
 		}
 	}
 }

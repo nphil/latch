@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -56,6 +57,8 @@ fun ModuleRow(
 	modifier: Modifier = Modifier,
 	badges: List<RowBadge> = emptyList(),
 	selected: Boolean = false,
+	/** Non-null while picking rows: a checkbox replaces the icon and the switch is hidden. */
+	checked: Boolean? = null,
 	onClick: () -> Unit = {}
 ) {
 	val colors = MaterialTheme.colorScheme
@@ -68,15 +71,19 @@ fun ModuleRow(
 		Row(
 			Modifier
 				.fillMaxWidth()
-				.clickable(role = Role.Button, onClick = onClick)
+				.clickable(role = if (checked != null) Role.Checkbox else Role.Button, onClick = onClick)
 				.heightIn(min = 112.dp)
 				.padding(Space.S4),
 			horizontalArrangement = Arrangement.spacedBy(Space.S4),
 			verticalAlignment = Alignment.CenterVertically
 		) {
-			Surface(shape = CircleShape, color = colors.primaryContainer, modifier = Modifier.size(44.dp)) {
-				Box(contentAlignment = Alignment.Center) {
-					Icon(AppIcons.Modules, null, Modifier.size(22.dp), tint = colors.onPrimaryContainer)
+			if (checked != null) {
+				Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) { Checkbox(checked = checked, onCheckedChange = null) }
+			} else {
+				Surface(shape = CircleShape, color = colors.primaryContainer, modifier = Modifier.size(44.dp)) {
+					Box(contentAlignment = Alignment.Center) {
+						Icon(AppIcons.Modules, null, Modifier.size(22.dp), tint = colors.onPrimaryContainer)
+					}
 				}
 			}
 			Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.S1)) {
@@ -97,11 +104,13 @@ fun ModuleRow(
 				}
 				Text(description.ifBlank { " " }, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
 			}
-			Switch(
-				checked = enabled,
-				onCheckedChange = onEnabledChange,
-				modifier = Modifier.semantics { contentDescription = name }
-			)
+			if (checked == null) {
+				Switch(
+					checked = enabled,
+					onCheckedChange = onEnabledChange,
+					modifier = Modifier.semantics { contentDescription = name }
+				)
+			}
 		}
 	}
 }

@@ -21,6 +21,10 @@ Material 3 with Material You colour on by default (`AppTheme`); only public M3 A
 | Console output | `ConsoleView` (tinted surface, not black) |
 | Wide screens | `Modifier.contentWidth()` caps single-column content at 840dp, centred. List-detail stays two panes; the selected row has a primary border. |
 
+## Motion
+One system, `Motion` (M3 motion, emphasized easing, 250 ms; Compose follows the system animator scale, so 0 = none). Top-level switch (bar or rail) = `fadeThrough`; opening a deeper place = `sharedAxisX` forward; Back = the same slide reversed, driven by the predictive back gesture.
+Never hard-cut between screens: wrap any page switch in `AnimatedContent` with `Motion.drill` (depth decides direction), and keep scroll and selection with `rememberSaveable` or `SaveableStateProvider`.
+
 ## Shell and checks
 Screens are stateless composables taking core models. Compact: one pane and a bottom bar (labels hide above 130% text). Wide: rail and list-detail (`AdaptiveShell`). Every screen gets Roborazzi snapshots: phone 412x915 and tablets 1358x906 and 906x1358, light and dark, plus 200% font in light. Run `:ui:recordRoborazziDebug` and look at the PNGs.
 

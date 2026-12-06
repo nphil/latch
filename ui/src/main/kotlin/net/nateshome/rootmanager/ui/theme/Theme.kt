@@ -26,10 +26,6 @@ val LocalStatusColors: ProvidableCompositionLocal<StatusColors> =
 val MaterialTheme.status: StatusColors
 	@Composable get() = LocalStatusColors.current
 
-/** Gradient stops of the ambient wash every screen sits on. */
-val LocalBackdropColors: ProvidableCompositionLocal<List<Color>> =
-	staticCompositionLocalOf { emptyList() }
-
 /**
  * Material 3 theme in the Expressive style: round shapes, bold weights and springy motion
  * ([AppMotion]). The pinned material3 1.4.0 keeps the official Expressive APIs internal, so
@@ -62,21 +58,8 @@ fun AppTheme(
 		}
 	}
 
-	val backdrop: List<Color> = remember(scheme, useDynamic, paletteId, seedColor, dark) {
-		if (useDynamic) {
-			listOf(
-				lerp(scheme.background, scheme.primaryContainer, if (dark) 0.35f else 0.55f).copy(alpha = 1f),
-				lerp(scheme.background, scheme.tertiaryContainer, if (dark) 0.12f else 0.25f).copy(alpha = 1f),
-				scheme.background
-			)
-		} else {
-			backdropColors(paletteById(paletteId, seedColor).let { if (dark) it.dark else it.light }, dark)
-		}
-	}
-
 	CompositionLocalProvider(
-		LocalStatusColors provides if (dark) StatusColors.Dark else StatusColors.Light,
-		LocalBackdropColors provides backdrop
+		LocalStatusColors provides if (dark) StatusColors.Dark else StatusColors.Light
 	) {
 		MaterialTheme(
 			colorScheme = scheme,

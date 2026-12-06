@@ -13,7 +13,8 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import com.github.takahirom.roborazzi.captureRoboImage
-import net.nateshome.rootmanager.ui.components.Backdrop
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import net.nateshome.rootmanager.ui.shell.AdaptiveShell
 import net.nateshome.rootmanager.ui.shell.Destinations
 import net.nateshome.rootmanager.ui.theme.AppTheme
@@ -55,7 +56,7 @@ fun InShell(selected: String, content: @Composable () -> Unit) {
 /** The Ask window floated over a dimmed backdrop, as the Ask activity shows it. */
 @Composable
 fun AskStage(content: @Composable () -> Unit) {
-	Backdrop {
+	Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
 		Box(Modifier.fillMaxSize().padding(16.dp), contentAlignment = Alignment.Center) { content() }
 	}
 }

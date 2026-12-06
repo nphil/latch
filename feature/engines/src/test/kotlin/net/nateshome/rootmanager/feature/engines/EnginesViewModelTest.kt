@@ -98,6 +98,18 @@ class EnginesViewModelTest {
 		assertFalse(v.card("magisk").canManage)
 		assertFalse(v.card("magisk").canUpdate)
 		assertTrue(v.card("vector").canUpdate)
+		assertTrue(v.card("vector").canManage)
+	}
+
+	@Test fun `vector offers install and repair, with no boot tools, whenever the engine installs modules`() {
+		val v = vm(engine = FakeEngine(capabilities = setOf(Capability.MODULE_INSTALL)))
+		v.openPackage("vector", update = false)
+		v.sync()
+		val p = v.page() as Page.Package
+		assertEquals("2.2", p.release?.version)
+		assertEquals(null, p.target)
+		val none = vm(engine = FakeEngine(capabilities = emptySet()))
+		assertFalse(none.card("vector").canManage)
 	}
 
 	// ---- package page ----

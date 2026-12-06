@@ -2,6 +2,8 @@ package net.nateshome.rootmanager.feature.root
 
 import net.nateshome.rootmanager.core.apps.InstalledApps
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -11,6 +13,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.viewmodel.compose.viewModel
+import net.nateshome.rootmanager.ui.theme.Motion
 import net.nateshome.rootmanager.core.data.AuditLog
 import net.nateshome.rootmanager.core.engine.RootEngine
 import net.nateshome.rootmanager.ui.shell.Destinations
@@ -52,12 +55,18 @@ object RootDestinations {
 		LaunchedEffect(section) { if (section != RootSection.ROOT) openUid = null }
 		BackHandler(enabled = section != RootSection.ROOT) { section = RootSection.ROOT }
 		val back = { section = RootSection.ROOT }
-		when (section) {
+		val offsetPx = Motion.rememberAxisOffset()
+		// The list slides out as a section slides in; Back reverses it.
+		AnimatedContent(
+			section, modifier,
+			transitionSpec = { with(Motion) { drill({ if (it == RootSection.ROOT) 0 else 1 }, offsetPx) } },
+			label = "root section"
+		) { shown -> when (shown) {
 			RootSection.ROOT -> {
 				val vm = viewModel<RootViewModel>(key = "rm-root", factory = RootViewModel.factory(env.engine, env.audit, env.apps, env.clockMillis, env.authenticate))
 				val state by vm.state.collectAsState()
 				RootScreen(
-					state, modifier, initialSelectedUid = openUid, actions =
+					state, Modifier.fillMaxSize(), initialSelectedUid = openUid, actions =
 					RootActions(
 						onAllow = vm::setAllowed, onRestrict = vm::setRestricted, onExpiry = vm::setExpiry,
 						onLogging = vm::setLogging, onNotify = vm::setNotify, onRevoke = vm::revoke,
@@ -71,13 +80,13 @@ object RootDestinations {
 			RootSection.PICKER -> {
 				val vm = viewModel<GrantPickerViewModel>(key = "rm-root-picker", factory = GrantPickerViewModel.factory(env.engine, env.audit, env.apps, env.clockMillis, env.authenticate))
 				val state by vm.state.collectAsState()
-				GrantPickerScreen(state, modifier, PickerActions(vm::setQuery, vm::setShowSystem, { vm.grant(it, back) }, back))
+				GrantPickerScreen(state, Modifier.fillMaxSize(), PickerActions(vm::setQuery, vm::setShowSystem, { vm.grant(it, back) }, back))
 			}
 			RootSection.DENYLIST -> {
 				val vm = viewModel<DenyListViewModel>(key = "rm-root-deny", factory = DenyListViewModel.factory(env.engine, env.audit, env.apps, env.clockMillis))
 				val state by vm.state.collectAsState()
 				DenyListScreen(
-					state, modifier,
+					state, Modifier.fillMaxSize(),
 					DenyActions(vm::setQuery, vm::setShowSystem, vm::setShowCore, vm::setSort, vm::setReverse, vm::setApp, vm::setProcess, vm::refresh, back)
 				)
 			}
@@ -85,7 +94,7 @@ object RootDestinations {
 				val vm = viewModel<SettingsViewModel>(key = "rm-root-settings", factory = SettingsViewModel.factory(env.engine, env.audit, env.clockMillis))
 				val state by vm.state.collectAsState()
 				EngineSettingsScreen(
-					state, modifier,
+					state, Modifier.fillMaxSize(),
 					SettingsActions(
 						vm::setZygisk, vm::setDenylistEnforced, vm::setRootAccess, vm::setMultiuser, vm::setMountNamespace,
 						vm::setRestrictNew, vm::setSuNotification, vm::createHosts, vm::reboot, vm::refresh, back
@@ -96,10 +105,10 @@ object RootDestinations {
 				val vm = viewModel<LogsViewModel>(key = "rm-root-logs", factory = LogsViewModel.factory(env.engine, env.audit, env.clockMillis))
 				val state by vm.state.collectAsState()
 				LogsScreen(
-					state, modifier,
+					state, Modifier.fillMaxSize(),
 					LogsActions(vm::select, { env.saveText(vm.exportName(), vm.exportText()) }, vm::clear, vm::refresh, back)
 				)
 			}
-		}
+		} }
 	}
 }

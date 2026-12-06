@@ -10,17 +10,18 @@ import java.net.URLDecoder
 /** A place in the app: a [dest] from [Dest] and an optional [arg] (a uid, module id, package or tab). */
 data class Route(val dest: String, val arg: String? = null)
 
-/** Every destination a deep link can name. The five tabs come from the shell; the rest open over their parent tab. */
+/** Every destination a deep link can name. The four tabs come from the shell; the rest open over their parent tab. */
 object Dest {
 	const val HOME = Destinations.HOME
 	const val ROOT = Destinations.ROOT
 	const val MODULES = Destinations.MODULES
-	const val XPOSED = Destinations.XPOSED
 	const val SETTINGS = Destinations.SETTINGS
 	const val DISCOVER = Destinations.DISCOVER
 	const val ENGINES = Destinations.ENGINES
 	const val DENYLIST = "denylist"
 	const val SCOPE = "scope"
+	const val XPOSED_LOGS = "xposed-logs"
+	const val XPOSED_SETTINGS = "xposed-settings"
 	const val SETUP = "setup"
 	const val AUDIT = "audit"
 	const val ASK_PREVIEW = "ask-preview"
@@ -28,11 +29,17 @@ object Dest {
 
 	/** The tab a destination sits under: what the shell highlights and where Back leads. */
 	fun parentTab(dest: String): String = when (dest) {
-		HOME, ENGINES -> HOME
+		HOME, ENGINES, XPOSED_LOGS, XPOSED_SETTINGS -> HOME
 		ROOT, DENYLIST -> ROOT
-		MODULES, DISCOVER -> MODULES
-		XPOSED, SCOPE -> XPOSED
+		MODULES, DISCOVER, SCOPE -> MODULES
 		else -> SETTINGS
+	}
+
+	/** How many steps in a place sits: tabs 0, what opens from a tab 1, what opens from that 2. Decides slide direction. */
+	fun depth(dest: String): Int = when (dest) {
+		XPOSED_LOGS, XPOSED_SETTINGS -> 2
+		ENGINES, DISCOVER, SCOPE, DENYLIST, SETUP, AUDIT, ASK_PREVIEW -> 1
+		else -> 0
 	}
 
 	fun isTab(dest: String): Boolean = dest in Destinations.all.map { it.id }
@@ -47,10 +54,11 @@ object DeepLink {
 	/** The route a link names, or null for anything that is not a destination with a valid argument. */
 	fun parse(link: String?): Route? {
 		val match = shape.matchEntire(link?.trim().orEmpty()) ?: return null
-		val dest = match.groupValues[1]
+		// `xposed` is the old tab; the framework now lives on the Engines screen.
+		val dest = match.groupValues[1].let { if (it == "xposed") Dest.ENGINES else it }
 		val arg = match.groupValues[2].takeIf { it.isNotEmpty() }?.let { runCatching { URLDecoder.decode(it, "UTF-8") }.getOrNull() ?: return null }
 		val valid = when (dest) {
-			Dest.HOME, Dest.XPOSED, Dest.SETTINGS, Dest.ENGINES, Dest.DENYLIST, Dest.SETUP, Dest.AUDIT, Dest.ASK_PREVIEW -> arg == null
+			Dest.HOME, Dest.SETTINGS, Dest.ENGINES, Dest.XPOSED_LOGS, Dest.XPOSED_SETTINGS, Dest.DENYLIST, Dest.SETUP, Dest.AUDIT, Dest.ASK_PREVIEW -> arg == null
 			Dest.ROOT -> arg == null || arg.toIntOrNull()?.let { it >= 0 } == true
 			Dest.MODULES -> arg == null || Quote.isValidModuleId(arg)
 			Dest.SCOPE -> arg != null && Quote.isValidPackageName(arg)
@@ -72,6 +80,9 @@ class Navigator {
 	private val back = ArrayDeque<Route>()
 
 	val canGoBack: Boolean get() = back.isNotEmpty()
+
+	/** Where Back would lead. */
+	val previous: Route? get() = back.lastOrNull()
 
 	/** Switches tab: no history. */
 	fun selectTab(id: String) {

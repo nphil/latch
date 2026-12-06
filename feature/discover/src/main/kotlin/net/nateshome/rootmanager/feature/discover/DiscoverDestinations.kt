@@ -2,6 +2,7 @@ package net.nateshome.rootmanager.feature.discover
 
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -11,14 +12,23 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.adaptive.ExperimentalMaterial3AdaptiveApi
+import androidx.compose.material3.adaptive.currentWindowAdaptiveInfo
+import androidx.compose.material3.adaptive.layout.calculatePaneScaffoldDirective
 import net.nateshome.rootmanager.ui.components.Banner
 import net.nateshome.rootmanager.ui.components.HeaderAction
 import net.nateshome.rootmanager.ui.components.ScreenHeader
 import net.nateshome.rootmanager.ui.components.SectionTab
 import net.nateshome.rootmanager.ui.components.SectionTabs
 import net.nateshome.rootmanager.ui.components.Space
-import net.nateshome.rootmanager.ui.components.contentWidth
 import net.nateshome.rootmanager.ui.icons.AppIcons
 
 /** Everything the screens can ask for. The defaults do nothing so a screenshot test sets only what it shows. */
@@ -36,6 +46,8 @@ class DiscoverActions(
 	val onBlacklistAlerts: (Boolean) -> Unit = {},
 	val onOpenUrl: (String) -> Unit = {},
 	val onOpen: (String?) -> Unit = {},
+	val onSelectRepo: (String?) -> Unit = {},
+	val onSelectUpdate: (String?) -> Unit = {},
 	val onShowChangelog: (VersionItem) -> Unit = {},
 	val onHideChangelog: () -> Unit = {},
 	val onIgnore: (id: String, ignored: Boolean) -> Unit = { _, _ -> },
@@ -82,6 +94,8 @@ object DiscoverDestinations {
 			onCloseCatalogue = vm::closeCatalogue,
 			onBlacklistAlerts = vm::setBlacklistAlerts,
 			onOpenUrl = vm::openUrl,
+			onSelectRepo = vm::selectRepo,
+			onSelectUpdate = vm::selectUpdate,
 			onOpen = {
 				vm.open(it)
 				if (it != null) tab = DiscoverTab.BROWSE
@@ -107,6 +121,7 @@ object DiscoverDestinations {
 
 /** The tab strip and the tab shown. Stateless; [DiscoverDestinations.Content] feeds it. */
 @Composable
+@OptIn(ExperimentalMaterial3AdaptiveApi::class)
 internal fun DiscoverContent(
 	tab: DiscoverTab,
 	onTab: (DiscoverTab) -> Unit,
@@ -120,40 +135,54 @@ internal fun DiscoverContent(
 	xactions: XposedActions,
 	modifier: Modifier = Modifier
 ) {
-	// One header for every tab: the title, the tab's own actions, the tab strip and any message.
-	val header: @Composable () -> Unit = {
-		ScreenHeader("Discover", Modifier.padding(horizontal = Space.S4), actions = {
-			when (tab) {
-				DiscoverTab.BROWSE -> {
-					HeaderAction(AppIcons.Refresh, "Refresh", { actions.onRefresh(true) })
-					ViewMenu(browse.prefs, actions)
-				}
-				DiscoverTab.REPOS -> {}
-				DiscoverTab.UPDATES -> HeaderAction(AppIcons.Refresh, "Check now", { actions.onRefresh(true) }, enabled = !queue.checking)
-				DiscoverTab.XPOSED -> {
-					HeaderAction(AppIcons.Refresh, "Reload", xactions.onReload, enabled = !xposed.loading)
-					XposedSortMenu(xposed.sort, xactions)
+	// Wide screens keep the header over both panes; a narrow screen hides it while a detail is open.
+	val wide = calculatePaneScaffoldDirective(currentWindowAdaptiveInfo()).maxHorizontalPartitions > 1
+	val detailOpen = when (tab) {
+		DiscoverTab.BROWSE -> browse.selectedId != null
+		DiscoverTab.REPOS -> repos.selectedUrl != null
+		DiscoverTab.UPDATES -> queue.selectedId != null
+		DiscoverTab.XPOSED -> xposed.selectedPackage != null
+	}
+	Column(modifier.fillMaxSize()) {
+		AnimatedVisibility(wide || !detailOpen) {
+			Column {
+				ScreenHeader("Discover", Modifier.padding(horizontal = Space.S4), actions = {
+					when (tab) {
+						DiscoverTab.BROWSE -> {
+							HeaderAction(AppIcons.Refresh, "Refresh", { actions.onRefresh(true) })
+							ViewMenu(browse.prefs, actions)
+						}
+						DiscoverTab.REPOS -> {}
+						DiscoverTab.UPDATES -> HeaderAction(AppIcons.Refresh, "Check now", { actions.onRefresh(true) }, enabled = !queue.checking)
+						DiscoverTab.XPOSED -> {
+							HeaderAction(AppIcons.Refresh, "Reload", xactions.onReload, enabled = !xposed.loading)
+							XposedSortMenu(xposed.sort, xactions)
+						}
+					}
+				})
+				SectionTabs(
+					DiscoverTab.entries.map { t -> SectionTab(t.name, t.label(), badge = if (t == DiscoverTab.UPDATES && queue.updates.isNotEmpty()) queue.updates.size.toString() else null) },
+					tab.name, { id -> onTab(DiscoverTab.valueOf(id)) }
+				)
+				if (message != null) {
+					Banner(message, Modifier.padding(horizontal = Space.S4, vertical = Space.S2), actionLabel = "OK", onAction = actions.onDismissMessage)
 				}
 			}
-		})
-		SectionTabs(
-			DiscoverTab.entries.map { t -> SectionTab(t.name, t.label(), badge = if (t == DiscoverTab.UPDATES && queue.updates.isNotEmpty()) queue.updates.size.toString() else null) },
-			tab.name, { id -> onTab(DiscoverTab.valueOf(id)) }
-		)
-		if (message != null) {
-			Banner(message, Modifier.padding(horizontal = Space.S4, vertical = Space.S2), actionLabel = "OK", onAction = actions.onDismissMessage)
 		}
-	}
-	when (tab) {
-		DiscoverTab.BROWSE -> BrowseScreen(browse, page, actions, onGoRepos = { onTab(DiscoverTab.REPOS) }, header = header, modifier = modifier)
-		DiscoverTab.XPOSED -> XposedStoreScreen(xposed, xactions, header, modifier)
-		DiscoverTab.REPOS -> Column(modifier.fillMaxSize().contentWidth()) {
-			header()
-			ReposScreen(repos, actions, Modifier.weight(1f))
-		}
-		DiscoverTab.UPDATES -> Column(modifier.fillMaxSize().contentWidth()) {
-			header()
-			QueueScreen(queue, actions, onOpen = actions.onOpen, modifier = Modifier.weight(1f))
+		// Only the content changes between tabs: a short fade through, header and tabs stay put.
+		AnimatedContent(
+			tab, Modifier.weight(1f).fillMaxWidth(),
+			transitionSpec = {
+				(fadeIn(tween(140, delayMillis = 60)) + scaleIn(tween(200), initialScale = 0.96f)) togetherWith fadeOut(tween(60))
+			},
+			label = "discover tab"
+		) { t ->
+			when (t) {
+				DiscoverTab.BROWSE -> BrowseScreen(browse, page, actions, onGoRepos = { onTab(DiscoverTab.REPOS) })
+				DiscoverTab.REPOS -> ReposScreen(repos, actions)
+				DiscoverTab.UPDATES -> QueueScreen(queue, actions)
+				DiscoverTab.XPOSED -> XposedStoreScreen(xposed, xactions)
+			}
 		}
 	}
 }

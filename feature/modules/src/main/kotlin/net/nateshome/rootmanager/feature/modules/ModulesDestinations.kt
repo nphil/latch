@@ -77,6 +77,8 @@ object ModulesDestinations {
 				onPinUpdates = viewModel::setPinUpdates,
 				onPinEnabled = viewModel::setPinEnabled,
 				onToggleSelect = viewModel::toggleSelect,
+				onTapRow = viewModel::tapRow,
+				onSelectAll = viewModel::selectAll,
 				onClearSelection = viewModel::clearSelection,
 				onBulkEnable = viewModel::setSelectedEnabled,
 				onSaveLog = { saver.launch(viewModel.logFileName()) },

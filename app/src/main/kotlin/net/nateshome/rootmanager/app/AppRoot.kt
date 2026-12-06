@@ -3,10 +3,21 @@ package net.nateshome.rootmanager.app
 import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
-import androidx.activity.compose.BackHandler
+import androidx.activity.compose.PredictiveBackHandler
+import androidx.compose.animation.core.SeekableTransitionState
+import androidx.compose.animation.core.rememberTransition
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
+import kotlin.coroutines.cancellation.CancellationException
+import net.nateshome.rootmanager.ui.theme.Motion
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.key
@@ -41,7 +52,6 @@ import net.nateshome.rootmanager.feature.modules.ModulesDestinations
 import net.nateshome.rootmanager.feature.root.RootDestinations
 import net.nateshome.rootmanager.feature.root.RootSection
 import net.nateshome.rootmanager.feature.xposed.XposedDestinations
-import net.nateshome.rootmanager.ui.components.Backdrop
 import net.nateshome.rootmanager.ui.screens.AskPhase
 import net.nateshome.rootmanager.ui.screens.AskRequest
 import net.nateshome.rootmanager.ui.screens.AskWindow
@@ -53,28 +63,65 @@ import net.nateshome.rootmanager.ui.shell.Destinations
 fun AppRoot(graph: AppGraph) {
 	val nav = graph.navigator
 	val route = nav.route
-	BackHandler(enabled = nav.canGoBack) { nav.back() }
-	AdaptiveShell(Destinations.all, Dest.parentTab(route.dest), onSelect = nav::selectTab, Modifier.fillMaxSize()) {
-		val fill = Modifier.fillMaxSize()
-		when (route.dest) {
-			Dest.HOME -> HomePage(graph, fill)
-			Dest.ROOT, Dest.DENYLIST -> key(route) {
-				RootDestinations.Content(
-					graph.rootEnv, fill,
-					initialUid = route.arg?.toIntOrNull(),
-					initialScreen = if (route.dest == Dest.DENYLIST) RootSection.DENYLIST else RootSection.ROOT
-				)
-			}
-			Dest.MODULES -> key(route) { ModulesDestinations.Content(graph.modules, fill, initialKey = route.arg) }
-			Dest.XPOSED -> XposedDestinations.Content(graph.xposedEnv, fill)
-			Dest.SCOPE -> XposedDestinations.Content(graph.xposedEnv, fill, openScope = route.arg)
-			Dest.DISCOVER -> DiscoverDestinations.Content(graph.discover, fill, initialTab = discoverTab(route.arg))
-			Dest.ENGINES -> EnginesDestinations.Content(graph.enginesEnv, fill)
-			Dest.SETUP -> SetupPage(graph, fill)
-			Dest.AUDIT -> AuditPage(graph, fill)
-			Dest.ASK_PREVIEW -> AskPreview(fill)
-			else -> SettingsPage(graph, fill)
+	val seek = remember { SeekableTransitionState(route) }
+	// A normal navigation animates to the new route; a predictive back gesture below drives it by hand.
+	LaunchedEffect(route) { if (seek.targetState != route) seek.animateTo(route) }
+	val transition = rememberTransition(seek, label = "route")
+	PredictiveBackHandler(enabled = nav.canGoBack) { progress ->
+		val previous = nav.previous ?: return@PredictiveBackHandler
+		try {
+			progress.collect { seek.seekTo(it.progress, previous) }
+			seek.animateTo(previous)
+			nav.back()
+		} catch (e: CancellationException) {
+			withContext(NonCancellable) { seek.animateTo(route) }
+			throw e
 		}
+	}
+	val offsetPx = Motion.rememberAxisOffset()
+	val states = rememberSaveableStateHolder()
+	AdaptiveShell(Destinations.all, Dest.parentTab(route.dest), onSelect = nav::selectTab, Modifier.fillMaxSize()) {
+		transition.AnimatedContent(
+			Modifier.fillMaxSize(),
+			transitionSpec = {
+				val from = initialState
+				val to = targetState
+				if (Dest.parentTab(from.dest) != Dest.parentTab(to.dest)) Motion.fadeThrough() else with(Motion) { drill({ Dest.depth(it.dest) }, offsetPx) }
+			},
+			contentKey = { it.dest + "/" + it.arg }
+		) { r ->
+			// Each place keeps its scroll position and selection while another is on top of it.
+			states.SaveableStateProvider(r.dest + "/" + r.arg) { Screen(graph, r, Modifier.fillMaxSize()) }
+		}
+	}
+}
+
+@Composable
+private fun Screen(graph: AppGraph, route: Route, fill: Modifier) {
+	val nav = graph.navigator
+	when (route.dest) {
+		Dest.HOME -> HomePage(graph, fill)
+		Dest.ROOT, Dest.DENYLIST -> key(route) {
+			RootDestinations.Content(
+				graph.rootEnv, fill,
+				initialUid = route.arg?.toIntOrNull(),
+				initialScreen = if (route.dest == Dest.DENYLIST) RootSection.DENYLIST else RootSection.ROOT
+			)
+		}
+		Dest.MODULES -> key(route) { ModulesDestinations.Content(graph.modules, fill, initialKey = route.arg) }
+		Dest.SCOPE -> XposedDestinations.ScopePicker(graph.xposedEnv, route.arg.orEmpty(), nav::back, fill)
+		Dest.XPOSED_LOGS -> XposedDestinations.Logs(graph.xposedEnv, nav::back, fill)
+		Dest.XPOSED_SETTINGS -> XposedDestinations.Settings(graph.xposedEnv, nav::back, fill)
+		Dest.DISCOVER -> DiscoverDestinations.Content(graph.discover, fill, initialTab = discoverTab(route.arg))
+		Dest.ENGINES -> EnginesDestinations.Content(
+			graph.enginesEnv, fill,
+			onOpenXposedLogs = { nav.open(Dest.XPOSED_LOGS) },
+			onOpenXposedSettings = { nav.open(Dest.XPOSED_SETTINGS) }
+		)
+		Dest.SETUP -> SetupPage(graph, fill)
+		Dest.AUDIT -> AuditPage(graph, fill)
+		Dest.ASK_PREVIEW -> AskPreview(fill)
+		else -> SettingsPage(graph, fill)
 	}
 }
 
@@ -181,7 +228,7 @@ private fun AuditPage(graph: AppGraph, modifier: Modifier) {
 /** The Ask window as it looks, on a sample app. Nothing here changes any grant. */
 @Composable
 private fun AskPreview(modifier: Modifier) {
-	Backdrop(modifier) {
+	Surface(modifier, color = MaterialTheme.colorScheme.surface) {
 		Box(Modifier.fillMaxSize().padding(16.dp), contentAlignment = Alignment.Center) {
 			AskWindow(
 				AskRequest("Sample app", "com.example.sample", 10123), AskPhase.Asking(secondsLeft = 24),

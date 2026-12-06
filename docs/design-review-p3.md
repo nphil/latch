@@ -80,3 +80,11 @@ I read all the light phone and tablet sheets (4 each) and skimmed dark phone she
 - **P2** The scope screen's selected rows are very close in tone to unselected rows. Fix: add a stronger selected-surface tone.
 - **P3** The Ask scrim is nearly black, so the dialog surface barely separates from the background. Fix: raise the dialog surface tone.
 - **P3** The console and log screens use a pure-black background with orange and red text. Fix: use `surfaceContainerLowest`.
+## Nitin's on-device feedback (2026-12-06)
+- Multi-select: "3" header with pink Enable/Disable pills was unclear; selection triggered by single taps. -> contextual top bar "N selected", long-press only.
+- Remove Xposed tab (merged into Modules + Engines).
+- Vector needs Update / Install and repair like Magisk.
+- No gradient backdrop; native Material 3 surfaces.
+- Root request window: one header, aligned single text column, compact.
+- Drop overlay permission check (not needed).
+- Never test or design for 200% text.

@@ -11,6 +11,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import net.nateshome.rootmanager.core.registry.PluginKind
 import net.nateshome.rootmanager.ui.components.ActionButton
 import net.nateshome.rootmanager.ui.components.ActionStyle
 import net.nateshome.rootmanager.ui.components.Banner
@@ -30,7 +31,10 @@ import net.nateshome.rootmanager.ui.icons.AppIcons
 data class OverviewActions(
 	val onUpdate: (PluginCard) -> Unit = {},
 	val onManage: (PluginCard) -> Unit = {},
-	val onRefresh: () -> Unit = {}
+	val onRefresh: () -> Unit = {},
+	/** The framework card's own pages, when the host has them. */
+	val onOpenFrameworkLogs: (() -> Unit)? = null,
+	val onOpenFrameworkSettings: (() -> Unit)? = null
 )
 
 /**
@@ -92,6 +96,10 @@ private fun PluginCardView(card: PluginCard, nowMillis: Long, actions: OverviewA
 		}
 		if (card.canManage) {
 			NavRow("Install and repair", { actions.onManage(card) }, glyph = AppIcons.Settings)
+		}
+		if (card.kind == PluginKind.FRAMEWORK && card.installed) {
+			actions.onOpenFrameworkLogs?.let { NavRow("Logs", it, glyph = AppIcons.Hooks) }
+			actions.onOpenFrameworkSettings?.let { NavRow("Settings", it, glyph = AppIcons.Settings) }
 		}
 	}
 }

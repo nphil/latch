@@ -1,6 +1,18 @@
 package net.nateshome.rootmanager.feature.modules
 
 import androidx.compose.foundation.clickable
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.width
+import androidx.compose.material3.PlainTooltip
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TooltipBox
+import androidx.compose.material3.TooltipDefaults
+import androidx.compose.material3.rememberTooltipState
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -38,9 +50,6 @@ import androidx.compose.material3.adaptive.layout.PaneAdaptedValue
 import androidx.compose.material3.adaptive.layout.ThreePaneScaffoldDestinationItem
 import androidx.compose.material3.adaptive.navigation.NavigableListDetailPaneScaffold
 import androidx.compose.material3.adaptive.navigation.rememberListDetailPaneScaffoldNavigator
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.runtime.Composable
@@ -48,11 +57,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.composed
-import androidx.compose.ui.input.pointer.PointerEventPass
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalViewConfiguration
-import kotlinx.coroutines.withTimeoutOrNull
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -109,6 +113,9 @@ data class ModulesActions(
 	val onPinUpdates: (Boolean) -> Unit = {},
 	val onPinEnabled: (Boolean) -> Unit = {},
 	val onToggleSelect: (String) -> Unit = {},
+	/** A plain tap on a row; true when it was used to pick the row, false when the module should open. */
+	val onTapRow: (String) -> Boolean = { false },
+	val onSelectAll: () -> Unit = {},
 	val onClearSelection: () -> Unit = {},
 	val onBulkEnable: (Boolean) -> Unit = {},
 )
@@ -150,6 +157,9 @@ fun ModulesContent(
 					initialSelectedKey?.let { ThreePaneScaffoldDestinationItem(ListDetailPaneScaffoldRole.Detail, it) },
 				),
 			)
+			// Picking rows ends on Back and when the screen goes away.
+			BackHandler(enabled = data.selecting, onBack = actions.onClearSelection)
+			DisposableEffect(Unit) { onDispose { actions.onClearSelection() } }
 			val selectedKey = navigator.currentDestination?.takeIf { it.pane == ListDetailPaneScaffoldRole.Detail }?.contentKey
 			NavigableListDetailPaneScaffold(
 				navigator = navigator,
@@ -201,13 +211,13 @@ private fun ModuleList(
 		verticalArrangement = Arrangement.spacedBy(Space.S4),
 	) {
 		item {
-			if (data.selecting) SelectionBar(data.selection.size, actions)
+			if (data.selecting) SelectionBar(data, actions)
 			else ScreenHeader("Modules", actions = { SortMenu(data, actions) })
 		}
 		if (data.rebootPending) item { Banner("Reboot to apply", kind = BannerKind.Caution, glyph = AppIcons.Power, actionLabel = "Reboot", onAction = actions.onReboot) }
 		if (data.message != null) item { Banner(data.message, kind = BannerKind.Blocked, actionLabel = "Dismiss", onAction = actions.onDismissMessage) }
 		if (console.jobs.isNotEmpty() && !console.open && console.running) item { Banner("Running", glyph = AppIcons.Play, actionLabel = "Open", onAction = actions.onOpenConsole) }
-		if (data.canInstall || data.canBrowse) item {
+		if (!data.selecting && (data.canInstall || data.canBrowse)) item {
 			EqualButtonRow(
 				*listOfNotNull<@Composable (Modifier) -> Unit>(
 					if (data.canInstall) ({ m -> ActionButton("Install", actions.onInstallFromFile, m, glyph = AppIcons.Plus) }) else null,
@@ -215,7 +225,7 @@ private fun ModuleList(
 				).toTypedArray()
 			)
 		}
-		item { FilterRow(data, actions.onFilter) }
+		if (!data.selecting) item { FilterRow(data, actions.onFilter) }
 		if (data.visible.isEmpty()) {
 			item {
 				if (data.items.isEmpty()) {
@@ -239,33 +249,55 @@ private fun ModuleList(
 				badges = m.badges(),
 				modifier = Modifier.longPress { actions.onToggleSelect(m.key) },
 				selected = if (data.selecting) m.key in data.selection else m.key == selectedKey,
-				onClick = { if (data.selecting) actions.onToggleSelect(m.key) else onOpen(m.key) },
+				checked = if (data.selecting) m.key in data.selection else null,
+				onClick = { if (!actions.onTapRow(m.key)) onOpen(m.key) },
 			)
 		}
 	}
 }
 
-/** Long press that wins over the row's own click: watched first, and the release is swallowed. */
-private fun Modifier.longPress(onLong: () -> Unit): Modifier = composed {
-	val timeout = LocalViewConfiguration.current.longPressTimeoutMillis
-	pointerInput(timeout) {
-		awaitEachGesture {
-			awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-			val up = withTimeoutOrNull(timeout) { waitForUpOrCancellation(PointerEventPass.Initial) }
-			if (up == null) {
-				onLong()
-				waitForUpOrCancellation(PointerEventPass.Initial)?.consume()
+/** Contextual bar while picking rows: close, how many, then turn on, turn off and select all. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SelectionBar(data: ModulesState, actions: ModulesActions) {
+	val colors = MaterialTheme.colorScheme
+	Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large, color = colors.secondaryContainer, contentColor = colors.onSecondaryContainer) {
+		BoxWithConstraints {
+			val labels = maxWidth >= 560.dp
+			Row(
+				Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(horizontal = Space.S2),
+				verticalAlignment = Alignment.CenterVertically,
+				horizontalArrangement = Arrangement.spacedBy(Space.S1),
+			) {
+				IconButton(onClick = actions.onClearSelection) { Icon(AppIcons.Close, "Cancel selection") }
+				Text("${data.selection.size} selected", Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+				if (data.selection.size < data.visible.size) BarAction(AppIcons.SelectAll, "Select all", labels, actions.onSelectAll)
+				BarAction(AppIcons.Check, "Turn on", labels) { actions.onBulkEnable(true) }
+				BarAction(AppIcons.Power, "Turn off", labels) { actions.onBulkEnable(false) }
 			}
 		}
 	}
 }
 
+/** Icon with a tooltip when tight; icon and word when there is room. */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun SelectionBar(count: Int, actions: ModulesActions) {
-	ScreenHeader("$count", onBack = actions.onClearSelection, actions = {
-		ActionButton("Enable", { actions.onBulkEnable(true) }, glyph = AppIcons.Check)
-		ActionButton("Disable", { actions.onBulkEnable(false) }, glyph = AppIcons.Dash)
-	})
+private fun BarAction(glyph: ImageVector, label: String, withLabel: Boolean, onClick: () -> Unit) {
+	if (withLabel) {
+		TextButton(onClick, contentPadding = PaddingValues(horizontal = Space.S3)) {
+			Icon(glyph, null, Modifier.size(20.dp))
+			Spacer(Modifier.width(Space.S2))
+			Text(label)
+		}
+	} else {
+		TooltipBox(
+			positionProvider = TooltipDefaults.rememberTooltipPositionProvider(),
+			tooltip = { PlainTooltip { Text(label) } },
+			state = rememberTooltipState(),
+		) {
+			IconButton(onClick = onClick) { Icon(glyph, label) }
+		}
+	}
 }
 
 @Composable

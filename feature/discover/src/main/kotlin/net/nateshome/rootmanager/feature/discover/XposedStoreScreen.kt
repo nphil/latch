@@ -62,31 +62,17 @@ class XposedActions(
 
 /** The public Xposed module catalogue: a list, and the module page beside it or on top. */
 @Composable
-internal fun XposedStoreScreen(ui: XposedStoreUi, actions: XposedActions, header: @Composable () -> Unit, modifier: Modifier = Modifier) {
-	BoxWithConstraints(modifier.fillMaxSize()) {
-		val wide = maxWidth >= WIDE
-		val selected = ui.selected
-		BackHandler(enabled = selected != null && !wide) { actions.onSelect(null) }
-		if (wide) {
-			Row(Modifier.fillMaxSize()) {
-				Column(Modifier.width(this@BoxWithConstraints.maxWidth * 0.42f).fillMaxHeight()) {
-					header()
-					XList(ui, actions, Modifier.weight(1f).fillMaxWidth())
-				}
-				Box(Modifier.weight(1f).fillMaxHeight()) {
-					if (selected == null) EmptyState("Pick a module", modifier = Modifier.fillMaxSize(), icon = AppIcons.Hooks)
-					else XDetail(selected, ui.busy[selected.entry.name], actions, onBack = null)
-				}
-			}
-		} else if (selected != null) {
-			XDetail(selected, ui.busy[selected.entry.name], actions, onBack = { actions.onSelect(null) })
-		} else {
-			Column(Modifier.fillMaxSize()) {
-				header()
-				XList(ui, actions, Modifier.weight(1f).fillMaxWidth())
-			}
-		}
-	}
+internal fun XposedStoreScreen(ui: XposedStoreUi, actions: XposedActions, modifier: Modifier = Modifier) {
+	val placeholder = PanePlaceholder("Pick a module", AppIcons.Hooks)
+	PaneHost(
+		selected = ui.selectedPackage, onSelect = actions.onSelect, placeholder = placeholder,
+		list = { open -> XList(ui, open, actions) },
+		detail = { _, onBack ->
+			val selected = ui.selected
+			if (selected == null) Placeholder(placeholder) else XDetail(selected, ui.busy[selected.entry.name], actions, onBack)
+		},
+		modifier = modifier
+	)
 }
 
 /** The sort choice, shown in the header while the Xposed tab is open. */
@@ -108,8 +94,8 @@ internal fun XposedSortMenu(sort: XSort, actions: XposedActions) {
 }
 
 @Composable
-private fun XList(ui: XposedStoreUi, actions: XposedActions, modifier: Modifier) {
-	LazyColumn(modifier, contentPadding = PaddingValues(Space.S4), verticalArrangement = Arrangement.spacedBy(Space.S3)) {
+private fun XList(ui: XposedStoreUi, open: (String) -> Unit, actions: XposedActions) {
+	LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(Space.S4), verticalArrangement = Arrangement.spacedBy(Space.S3)) {
 		if (ui.loading) item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
 		item {
 			OutlinedTextField(
@@ -129,7 +115,7 @@ private fun XList(ui: XposedStoreUi, actions: XposedActions, modifier: Modifier)
 		if (ui.error != null && ui.loaded) item { Banner(ui.error, kind = BannerKind.Caution) }
 		items(ui.rows, key = { it.entry.name }) { row ->
 			val e = row.entry
-			TapCard(selected = e.name == ui.selectedPackage, onClick = { actions.onSelect(e.name) }) {
+			TapCard(selected = e.name == ui.selectedPackage, onClick = { open(e.name) }) {
 				Row(Modifier.padding(Space.S4), horizontalArrangement = Arrangement.spacedBy(Space.S4), verticalAlignment = Alignment.CenterVertically) {
 					Picture(null, AppIcons.Hooks)
 					Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.S1)) {
