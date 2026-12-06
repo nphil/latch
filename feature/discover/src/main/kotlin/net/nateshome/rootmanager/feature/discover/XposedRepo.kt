@@ -9,7 +9,6 @@ import net.nateshome.rootmanager.core.shell.RootShell
 import okhttp3.CacheControl
 import okhttp3.OkHttpClient
 import java.io.File
-import java.util.UUID
 
 /*
  * The public Xposed module repository (modules.lsposed.org). Shapes follow the file the Vector
@@ -139,33 +138,27 @@ class XposedRepoClient(
 }
 
 /**
- * Installs an APK through root `pm install`. The file is copied to [workDir] first (the package
- * manager cannot read an app's private cache), every path is quoted, and the copy is removed.
+ * Installs an APK through root `pm install`, streaming the file into the package installer's
+ * standard input (`pm install -S <size>`). The package manager never opens a path of its own, and
+ * nothing is copied to a folder the ADB shell user can write (such as `/data/local/tmp`), where a
+ * replaced file could be installed as root. [apk] must be in the app's private storage.
  */
-class XposedApkInstaller(
-	private val shell: RootShell,
-	private val workDir: String = "/data/local/tmp",
-	private val nameFactory: () -> String = { "rm-" + UUID.randomUUID().toString().take(8) + ".apk" }
-) {
+class XposedApkInstaller(private val shell: RootShell) {
 	suspend fun install(apk: File): Outcome<Unit> {
 		if (!shell.isRootAvailable()) return Outcome.Err(OpError.NoRoot())
-		val (src, q) = try {
-			Quote.path(apk.absolutePath) to Quote.path("$workDir/${nameFactory()}")
+		val path = try {
+			Quote.path(apk.absolutePath)
 		} catch (e: IllegalArgumentException) {
 			return Outcome.Err(OpError.InvalidInput(e.message ?: "Invalid path"))
 		}
-		try {
-			val copy = shell.run("cp $src $q && chmod 644 $q")
-			if (!copy.isSuccess) return Outcome.Err(OpError.CommandFailed(copy.exitCode, copy.err))
-			val pm = shell.run("pm install -r $q")
-			val said = pm.out + "\n" + pm.err
-			return if (pm.isSuccess && said.contains("Success")) {
-				Outcome.unit
-			} else {
-				Outcome.Err(OpError.Failed(said.lineSequence().map { it.trim() }.firstOrNull { it.startsWith("Failure") || it.startsWith("Error") } ?: "Install failed (exit ${pm.exitCode})"))
-			}
-		} finally {
-			shell.run("rm -f $q")
+		val size = apk.length()
+		if (size <= 0) return Outcome.Err(OpError.InvalidInput("The APK is empty"))
+		val pm = shell.run("pm install -r -S $size < $path")
+		val said = pm.out + "\n" + pm.err
+		return if (pm.isSuccess && said.contains("Success")) {
+			Outcome.unit
+		} else {
+			Outcome.Err(OpError.Failed(said.lineSequence().map { it.trim() }.firstOrNull { it.startsWith("Failure") || it.startsWith("Error") } ?: "Install failed (exit ${pm.exitCode})"))
 		}
 	}
 }

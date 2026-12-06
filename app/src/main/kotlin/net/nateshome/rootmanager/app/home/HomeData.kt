@@ -5,7 +5,7 @@ import net.nateshome.rootmanager.app.setup.CheckState
 import net.nateshome.rootmanager.app.setup.SetupCheck
 import net.nateshome.rootmanager.core.engine.Capability
 import net.nateshome.rootmanager.core.engine.EngineStatus
-import net.nateshome.rootmanager.core.engine.Grant
+import net.nateshome.rootmanager.core.engine.GrantCounts
 import net.nateshome.rootmanager.core.engine.Module
 import net.nateshome.rootmanager.core.engine.RebootTarget
 import net.nateshome.rootmanager.core.engine.Update
@@ -32,7 +32,10 @@ data class HomeData(
 	val framework: FrameworkStatus?,
 	val modules: List<Module>,
 	val moduleUpdateCount: Int,
-	val grants: List<Grant>,
+	/** Counts at read time; null when the policy table could not be read, which is not the same as "no app has asked". */
+	val grantCounts: GrantCounts?,
+	/** Modules whose Xposed scope hooks this app, which would let them use its root. Empty when none (or unreadable). */
+	val managerHooks: List<String> = emptyList(),
 	val appVersion: String,
 	val attention: List<Attention> = emptyList(),
 	val rootGranted: Boolean = true

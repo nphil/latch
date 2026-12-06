@@ -1,5 +1,6 @@
 package net.nateshome.rootmanager.feature.root
 
+import net.nateshome.rootmanager.core.apps.AppSigners
 import net.nateshome.rootmanager.core.apps.InstalledApps
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
@@ -26,6 +27,8 @@ class RootEnvironment(
 	val engine: RootEngine,
 	val audit: AuditLog,
 	val apps: InstalledApps,
+	/** Signing-certificate digests, to check a uid still belongs to the app that was shown. */
+	val signers: AppSigners,
 	val saveText: (name: String, text: String) -> Unit = { _, _ -> },
 	val authenticate: suspend () -> Boolean = { true },
 	val clockMillis: () -> Long = System::currentTimeMillis
@@ -63,14 +66,17 @@ object RootDestinations {
 			label = "root section"
 		) { shown -> when (shown) {
 			RootSection.ROOT -> {
-				val vm = viewModel<RootViewModel>(key = "rm-root", factory = RootViewModel.factory(env.engine, env.audit, env.apps, env.clockMillis, env.authenticate))
+				val vm = viewModel<RootViewModel>(key = "rm-root", factory = RootViewModel.factory(env.engine, env.audit, env.apps, env.signers, env.clockMillis, env.authenticate))
 				val state by vm.state.collectAsState()
+				val confirm by vm.confirm.collectAsState()
+				val message by vm.message.collectAsState()
+				MessageDialog(message, vm::consumeMessage)
 				RootScreen(
-					state, Modifier.fillMaxSize(), initialSelectedUid = openUid, actions =
+					state, Modifier.fillMaxSize(), initialSelectedUid = openUid, confirm = confirm, actions =
 					RootActions(
 						onAllow = vm::setAllowed, onRestrict = vm::setRestricted, onExpiry = vm::setExpiry,
 						onLogging = vm::setLogging, onNotify = vm::setNotify, onRevoke = vm::revoke,
-						onAllowRefused = vm::allowRefused, onClearRefused = vm::clearRefused,
+						onAllowRefused = vm::requestAllowRefused, onConfirmAllow = vm::confirmAllow, onCancelAllow = vm::cancelConfirm, onClearRefused = vm::clearRefused,
 						onAdd = { section = RootSection.PICKER }, onOpenDenyList = { section = RootSection.DENYLIST },
 						onOpenSettings = { section = RootSection.SETTINGS }, onOpenLogs = { section = RootSection.LOGS },
 						onRefresh = vm::refresh
@@ -78,9 +84,16 @@ object RootDestinations {
 				)
 			}
 			RootSection.PICKER -> {
-				val vm = viewModel<GrantPickerViewModel>(key = "rm-root-picker", factory = GrantPickerViewModel.factory(env.engine, env.audit, env.apps, env.clockMillis, env.authenticate))
+				val vm = viewModel<GrantPickerViewModel>(key = "rm-root-picker", factory = GrantPickerViewModel.factory(env.engine, env.audit, env.apps, env.signers, env.clockMillis, env.authenticate))
 				val state by vm.state.collectAsState()
-				GrantPickerScreen(state, Modifier.fillMaxSize(), PickerActions(vm::setQuery, vm::setShowSystem, { vm.grant(it, back) }, back))
+				val confirm by vm.confirm.collectAsState()
+				val message by vm.message.collectAsState()
+				MessageDialog(message, vm::consumeMessage)
+				GrantPickerScreen(
+					state, Modifier.fillMaxSize(),
+					PickerActions(vm::setQuery, vm::setShowSystem, vm::pick, { vm.confirmGrant(back) }, vm::cancel, back),
+					confirm
+				)
 			}
 			RootSection.DENYLIST -> {
 				val vm = viewModel<DenyListViewModel>(key = "rm-root-deny", factory = DenyListViewModel.factory(env.engine, env.audit, env.apps, env.clockMillis))

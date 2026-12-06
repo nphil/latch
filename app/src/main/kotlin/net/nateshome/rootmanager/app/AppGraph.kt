@@ -37,8 +37,10 @@ import net.nateshome.rootmanager.core.shell.FakeShell
 import net.nateshome.rootmanager.core.shell.LibsuShell
 import net.nateshome.rootmanager.core.shell.RootShell
 import net.nateshome.rootmanager.core.xposed.XposedFramework
+import net.nateshome.rootmanager.feature.discover.PackageManagerApkInspector
 import net.nateshome.rootmanager.feature.ask.AskHost
 import net.nateshome.rootmanager.feature.ask.HelperModule
+import net.nateshome.rootmanager.feature.ask.PackageSigners
 import net.nateshome.rootmanager.feature.ask.HelperState
 import net.nateshome.rootmanager.feature.ask.HelperStatus
 import net.nateshome.rootmanager.feature.discover.DiscoverEnvironment
@@ -138,6 +140,7 @@ class AppGraph(private val app: Application, val demo: Boolean = false) : AskHos
 	val engine: RootEngine = registry.engines.firstOrNull { it.id == startup.activeEngineId } ?: registry.engines.first()
 	val framework: XposedFramework = registry.frameworks.first()
 
+	val orphanSweeper = OrphanSweeper(engine, shell, audit)
 	val helper = HelperModule(engine, shell, { app.assets.open(HelperState.ASSET_NAME) }, File(app.cacheDir, "helper"))
 
 	val setup = SetupChecker(shell, AndroidDeviceFacts(app), helper::status, askForRoot = ::retryRoot)
@@ -181,7 +184,7 @@ class AppGraph(private val app: Application, val demo: Boolean = false) : AskHos
 
 	val rootEnv: RootEnvironment by lazy {
 		RootEnvironment(
-			engine, audit, apps,
+			engine, audit, apps, PackageSigners(app.packageManager),
 			saveText = { name, text -> scope.launch { pickers?.save(name, text) } },
 			authenticate = {
 				!settings.flow.first().requireAuthForGrants || pickers?.authenticate("Confirm root access change") == true
@@ -213,6 +216,7 @@ class AppGraph(private val app: Application, val demo: Boolean = false) : AskHos
 				}))
 			},
 			framework = framework,
+			apkInspector = PackageManagerApkInspector(app),
 			openUrl = ::openUrl,
 			onOpenConsole = { navigator.selectTab(Dest.MODULES) },
 			onXposedInstalled = { pkg -> navigator.open(Dest.SCOPE, pkg) }

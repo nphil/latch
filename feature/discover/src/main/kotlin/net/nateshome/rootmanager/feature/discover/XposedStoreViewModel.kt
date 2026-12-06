@@ -15,6 +15,8 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import net.nateshome.rootmanager.core.OpError
 import net.nateshome.rootmanager.core.Outcome
 import net.nateshome.rootmanager.core.data.AuditEntry
 import java.io.File
@@ -103,19 +105,32 @@ class XposedStoreViewModel(
 		scope.launch {
 			val file = File(File(env.downloadDir, "xposed"), ZipDownloader.safeFileName(packageName, entry.version, 0).removeSuffix(".zip") + ".apk")
 			val dl = env.apkDownloader.download(url, file) { done, total -> busy.update { it + (packageName to XInstall.Downloading(done, total)) } }
+			var detail = ""
 			val result = when (dl) {
 				is Outcome.Err -> dl
 				is Outcome.Ok -> {
-					busy.update { it + (packageName to XInstall.Installing) }
-					env.xposedInstaller.install(file)
+					// What was downloaded must be the app that was selected, signed, and the same bytes that get installed.
+					val identity = withContext(Dispatchers.IO) { env.apkInspector.inspect(file) }
+					val refusal = XposedApkCheck.verify(entry, entry.release, identity)
+					if (identity != null) detail = XposedApkCheck.describe(identity, dl.value.sha256)
+					val intact = withContext(Dispatchers.IO) { ZipDownloader.sha256Hex(file) == dl.value.sha256 }
+					when {
+						refusal != null -> Outcome.Err(OpError.Failed(refusal))
+						!intact -> Outcome.Err(OpError.Failed("The downloaded file changed; it was not installed"))
+						else -> {
+							busy.update { it + (packageName to XInstall.Installing) }
+							env.xposedInstaller.install(file)
+						}
+					}
 				}
 			}
 			file.delete()
 			val ok = result is Outcome.Ok
+			val failure = (result as? Outcome.Err)?.error?.message
 			env.audit.append(
 				AuditEntry(
 					env.clockMillis(), SOURCE, "install xposed module", packageName,
-					(result as? Outcome.Err)?.error?.message ?: "", ok
+					listOfNotNull(detail.takeIf { it.isNotEmpty() }, failure).joinToString("; "), ok
 				)
 			)
 			busy.update { it + (packageName to if (ok) XInstall.Done else XInstall.Failed((result as Outcome.Err).error.message)) }

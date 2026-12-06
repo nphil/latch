@@ -82,6 +82,17 @@ private fun QueueList(ui: QueueUi, open: (String) -> Unit, actions: DiscoverActi
 			}
 			items(ui.updates, key = { "up:" + it.id }) { QueueItemRow(it, ui.running, it.id == ui.selectedId, actions, open) }
 		}
+		if (ui.approvals.isNotEmpty()) {
+			item { GroupHeader("Source needs approval", AppIcons.Warning, ui.approvals.size, null, enabled = false, onClick = {}) }
+			items(ui.approvals, key = { "appr:" + it.id }) { row ->
+				SelectableCard(selected = row.id == ui.selectedId, onClick = { open(row.id) }) {
+					Row(Modifier.heightIn(min = Space.Target).padding(start = Space.S4, top = Space.S2, bottom = Space.S2, end = Space.S2), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.S3)) {
+						RowText(row, Modifier.weight(1f))
+						ActionButton("Trust ${row.sourceName}", { actions.onApproveSource(row.id) }, glyph = AppIcons.Check)
+					}
+				}
+			}
+		}
 		if (ui.added.isNotEmpty()) {
 			item {
 				GroupHeader("Queued", Glyphs.Queue, ui.added.size, "Install all", enabled = !ui.running && ui.added.any { !it.blacklisted }, onClick = actions.onInstallAdded)
@@ -167,7 +178,14 @@ private fun UpdateDetail(row: QueueRow, ui: QueueUi, actions: DiscoverActions, o
 		ScreenHeader(row.name, onBack = onBack, subtitle = (if (from.isBlank()) to else "$from → $to") + if (row.sourceName.isNotBlank()) " · " + row.sourceName else "")
 		if (row.blacklisted) Banner("On the blacklist: install is off.", kind = BannerKind.Blocked)
 		ItemProgressView(row.progress)
+		if (row.needsApproval) {
+			Banner(
+				"${row.sourceName} offers this, but this module was not installed from it. Update only if you trust that repository's publisher.",
+				kind = BannerKind.Caution
+			)
+		}
 		when {
+			row.needsApproval -> ActionButton("Trust ${row.sourceName} for updates", { actions.onApproveSource(row.id) }, Modifier.fillMaxWidth(), ActionStyle.Primary, AppIcons.Check)
 			muted -> ActionButton("Unmute", { actions.onIgnore(row.id, false) }, Modifier.fillMaxWidth(), ActionStyle.Primary, AppIcons.Check)
 			row.kind == QueueKind.UPDATE -> ActionButton("Update to $to", { actions.onUpdateOne(row.id) }, Modifier.fillMaxWidth(), ActionStyle.Primary, AppIcons.Download, enabled = !ui.running && !row.blacklisted)
 			else -> ActionButton("Remove from queue", { actions.onQueueRemove(row.id) }, Modifier.fillMaxWidth(), ActionStyle.Tonal, AppIcons.Close, enabled = !ui.running)

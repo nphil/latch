@@ -72,6 +72,7 @@ data class ScopeActions(
 	val onBackup: () -> Unit = {},
 	val onRestore: () -> Unit = {},
 	val onRefresh: () -> Unit = {},
+	val onRemoveManager: () -> Unit = {},
 	val onDismissMessage: () -> Unit = {},
 )
 
@@ -98,6 +99,12 @@ fun ScopeContent(
 			Filters(s, actions)
 			s.autoAdd?.let { ToggleRow("Add new apps automatically", it, actions.onAutoAdd, glyph = AppIcons.Plus, caption = "New apps join this module's apps list") }
 			s.message?.let { Banner(it, kind = BannerKind.Caution, actionLabel = "Dismiss", onAction = actions.onDismissMessage) }
+			if (s.managerScoped.isNotEmpty()) {
+				Banner(
+					"This module hooks the root manager itself, so it could run with its root access",
+					kind = BannerKind.Caution, actionLabel = "Remove", onAction = actions.onRemoveManager,
+				)
+			}
 			ListHeader(s, actions)
 			if (s.rows.isEmpty()) {
 				EmptyState("No apps", modifier = Modifier.weight(1f), icon = AppIcons.Discover)

@@ -26,5 +26,13 @@
 				<data android:scheme="rootmanager" />
 			</intent-filter>
 		</activity>
+		<receiver
+			android:name=".PackageRemovedReceiver"
+			android:exported="false">
+			<intent-filter>
+				<action android:name="android.intent.action.PACKAGE_FULLY_REMOVED" />
+				<data android:scheme="package" />
+			</intent-filter>
+		</receiver>
 	</application>
 </manifest>

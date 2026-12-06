@@ -68,7 +68,8 @@ object EnginesDestinations {
 					onPatch = vm::patchImage,
 					onWrite = vm::requestWrite,
 					onFixEnvironment = vm::fixEnvironment,
-					onInstallModule = vm::installUpdate
+					onInstallModule = vm::installUpdate,
+					onAcceptUnverified = vm::acceptUnverified
 				)
 			)
 			is Page.ConfirmWrite -> BootWriteScreen(page, Modifier.fillMaxSize(), onCancel = vm::cancelWrite, onConfirm = vm::confirmWrite)

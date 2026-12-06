@@ -58,7 +58,8 @@ data class HomeActions(
 	val onOpenRoot: () -> Unit = {},
 	val onOpenSetup: () -> Unit = {},
 	val onReboot: (RebootTarget) -> Unit = {},
-	val onRefresh: () -> Unit = {}
+	val onRefresh: () -> Unit = {},
+	val onRemoveManagerHook: (String) -> Unit = {}
 )
 
 /** Two columns from this width; the page is capped at [WIDE_MAX] so cards never stretch. */
@@ -97,6 +98,14 @@ fun HomeScreen(
 						}
 					)
 					if (message != null) Banner(message, kind = BannerKind.Blocked, actionLabel = "Dismiss", onAction = onDismissMessage)
+					data.managerHooks.forEach { module ->
+						Banner(
+							"$module can reach this app's root",
+							kind = BannerKind.Blocked,
+							actionLabel = "Remove",
+							onAction = { actions.onRemoveManagerHook(module) }
+						)
+					}
 					if (staleAge != null) StaleBanner(staleAge, onRefresh = actions.onRefresh)
 					if (wide) {
 						Row(horizontalArrangement = Arrangement.spacedBy(Space.S5)) {
@@ -282,17 +291,17 @@ private fun ModulesCard(data: HomeData, actions: HomeActions) {
 
 @Composable
 private fun RootAccessCard(data: HomeData, actions: HomeActions) {
-	val allowed = data.grants.count { it.isAllowed && !it.isRestricted }
-	val restricted = data.grants.count { it.isRestricted }
-	val denied = data.grants.count { !it.isAllowed }
+	val counts = data.grantCounts
 	SectionCard("Root access") {
-		if (data.grants.isEmpty()) {
+		if (counts == null) {
+			Text("Unavailable: the list of apps could not be read", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+		} else if (counts.allowed + counts.restricted + counts.denied == 0) {
 			Text("No app has asked yet", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
 		} else {
 			LinkRow(null, actions.onOpenRoot) {
-				CountChip(AppIcons.Check, allowed, "allowed", StatusKind.Ok)
-				if (restricted > 0) CountChip(AppIcons.Info, restricted, "restricted", StatusKind.Info)
-				CountChip(AppIcons.Close, denied, "denied", StatusKind.Bad)
+				CountChip(AppIcons.Check, counts.allowed, "allowed", StatusKind.Ok)
+				if (counts.restricted > 0) CountChip(AppIcons.Info, counts.restricted, "restricted", StatusKind.Info)
+				CountChip(AppIcons.Close, counts.denied, "denied", StatusKind.Bad)
 			}
 		}
 	}

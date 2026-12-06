@@ -38,7 +38,9 @@ class DiscoverEnvironment(
 	val downloader: ZipDownloader = ZipDownloader(client, ZipDownloader.DEFAULT_MAX_BYTES, policy),
 	val apkDownloader: ZipDownloader = ZipDownloader(client, APK_MAX_BYTES, policy),
 	val xposedRepo: XposedRepoClient = XposedRepoClient(client),
-	val xposedInstaller: XposedApkInstaller = XposedApkInstaller(shell)
+	val xposedInstaller: XposedApkInstaller = XposedApkInstaller(shell),
+	/** Reads a downloaded Xposed APK's package, version and signer; without one no catalogue APK is installed. */
+	val apkInspector: ApkInspector = ApkInspector.Unavailable
 ) {
 	val downloadDir: File get() = File(cacheDir, "discover")
 
@@ -148,7 +150,9 @@ data class QueueRow(
 	val kind: QueueKind,
 	val sourceName: String = "",
 	val blacklisted: Boolean = false,
-	val progress: ItemProgress? = null
+	val progress: ItemProgress? = null,
+	/** A repository the user has not trusted for this module offers it; approve the source first. */
+	val needsApproval: Boolean = false
 )
 
 /** An installed module that is on the blacklist. */
@@ -158,6 +162,8 @@ data class QueueUi(
 	/** Installed modules on the blacklist; empty when the user switched the alerts off. */
 	val flagged: List<Flagged> = emptyList(),
 	val updates: List<QueueRow> = emptyList(),
+	/** Newer versions from a repository the module was not installed from; installable only after the user trusts that source. */
+	val approvals: List<QueueRow> = emptyList(),
 	/** Newer versions the user muted. */
 	val muted: List<QueueRow> = emptyList(),
 	val added: List<QueueRow> = emptyList(),
@@ -170,8 +176,8 @@ data class QueueUi(
 	val selectedId: String? = null,
 	val changelog: DocState = DocState.None
 ) {
-	val selected: QueueRow? get() = (updates + added + muted).firstOrNull { it.id == selectedId }
-	val isEmpty: Boolean get() = updates.isEmpty() && muted.isEmpty() && added.isEmpty()
+	val selected: QueueRow? get() = (updates + approvals + added + muted).firstOrNull { it.id == selectedId }
+	val isEmpty: Boolean get() = updates.isEmpty() && approvals.isEmpty() && muted.isEmpty() && added.isEmpty()
 }
 
 enum class XSort { UPDATED, NAME, STARS }

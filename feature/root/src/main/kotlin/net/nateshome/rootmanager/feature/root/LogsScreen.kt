@@ -45,6 +45,8 @@ fun LogsScreen(state: Loadable<LogsState>, modifier: Modifier = Modifier, action
 			}
 			if (s.tabs.isEmpty()) {
 				EmptyState("No logs", icon = AppIcons.Clock)
+			} else if (s.tab == LogTab.SU && s.suUnavailable) {
+				EmptyState("Usage history isn't recorded on this setup", icon = AppIcons.Info)
 			} else if (s.isEmpty) {
 				EmptyState("Log is empty", icon = AppIcons.Clock)
 			} else {

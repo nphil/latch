@@ -57,8 +57,9 @@ configure<BaseAppModuleExtension> {
 
 	sourceSets.getByName("main").res.srcDir(rootProject.file("brand/res"))
 
-	// CI passes the keystore through env vars; without them release falls back
-	// to the debug key (it will not upgrade an APK signed by CI).
+	// CI passes the keystore through env vars. Without them release assembly
+	// fails (see packageRelease below): there is no debug-key fallback, because
+	// an APK under the wrong signer identity must never be sideloaded as a release.
 	val ksPath = System.getenv("ROOTMGR_KEYSTORE")
 	val ksPassword = System.getenv("ROOTMGR_KEYSTORE_PASSWORD")
 	signingConfigs {
@@ -85,7 +86,7 @@ configure<BaseAppModuleExtension> {
 			isMinifyEnabled = true
 			isShrinkResources = true
 			proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-			signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
+			signingConfig = signingConfigs.findByName("release")
 		}
 	}
 
@@ -108,6 +109,18 @@ configure<BaseAppModuleExtension> {
 		outputs.all {
 			(this as BaseVariantOutputImpl).outputFileName = "${brand("slug")}-$name-$appVersionName.apk"
 		}
+	}
+}
+
+// Debug builds, tests and lint need no key; only packaging a release APK does.
+val hasReleaseKey = System.getenv("ROOTMGR_KEYSTORE")?.let { it.isNotBlank() && file(it).exists() } == true
+gradle.taskGraph.whenReady {
+	val packagesRelease = allTasks.any { it.project == project && it.name in setOf("packageRelease", "bundleRelease") }
+	if (packagesRelease && !hasReleaseKey) {
+		throw GradleException(
+			"Release assembly needs the release keystore: set ROOTMGR_KEYSTORE (existing file) and " +
+				"ROOTMGR_KEYSTORE_PASSWORD. There is no debug-key fallback.",
+		)
 	}
 }
 

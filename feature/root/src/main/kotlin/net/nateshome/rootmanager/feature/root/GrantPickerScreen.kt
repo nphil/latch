@@ -22,13 +22,22 @@ data class PickerActions(
 	val onQuery: (String) -> Unit = {},
 	val onShowSystem: (Boolean) -> Unit = {},
 	val onPick: (AppInfo) -> Unit = {},
+	val onConfirm: () -> Unit = {},
+	val onCancel: () -> Unit = {},
 	val onBack: () -> Unit = {}
 )
 
-/** Choose an app to give root. Tapping a row allows it. */
+/** Choose an app to give root. Tapping a row shows who would get root; Allow there confirms. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun GrantPickerScreen(state: Loadable<PickerState>, modifier: Modifier = Modifier, actions: PickerActions = PickerActions()) {
+fun GrantPickerScreen(
+	state: Loadable<PickerState>,
+	modifier: Modifier = Modifier,
+	actions: PickerActions = PickerActions(),
+	/** An allow waiting for the owner's OK. */
+	confirm: GrantConfirm? = null
+) {
+	confirm?.let { GrantConfirmDialog(it, actions.onConfirm, actions.onCancel) }
 	LoadableContent(state, modifier) { s, _ ->
 		LazyColumn(
 			modifier.contentWidth(),

@@ -8,6 +8,7 @@ import net.nateshome.rootmanager.app.setup.CheckState
 import net.nateshome.rootmanager.app.setup.Fix
 import net.nateshome.rootmanager.app.setup.SetupCheck
 import net.nateshome.rootmanager.core.data.AuditEntry
+import net.nateshome.rootmanager.core.engine.countAt
 import net.nateshome.rootmanager.core.fake.FakeData
 import net.nateshome.rootmanager.core.fake.FakeEngine
 import net.nateshome.rootmanager.core.fake.FakeFramework
@@ -41,7 +42,7 @@ object Fixtures {
 			framework = framework.status().getOrThrow(),
 			modules = modules,
 			moduleUpdateCount = updates,
-			grants = engine.grants().getOrThrow(),
+			grantCounts = engine.grants().getOrThrow().countAt(FakeData.NOW_MILLIS / 1000),
 			appVersion = "0.1.0",
 			attention = if (withAttention) HomeAttention.build(engine.displayName, true, update, updates, modules, checks) else emptyList()
 		)

@@ -4,6 +4,9 @@ import kotlinx.coroutines.flow.Flow
 import net.nateshome.rootmanager.core.Outcome
 import net.nateshome.rootmanager.core.shell.ShellEvent
 
+/** Why [RootEngine.updateGrant] wrote nothing: the stored row is not the one the caller read. */
+const val GRANT_CHANGED = "This grant changed or was removed. Reload the list and try again."
+
 /**
  * A root tool the app can drive (Magisk today). Adapters implement this over [net.nateshome.rootmanager.core.shell.RootShell].
  *
@@ -24,6 +27,14 @@ interface RootEngine {
 
     /** Insert or replace the row for [Grant.uid]. */
     suspend fun setGrant(grant: Grant): Outcome<Unit>
+
+    /**
+     * Change the stored row of [expected] to [next] only if it still holds exactly the values of
+     * [expected] (policy, expiry, logging, notification). Fails, writing nothing, when the row was
+     * changed or deleted since [expected] was read, so a stale screen cannot bring back a revoked
+     * grant or undo someone else's edit. [next] must keep [Grant.uid] and must not be [Policy.QUERY].
+     */
+    suspend fun updateGrant(expected: Grant, next: Grant): Outcome<Unit>
 
     /** Delete the row so the app must ask again. */
     suspend fun revokeGrant(uid: Int): Outcome<Unit>

@@ -77,4 +77,11 @@ class RepoJsonTest {
 		val future = (RepoJson.parse("""{"metadata":{"version":2},"modules":[]}""") as Outcome.Ok).value
 		assertFalse(future.isCompatible)
 	}
+
+	@Test fun oddMetadataTypesAreIgnoredNotThrown() {
+		for (meta in listOf("""{"version":{"x":1},"timestamp":[2]}""", """{"version":[1]}""", "[]", "null", "5")) {
+			val r = RepoJson.parse("""{"name":"x","metadata":$meta,"modules":[]}""")
+			assertTrue(meta, r is Outcome.Ok)
+		}
+	}
 }

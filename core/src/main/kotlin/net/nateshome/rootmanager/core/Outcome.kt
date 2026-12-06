@@ -28,6 +28,11 @@ sealed interface OpError {
             ?.let { "$it (exit $exitCode)" } ?: "Command failed (exit $exitCode)"
     }
 
+    /** The data source does not exist on this setup (a log nobody writes), as opposed to being empty. */
+    data class Unavailable(val what: String) : OpError {
+        override val message get() = "$what is not available"
+    }
+
     /** Output could not be understood. */
     data class BadOutput(override val message: String) : OpError
 

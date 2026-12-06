@@ -76,6 +76,19 @@ class VectorFrameworkTest {
         assertTrue(sh.commands.isEmpty())
     }
 
+    @Test fun managerCannotBeScopeTargetButCanBeRemoved() = runBlocking {
+        val sh = FakeShell()
+        sh.reply(c("--json", "scope", "rm", "com.m.m", "net.nateshome.rootmanager/0"), """{"success":true,"isFdAttached":false}""")
+        val v = VectorFramework(sh)
+        for (pkg in listOf("net.nateshome.rootmanager", "net.nateshome.rootmanager.debug")) {
+            val bad = listOf(ScopeEntry("com.x.y", 0), ScopeEntry(pkg, 0))
+            assertTrue(err(v.addScope("com.m.m", bad)) is OpError.InvalidInput)
+            assertTrue(err(v.setScope("com.m.m", bad)) is OpError.InvalidInput)
+        }
+        assertTrue(sh.commands.isEmpty())
+        assertTrue(v.removeScope("com.m.m", listOf(ScopeEntry("net.nateshome.rootmanager", 0))).isOk)
+    }
+
     @Test fun logsAreRawAndStreamed() = runBlocking {
         val sh = FakeShell()
         sh.reply("$cli 'log' 'cat'", "line1\nline2\n")

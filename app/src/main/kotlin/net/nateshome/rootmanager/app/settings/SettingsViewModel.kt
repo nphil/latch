@@ -22,6 +22,13 @@ import net.nateshome.rootmanager.core.data.AuditEntry
 import net.nateshome.rootmanager.core.data.ThemeMode
 import net.nateshome.rootmanager.core.data.UpdateChannel
 
+/** Turning "confirm grants with device lock" off weakens the gate, so it needs the credential first. */
+object AuthSetting {
+	/** True when going from [current] to [requested] may proceed; [authenticate] runs only to weaken. */
+	suspend fun mayChange(current: Boolean, requested: Boolean, authenticate: suspend () -> Boolean): Boolean =
+		requested || !current || authenticate()
+}
+
 /** The settings values, and the actions that write them. */
 class SettingsViewModel(private val graph: AppGraph, private val facts: AndroidDeviceFacts) : ViewModel() {
 	val settings: StateFlow<AppSettings> = graph.settings.flow.stateIn(viewModelScope, SharingStarted.Eagerly, AppSettings())
@@ -46,7 +53,17 @@ class SettingsViewModel(private val graph: AppGraph, private val facts: AndroidD
 	fun setTheme(mode: ThemeMode) = change { it.copy(themeMode = mode) }
 	fun setDynamicColor(on: Boolean) = change { it.copy(dynamicColor = on) }
 	fun setUpdateChannel(channel: UpdateChannel) = change { it.copy(updateChannel = channel) }
-	fun setRequireAuth(on: Boolean) = change { it.copy(requireAuthForGrants = on) }
+	fun setRequireAuth(on: Boolean) {
+		viewModelScope.launch {
+			val current = graph.settings.flow.first().requireAuthForGrants
+			if (!AuthSetting.mayChange(current, on) { graph.pickers?.authenticate("Turn off device lock confirmation") == true }) {
+				_message.value = "Not changed: the device lock was not confirmed"
+				return@launch
+			}
+			graph.settings.update { it.copy(requireAuthForGrants = on) }
+			graph.audit.append(AuditEntry(System.currentTimeMillis(), "settings", if (on) "confirm grants: on" else "confirm grants: off"))
+		}
+	}
 	fun setDnsOverHttps(on: Boolean) = change { it.copy(dnsOverHttps = on) }
 	fun setRandomizeNames(on: Boolean) = change { it.copy(randomizeOutputNames = on) }
 	fun pickDownloadFolder() {

@@ -28,6 +28,9 @@ POLL=${ASK_POLL:-2}
 WINDOW=60
 ACTIVITY=net.nateshome.rootmanager.feature.ask.AskActivity
 MODE_FILE=${ASK_MODE_FILE:-$BASE/multiuser}
+PM=${ASK_PM:-pm}
+MAGISK=${ASK_MAGISK:-magisk}
+SWEEP_EVERY=${ASK_SWEEP_EVERY:-300}
 
 DEF_LOG=/cache/magisk.log
 DEF_PATTERN='su: request rejected (<uid>)'
@@ -265,6 +268,58 @@ single_instance() {
 	printf '%s\n' "$$" > "$_pidf"
 }
 
+# sweep_orphans: deletes every policies row whose uid has no installed package in any user, so a
+# reused uid can never inherit root from an uninstalled app. Does nothing when the package list
+# cannot be read or holds no uid (a failed read must never look like "nothing is installed").
+# A row keyed by an app id (owner-managed mode, below 100000) is kept while any user has that app id.
+sweep_orphans() {
+	_pl=$($PM list packages -U --user all 2> /dev/null < /dev/null) || {
+		note "sweep skipped: package list failed"
+		return 0
+	}
+	_inst=" "
+	_apps=" "
+	for _w in $_pl; do
+		case $_w in
+			uid:*)
+				_x=${_w#uid:}
+				case $_x in
+					'' | *[!0-9]*) continue ;;
+				esac
+				_inst="$_inst$_x "
+				_apps="$_apps$((_x % 100000)) "
+				;;
+		esac
+	done
+	if [ "$_inst" = " " ]; then
+		note "sweep skipped: empty package list"
+		return 0
+	fi
+	_rows=$($MAGISK --sqlite "SELECT uid FROM policies" 2> /dev/null < /dev/null) || return 0
+	for _r in $_rows; do
+		_u=${_r#uid=}
+		case $_u in
+			'' | *[!0-9]*) continue ;;
+		esac
+		while :; do
+			case $_u in
+				0?*) _u=${_u#0} ;;
+				*) break ;;
+			esac
+		done
+		app_uid "$_u" || continue
+		case $_inst in *" $_u "*) continue ;; esac
+		if [ "$_u" -lt 100000 ]; then
+			case $_apps in *" $_u "*) continue ;; esac
+		fi
+		if $MAGISK --sqlite "DELETE FROM policies WHERE uid=$_u" > /dev/null 2>&1 < /dev/null; then
+			note "removed root for uninstalled uid=$_u"
+		else
+			note "sweep failed to delete uid=$_u"
+		fi
+	done
+}
+
 wait_boot() {
 	command -v getprop > /dev/null 2>&1 || return 0
 	_n=0
@@ -284,10 +339,16 @@ main() {
 		: > "$BASE/helper.log"
 	fi
 	wait_boot
+	_next=0
 	while :; do
 		load_conf
 		load_mode
 		follow_once
+		_t=$(now)
+		if [ "$_t" -ge "$_next" ]; then
+			sweep_orphans
+			_next=$((_t + SWEEP_EVERY))
+		fi
 		sleep "$POLL"
 	done
 }

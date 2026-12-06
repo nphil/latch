@@ -36,7 +36,8 @@ data class PackageActions(
 	val onPatch: () -> Unit = {},
 	val onWrite: (WriteOp) -> Unit = {},
 	val onFixEnvironment: () -> Unit = {},
-	val onInstallModule: () -> Unit = {}
+	val onInstallModule: () -> Unit = {},
+	val onAcceptUnverified: () -> Unit = {}
 )
 
 /**
@@ -71,16 +72,16 @@ fun PackageScreen(page: Page.Package, modifier: Modifier = Modifier, actions: Pa
 
 		InstalledSection(card)
 
-		SectionCard("Package") { DownloadSection(page.release, page.download, actions.onRetry) }
+		SectionCard("Package") { DownloadSection(page.release, page.download, actions.onRetry, actions.onAcceptUnverified) }
 
 		val ready = page.download as? DownloadState.Ready
 		if (card.kind == PluginKind.FRAMEWORK) {
 			ActionButton(
 				"Install ${card.name} ${page.release.version}", actions.onInstallModule,
-				Modifier.fillMaxWidth(), ActionStyle.Primary, AppIcons.Download, enabled = ready != null
+				Modifier.fillMaxWidth(), ActionStyle.Primary, AppIcons.Download, enabled = ready?.mayInstall == true
 			)
 		} else if (card.isBootManaged) {
-			EngineTools(page, ready != null, actions)
+			EngineTools(page, ready?.mayInstall == true, actions)
 		}
 	}
 }
@@ -104,7 +105,7 @@ private fun InstalledSection(card: PluginCard) {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun DownloadSection(release: Release, download: DownloadState, onRetry: () -> Unit) {
+private fun DownloadSection(release: Release, download: DownloadState, onRetry: () -> Unit, onAcceptUnverified: () -> Unit) {
 	LabeledValue("File") {
 		Text(
 			release.asset.name + release.asset.sizeBytes.takeIf { it > 0 }?.let { " (${sizeText(it)})" }.orEmpty(),
@@ -133,7 +134,15 @@ private fun DownloadSection(release: Release, download: DownloadState, onRetry: 
 				v.digestChecked -> StatusPill(StatusKind.Ok, "Checksum verified")
 				else -> {
 					StatusPill(StatusKind.Warn, "Not signature-checked")
-					SubtleText("Compare the SHA-256 above with the release page.")
+					if (download.unverifiedAccepted) {
+						SubtleText("You accepted this SHA-256.")
+					} else {
+						Banner(
+							"Nothing vouches for this file: no pinned signer and no checksum from GitHub. Compare the SHA-256 above with the release page before accepting it.",
+							kind = BannerKind.Caution
+						)
+						ActionButton("SHA-256 matches, allow install", onAcceptUnverified, glyph = AppIcons.Check)
+					}
 				}
 			}
 		}

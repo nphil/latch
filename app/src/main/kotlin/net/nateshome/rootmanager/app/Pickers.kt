@@ -18,7 +18,12 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import android.widget.Toast
+import net.nateshome.rootmanager.core.io.PickLimits
+import net.nateshome.rootmanager.core.io.copyToFileLimited
+import net.nateshome.rootmanager.core.io.readBytesLimited
 import java.io.File
+import java.io.IOException
 import kotlin.coroutines.resume
 
 /**
@@ -64,8 +69,14 @@ class Pickers(private val activity: FragmentActivity) {
 			val dir = File(activity.cacheDir, "picked").apply { deleteRecursively(); mkdirs() }
 			val out = File(dir, "image.img")
 			val input = activity.contentResolver.openInputStream(uri) ?: return@withContext null
-			input.use { source -> out.outputStream().use { source.copyTo(it) } }
-			out.absolutePath
+			try {
+				input.use { it.copyToFileLimited(out, PickLimits.IMAGE) }
+				out.absolutePath
+			} catch (e: IOException) {
+				out.delete()
+				tell(e.message ?: "The file could not be read")
+				null
+			}
 		}
 	}
 
@@ -84,9 +95,16 @@ class Pickers(private val activity: FragmentActivity) {
 	suspend fun readText(): String? {
 		val uri = chooseFile() ?: return null
 		return withContext(Dispatchers.IO) {
-			activity.contentResolver.openInputStream(uri)?.use { it.readBytes().decodeToString() }
+			try {
+				activity.contentResolver.openInputStream(uri)?.use { it.readBytesLimited(PickLimits.BACKUP).decodeToString() }
+			} catch (e: IOException) {
+				tell(e.message ?: "The file could not be read")
+				null
+			}
 		}
 	}
+
+	private suspend fun tell(message: String) = withContext(Dispatchers.Main) { Toast.makeText(activity, message, Toast.LENGTH_LONG).show() }
 
 	private suspend fun chooseFile(): Uri? = withContext(Dispatchers.Main) {
 		val request = CompletableDeferred<Uri?>().also { openRequest = it }
@@ -124,7 +142,7 @@ class Pickers(private val activity: FragmentActivity) {
 
 	/**
 	 * Fingerprint, face or the device's PIN/pattern. A device with no screen lock has nothing to
-	 * ask, so that case passes.
+	 * ask, so that case passes; a locked device whose prompt cannot be built fails closed.
 	 */
 	suspend fun authenticate(title: String): Boolean = withContext(Dispatchers.Main) {
 		val allowed = BIOMETRIC_WEAK or DEVICE_CREDENTIAL
@@ -153,7 +171,7 @@ class Pickers(private val activity: FragmentActivity) {
 
 	private suspend fun confirmCredential(keyguard: KeyguardManager, title: String): Boolean {
 		@Suppress("DEPRECATION")
-		val intent: Intent = keyguard.createConfirmDeviceCredentialIntent(title, null) ?: return true
+		val intent: Intent = keyguard.createConfirmDeviceCredentialIntent(title, null) ?: return false
 		val request = CompletableDeferred<Boolean>().also { credentialRequest = it }
 		credential.launch(intent)
 		return request.await()

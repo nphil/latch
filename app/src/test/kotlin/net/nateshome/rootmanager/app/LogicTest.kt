@@ -5,6 +5,7 @@ import net.nateshome.rootmanager.app.home.HomeAttention
 import net.nateshome.rootmanager.app.setup.HyperOsOps
 import net.nateshome.rootmanager.app.setup.OpMode
 import net.nateshome.rootmanager.app.settings.ExportNames
+import net.nateshome.rootmanager.app.settings.AuthSetting
 import net.nateshome.rootmanager.app.settings.SettingsBackup
 import net.nateshome.rootmanager.core.data.AppSettings
 import net.nateshome.rootmanager.core.data.ThemeMode
@@ -34,6 +35,25 @@ class LogicTest {
 		for (bad in listOf("rootmanager://root/abc", "rootmanager://root/-1", "rootmanager://scope", "rootmanager://scope/not a pkg", "rootmanager://modules/a;b", "rootmanager://nowhere", "https://home", "rootmanager://home/x", null)) {
 			assertNull(bad, DeepLink.parse(bad))
 		}
+	}
+
+	@Test fun settingsBackup_cannotSwitchTheDeviceLockOffOrOn() {
+		val locked = AppSettings(requireAuthForGrants = true)
+		val weak = SettingsBackup.encode(AppSettings(requireAuthForGrants = false)).replace("\"version\"", "\"requireAuthForGrants\": false,\n  \"version\"")
+		assertTrue(SettingsBackup.decode(weak, locked).getOrThrow().requireAuthForGrants)
+		assertFalse(SettingsBackup.encode(locked).contains("requireAuthForGrants"))
+		assertFalse(SettingsBackup.decode(SettingsBackup.encode(locked), AppSettings()).getOrThrow().requireAuthForGrants)
+	}
+
+	@Test fun deviceLockSwitch_needsTheCredentialOnlyToTurnOff() = kotlinx.coroutines.runBlocking {
+		var asked = 0
+		val deny: suspend () -> Boolean = { asked++; false }
+		assertFalse(AuthSetting.mayChange(current = true, requested = false, authenticate = deny))
+		assertEquals(1, asked)
+		assertTrue(AuthSetting.mayChange(current = true, requested = false) { true })
+		assertTrue(AuthSetting.mayChange(current = false, requested = true, authenticate = deny))
+		assertTrue(AuthSetting.mayChange(current = true, requested = true, authenticate = deny))
+		assertEquals(1, asked)
 	}
 
 	@Test fun hyperOsOps_readsAppopsOutput() {

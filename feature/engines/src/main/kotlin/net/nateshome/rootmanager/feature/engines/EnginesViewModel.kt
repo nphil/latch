@@ -112,7 +112,14 @@ enum class WriteOp(val capability: Capability, val kind: WriteKind) {
 sealed interface DownloadState {
 	data object Idle : DownloadState
 	data class Downloading(val done: Long, val total: Long) : DownloadState
-	data class Ready(val file: String, val verification: Verification) : DownloadState
+	/**
+	 * [unverifiedAccepted]: the user compared the SHA-256 shown and chose to install a file that no
+	 * pinned signer or published digest vouches for.
+	 */
+	data class Ready(val file: String, val verification: Verification, val unverifiedAccepted: Boolean = false) : DownloadState {
+		/** Whether anything may install this file. */
+		val mayInstall: Boolean get() = verification.trusted || unverifiedAccepted
+	}
 	data class Failed(val reason: String) : DownloadState
 }
 
@@ -444,7 +451,19 @@ class EnginesViewModel(
 		}
 		val page = _state.value.page as? Page.Package ?: return null
 		val ready = page.download as? DownloadState.Ready ?: return null
+		if (!ready.mayInstall) {
+			_state.update { it.copy(message = "This file has no verified signature or checksum. Compare its SHA-256, then accept it first.") }
+			return null
+		}
 		return page to ready
+	}
+
+	/** The user compared the SHA-256 on screen with the release page and accepts this unverified file. Only valid for the file shown. */
+	fun acceptUnverified() {
+		updatePackage { p ->
+			val ready = p.download as? DownloadState.Ready ?: return@updatePackage p
+			p.copy(download = ready.copy(unverifiedAccepted = true))
+		}
 	}
 
 	// ---- D4: boot image writes ----
@@ -461,6 +480,10 @@ class EnginesViewModel(
 		}
 		val page = _state.value.page as? Page.Package ?: return
 		val ready = page.download as? DownloadState.Ready ?: return
+		if (!ready.mayInstall) {
+			_state.update { it.copy(message = "This file has no verified signature or checksum. Compare its SHA-256, then accept it first.") }
+			return
+		}
 		val release = page.release ?: return
 		val target = (page.target as? Loadable.Ready)?.value ?: return
 		if (op == WriteOp.INACTIVE_SLOT && target.inactive == null) {

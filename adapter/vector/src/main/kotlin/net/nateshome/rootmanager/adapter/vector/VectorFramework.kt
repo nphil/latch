@@ -101,6 +101,10 @@ class VectorFramework(
         emptyOk: Boolean,
     ): Outcome<Unit> {
         val m = validPackage(module) ?: return invalid("module package name")
+        // The single scope-write boundary: nothing may be hooked inside the root manager. Removal is always allowed.
+        if (action != "rm" && entries.any { isManagerPackage(it.packageName) }) {
+            return Outcome.err(OpError.InvalidInput("The root manager cannot be an Xposed scope target")) as Outcome.Err
+        }
         if (entries.isEmpty() && emptyOk) return Outcome.unit
         val targets = entries.map { e ->
             if (!isValidScopePackage(e.packageName) || !Quote.isValidUserId(e.userId)) {
@@ -160,6 +164,11 @@ class VectorFramework(
         Quote.isValidPackageName(name) || name == ScopeEntry.FRAMEWORK_PACKAGE || name == "android"
 
     companion object {
+        /** The manager's own app id (`net.nateshome.rootmanager`, plus any variant suffix). */
+        const val MANAGER_PACKAGE = "net.nateshome.rootmanager"
+
+        fun isManagerPackage(name: String): Boolean = name.startsWith(MANAGER_PACKAGE)
+
         const val DEFAULT_CLI = "/data/adb/modules/zygisk_vector/cli"
     }
 }

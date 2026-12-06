@@ -18,6 +18,9 @@ import net.nateshome.rootmanager.core.Brand
 import net.nateshome.rootmanager.core.OpError
 import net.nateshome.rootmanager.core.Outcome
 import net.nateshome.rootmanager.core.engine.EngineStatus
+import net.nateshome.rootmanager.core.engine.countAt
+import net.nateshome.rootmanager.feature.xposed.findManagerScopes
+import net.nateshome.rootmanager.feature.xposed.removeManagerScope
 import net.nateshome.rootmanager.core.engine.RebootTarget
 import net.nateshome.rootmanager.core.engine.Update
 import net.nateshome.rootmanager.feature.engines.TestedRange
@@ -40,6 +43,15 @@ class HomeViewModel(private val graph: AppGraph) : ViewModel() {
 		viewModelScope.launch { _state.value = load() }
 	}
 
+	/** Takes this app out of [module]'s Xposed scope, then reads Home again. */
+	fun removeManagerHook(module: String) {
+		viewModelScope.launch {
+			val result = graph.xposedEnv.removeManagerScope(module)
+			if (result is Outcome.Err) _message.value = "Could not remove the hook: ${result.error.message}"
+			_state.value = load()
+		}
+	}
+
 	fun reboot(target: RebootTarget) {
 		viewModelScope.launch {
 			val result = graph.reboot(target, "home")
@@ -58,7 +70,9 @@ class HomeViewModel(private val graph: AppGraph) : ViewModel() {
 			is Outcome.Err -> if (s.error is OpError.NoRoot) EngineStatus.NotInstalled else return@coroutineScope Loadable.Error(s.error.message)
 		}
 		val modules = if (rootGranted) engine.modules().getOrNull().orEmpty() else emptyList()
-		val grants = if (rootGranted) engine.grants().getOrNull().orEmpty() else emptyList()
+		// A failed read is "unavailable", never an empty table; expired rows are not counted as allowed.
+		val grantCounts = if (rootGranted) engine.grants().getOrNull()?.countAt(System.currentTimeMillis() / 1000) else null
+		val managerHooks = if (rootGranted) graph.xposedEnv.findManagerScopes().getOrNull()?.map { it.module }.orEmpty() else emptyList()
 		val framework = if (rootGranted) graph.framework.status().getOrNull() else null
 		val update = if (status.installed) engineUpdate(status) else null
 		val updates = graph.feed.updates.value.size
@@ -73,7 +87,8 @@ class HomeViewModel(private val graph: AppGraph) : ViewModel() {
 				framework = framework,
 				modules = modules,
 				moduleUpdateCount = updates,
-				grants = grants,
+				grantCounts = grantCounts,
+				managerHooks = managerHooks,
 				appVersion = BuildConfig.VERSION_NAME,
 				attention = HomeAttention.build(engine.displayName, rootGranted, update, updates, modules, allChecks),
 				rootGranted = rootGranted

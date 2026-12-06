@@ -15,7 +15,11 @@ import net.nateshome.rootmanager.core.data.AppSettings
 import net.nateshome.rootmanager.core.data.ThemeMode
 import net.nateshome.rootmanager.core.data.UpdateChannel
 
-/** The app's own settings as a JSON file, and back. Engine and module state is never in it. */
+/**
+ * The app's own settings as a JSON file, and back. Engine and module state is never in it, and neither
+ * is "confirm grants with device lock": a file must not be able to switch the lock off, so that
+ * setting only changes through the Settings switch, behind the device credential.
+ */
 object SettingsBackup {
 	const val VERSION = 1
 	private val pretty = Json { prettyPrint = true }
@@ -27,7 +31,6 @@ object SettingsBackup {
 		put("version", VERSION)
 		put("themeMode", s.themeMode.name)
 		put("dynamicColor", s.dynamicColor)
-		put("requireAuthForGrants", s.requireAuthForGrants)
 		put("updateChannel", s.updateChannel.name)
 		put("customChannelUrl", s.customChannelUrl)
 		put("checkUpdatesInBackground", s.checkUpdatesInBackground)
@@ -50,7 +53,6 @@ object SettingsBackup {
 		base.copy(
 			themeMode = root.string("themeMode")?.let { name -> ThemeMode.entries.firstOrNull { it.name == name } } ?: base.themeMode,
 			dynamicColor = root.bool("dynamicColor") ?: base.dynamicColor,
-			requireAuthForGrants = root.bool("requireAuthForGrants") ?: base.requireAuthForGrants,
 			updateChannel = root.string("updateChannel")?.let { name -> UpdateChannel.entries.firstOrNull { it.name == name } } ?: base.updateChannel,
 			customChannelUrl = root.string("customChannelUrl") ?: base.customChannelUrl,
 			checkUpdatesInBackground = root.bool("checkUpdatesInBackground") ?: base.checkUpdatesInBackground,

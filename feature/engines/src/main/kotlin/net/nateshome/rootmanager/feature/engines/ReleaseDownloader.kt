@@ -29,7 +29,10 @@ data class Verification(
 	val signerPinned: Boolean,
 	/** The file matched the SHA-256 GitHub published for the asset. False when GitHub published none. */
 	val digestChecked: Boolean
-)
+) {
+	/** An expected identity (the pinned signer or GitHub's published digest) vouched for the file. Anything else needs the user's explicit OK before install. */
+	val trusted: Boolean get() = signerPinned || digestChecked
+}
 
 sealed interface DownloadResult {
 	data class Ok(val file: File, val release: Release, val verification: Verification) : DownloadResult

@@ -33,7 +33,7 @@ private data class QueueAux(
 )
 
 /** A module the user lined up to install by hand ("Install all"). */
-data class QueuedAdd(val id: String, val name: String, val version: VersionItem)
+data class QueuedAdd(val id: String, val name: String, val version: VersionItem, val repoUrl: String = "")
 
 /**
  * State and actions of Discover: repositories, browse and search, the module page, installs and the update queue.
@@ -138,11 +138,13 @@ class DiscoverViewModel(
 		val (status, alerts, installed, black, selId, doc) = aux
 		fun row(u: AvailableUpdate) = QueueRow(
 			u.module.id, u.module.name.ifBlank { u.module.id }, u.module.version, u.version, QueueKind.UPDATE,
-			u.sourceName, blacklisted = u.module.id in black, progress = prog[u.module.id]
+			u.sourceName, blacklisted = u.blocked || u.module.id in black, progress = prog[u.module.id],
+			needsApproval = u.needsApproval
 		)
 		QueueUi(
 			flagged = if (alerts) installed.mapNotNull { m -> black[m.id]?.let { Flagged(m.id, m.name.ifBlank { m.id }, it.notes.orEmpty()) } } else emptyList(),
-			updates = available.filter { !it.ignored }.map(::row),
+			updates = available.filter { !it.ignored && !it.needsApproval }.map(::row),
+			approvals = available.filter { !it.ignored && it.needsApproval }.map(::row),
 			muted = available.filter { it.ignored }.map(::row),
 			added = adds.map { QueueRow(it.id, it.name, "", it.version, QueueKind.ADDED, blacklisted = it.id in black, progress = prog[it.id]) },
 			running = busy,
@@ -264,7 +266,7 @@ class DiscoverViewModel(
 		updateJob?.cancel()
 		updateDoc.value = DocState.None
 		val q = queue.value
-		val url = (q.updates + q.added + q.muted).firstOrNull { it.id == id }?.version?.changelog
+		val url = (q.updates + q.approvals + q.added + q.muted).firstOrNull { it.id == id }?.version?.changelog
 		if (!url.isNullOrBlank()) {
 			updateDoc.value = DocState.Loading
 			updateJob = scope.launch { updateDoc.value = loadDoc(url) }
@@ -338,12 +340,15 @@ class DiscoverViewModel(
 		val v = state.version
 		install.value = InstallUi.Downloading(v, 0, v.size ?: -1)
 		downloadJob = scope.launch {
-			val file = File(env.downloadDir, ZipDownloader.safeFileName(p.entry.id, v.version, v.versionCode))
+			val file = ArtifactCache.file(env.downloadDir, p.entry.id, v.version, v.versionCode, v.zipUrl)
 			val r = env.downloader.download(v.zipUrl, file) { done, total ->
 				install.value = InstallUi.Downloading(v, done, total)
 			}
 			install.value = when (r) {
-				is Outcome.Ok -> InstallUi.Ready(v, r.value.bytes, r.value.sha256)
+				is Outcome.Ok -> {
+					withContext(Dispatchers.IO) { ArtifactCache.record(file, v.zipUrl, r.value.sha256, r.value.bytes) }
+					InstallUi.Ready(v, r.value.bytes, r.value.sha256)
+				}
 				is Outcome.Err -> InstallUi.Failed(r.error.message)
 			}
 		}
@@ -354,22 +359,36 @@ class DiscoverViewModel(
 		val p = page.value ?: return
 		val state = install.value as? InstallUi.Ready ?: return
 		val v = state.version
-		val file = File(env.downloadDir, ZipDownloader.safeFileName(p.entry.id, v.version, v.versionCode))
+		val file = ArtifactCache.file(env.downloadDir, p.entry.id, v.version, v.versionCode, v.zipUrl)
 		install.value = InstallUi.Started(v)
 		say("Installing ${p.entry.module.name}", "View", env.onOpenConsole)
-		scope.launch { handOffFile(p.entry.id, file, "${p.entry.module.name} ${shortVersion(v.version)}", state.sha256) }
+		// A module that is not installed yet is pinned to the repository it was picked from.
+		val origin = p.entry.repoUrl.takeIf { p.entry.installed == null }
+		scope.launch {
+			if (!handOffFile(p.entry.id, file, "${p.entry.module.name} ${shortVersion(v.version)}", state.sha256, v.zipUrl, origin)) {
+				install.value = InstallUi.Failed("The downloaded file changed; download it again")
+			}
+		}
 	}
 
-	private suspend fun handOffFile(id: String, file: File, label: String, sha256: String) {
-		env.audit.append(AuditEntry(env.clockMillis(), SOURCE, "install module", id, "sha256 $sha256"))
+	/** Hands [file] on only while its bytes are still the ones that were fingerprinted. */
+	private suspend fun handOffFile(id: String, file: File, label: String, sha256: String, zipUrl: String, origin: String?): Boolean {
+		val intact = withContext(Dispatchers.IO) { file.isFile && ZipDownloader.sha256Hex(file) == sha256 }
+		if (!intact) {
+			say("$label: the downloaded file changed, nothing was installed")
+			return false
+		}
+		env.audit.append(AuditEntry(env.clockMillis(), SOURCE, "install module", id, "sha256 $sha256 from $zipUrl"))
+		if (origin != null) env.store.setOrigin(id, origin)
 		env.onInstallZip(file, label)
+		return true
 	}
 
 	// Queue
 
 	fun queueAdd(entry: CatalogEntry, version: VersionItem) {
 		if (entry.blacklisted != null) return
-		queued.update { list -> if (list.any { it.id == entry.id }) list else list + QueuedAdd(entry.id, entry.module.name, version) }
+		queued.update { list -> if (list.any { it.id == entry.id }) list else list + QueuedAdd(entry.id, entry.module.name, version, entry.repoUrl.takeIf { entry.installed == null }.orEmpty()) }
 	}
 
 	fun queueRemove(id: String) {
@@ -384,20 +403,25 @@ class DiscoverViewModel(
 
 	fun installAdded() = runBatch(queue.value.added)
 
+	/** The user trusts the repository behind an unapproved update for that module from now on. */
+	fun approveSource(id: String) {
+		val u = env.feed.available.value.firstOrNull { it.module.id == id && it.needsApproval } ?: return
+		scope.launch { env.store.setOrigin(id, u.repoUrl) }
+	}
+
 	private fun runBatch(rows: List<QueueRow>) {
 		val todo = rows.filter { !it.blacklisted }
 		if (todo.isEmpty() || !running.compareAndSet(false, true)) return
 		progress.value = todo.associate { it.id to ItemProgress.Waiting }
 		scope.launch {
 			val ready = ArrayList<Pair<QueueRow, Pair<File, String>>>()
+			val installing = ArrayList<String>()
 			var failed = 0
 			for (row in todo) {
 				val v = row.version
-				val file = File(env.downloadDir, ZipDownloader.safeFileName(row.id, v.version, v.versionCode))
-				// A file already here with the declared size is kept; only its fingerprint is read again.
-				val reuse = withContext(Dispatchers.IO) {
-					if (file.isFile && (v.size ?: -1) > 0 && file.length() == v.size) ZipDownloader.sha256Hex(file) else null
-				}
+				val file = ArtifactCache.file(env.downloadDir, row.id, v.version, v.versionCode, v.zipUrl)
+				// A file is reused only when it is the recorded download of this release address and still hashes the same.
+				val reuse = withContext(Dispatchers.IO) { ArtifactCache.verified(file, v.zipUrl) }
 				if (reuse != null) {
 					progress.update { it + (row.id to ItemProgress.Done(reuse, reused = true)) }
 					ready += row to (file to reuse)
@@ -406,6 +430,7 @@ class DiscoverViewModel(
 				progress.update { it + (row.id to ItemProgress.Downloading(0, v.size ?: -1)) }
 				when (val r = env.downloader.download(v.zipUrl, file) { done, total -> progress.update { it + (row.id to ItemProgress.Downloading(done, total)) } }) {
 					is Outcome.Ok -> {
+						withContext(Dispatchers.IO) { ArtifactCache.record(file, v.zipUrl, r.value.sha256, r.value.bytes) }
 						progress.update { it + (row.id to ItemProgress.Done(r.value.sha256)) }
 						ready += row to (file to r.value.sha256)
 					}
@@ -416,11 +441,16 @@ class DiscoverViewModel(
 				}
 			}
 			for ((row, fs) in ready) {
-				handOffFile(row.id, fs.first, "${row.name} ${shortVersion(row.version.version)}", fs.second)
+				val origin = if (row.kind == QueueKind.ADDED) queued.value.firstOrNull { it.id == row.id }?.repoUrl?.takeIf { it.isNotBlank() } else null
+				if (!handOffFile(row.id, fs.first, "${row.name} ${shortVersion(row.version.version)}", fs.second, row.version.zipUrl, origin)) {
+					failed++
+					continue
+				}
+				installing += row.name
 				if (row.kind == QueueKind.ADDED) queued.update { list -> list.filter { it.id != row.id } }
 			}
 			if (failed > 0) say("$failed of ${todo.size} downloads failed")
-			else if (ready.isNotEmpty()) say(if (ready.size == 1) "Installing ${ready[0].first.name}" else "Installing ${ready.size} modules", "View", env.onOpenConsole)
+			else if (installing.isNotEmpty()) say(if (installing.size == 1) "Installing ${installing[0]}" else "Installing ${installing.size} modules", "View", env.onOpenConsole)
 			running.value = false
 		}
 	}

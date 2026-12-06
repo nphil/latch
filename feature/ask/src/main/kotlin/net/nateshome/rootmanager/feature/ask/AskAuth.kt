@@ -7,6 +7,7 @@ import android.content.pm.PackageManager
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
+import net.nateshome.rootmanager.core.apps.AppSigners
 import net.nateshome.rootmanager.core.data.AppSettings
 import java.security.MessageDigest
 
@@ -20,17 +21,10 @@ interface AskAuth {
 }
 
 /**
- * Who owns a uid, beyond the package names: digests of the packages' signing certificates. A uid
- * handed to a different package, or to the same name signed by someone else, changes the list.
- */
-fun interface AskSigners {
-	fun digests(packages: List<String>): List<String>
-}
-
-/**
  * The device PIN, pattern or password through the system confirm screen. The activity in front
  * gives [launch] (an activity-result launcher) while it exists; with none, nothing can be asked and
- * the answer is no. A device with no screen lock has nothing to ask, so that case passes.
+ * the answer is no. A device with no screen lock has nothing to ask, so that case passes; a device
+ * that has one but cannot show the prompt fails closed.
  */
 internal class DeviceLockAuth(context: Context, private val settings: Flow<AppSettings>) : AskAuth {
 	private val keyguard = context.getSystemService(KeyguardManager::class.java)
@@ -43,8 +37,10 @@ internal class DeviceLockAuth(context: Context, private val settings: Flow<AppSe
 
 	override suspend fun confirm(title: String): Boolean {
 		val start = launch ?: return false
+		val keyguard = keyguard ?: return false
+		if (!keyguard.isDeviceSecure) return true
 		@Suppress("DEPRECATION")
-		val intent = keyguard?.createConfirmDeviceCredentialIntent(title, null) ?: return true
+		val intent = keyguard.createConfirmDeviceCredentialIntent(title, null) ?: return false
 		val result = CompletableDeferred<Boolean>().also { pending = it }
 		try {
 			start(intent)
@@ -61,7 +57,7 @@ internal class DeviceLockAuth(context: Context, private val settings: Flow<AppSe
 }
 
 /** Digests of the signing certificates of the packages as this user sees them. */
-internal class PackageSigners(private val packageManager: PackageManager) : AskSigners {
+class PackageSigners(private val packageManager: PackageManager) : AppSigners {
 	override fun digests(packages: List<String>): List<String> = packages.sorted().flatMap { name ->
 		try {
 			val info = packageManager.getPackageInfo(name, PackageManager.GET_SIGNING_CERTIFICATES)

@@ -1,6 +1,10 @@
 package net.nateshome.rootmanager.feature.xposed
 
 import android.content.ContentResolver
+import android.content.Context
+import android.widget.Toast
+import net.nateshome.rootmanager.core.io.PickLimits
+import net.nateshome.rootmanager.core.io.readBytesLimited
 import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -103,7 +107,7 @@ private fun ScopePage(env: XposedEnvironment, pkg: String, onBack: () -> Unit) {
 			onSort = vm::setSort, onReverse = vm::toggleReverse, onSelectVisible = vm::selectVisible,
 			onClearVisible = vm::clearVisible, onUseRecommended = vm::useRecommended, onApply = vm::apply,
 			onDiscard = vm::discard, onAutoAdd = vm::setAutoAdd, onBackup = files.save, onRestore = files.open,
-			onRefresh = vm::refresh, onDismissMessage = vm::dismissMessage,
+			onRefresh = vm::refresh, onDismissMessage = vm::dismissMessage, onRemoveManager = vm::removeManager,
 		),
 		icons = icons,
 	)
@@ -158,7 +162,8 @@ private fun rememberFileDialogs(
 	onSaved: (Boolean) -> Unit,
 	onOpened: (String) -> Unit,
 ): FileDialogs {
-	val resolver = LocalContext.current.contentResolver
+	val context = LocalContext.current
+	val resolver = context.contentResolver
 	val scope = rememberCoroutineScope()
 	val saver = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
 		if (uri != null) scope.launch {
@@ -167,7 +172,7 @@ private fun rememberFileDialogs(
 		}
 	}
 	val opener = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-		if (uri != null) scope.launch { readText(resolver, uri)?.let(onOpened) }
+		if (uri != null) scope.launch { readText(context, resolver, uri)?.let(onOpened) }
 	}
 	return remember(saver, opener) { FileDialogs({ saver.launch(fileName()) }, { opener.launch(arrayOf("application/json", "text/plain", "application/octet-stream")) }) }
 }
@@ -180,10 +185,11 @@ private suspend fun writeText(resolver: ContentResolver, uri: Uri, text: String)
 	}
 }
 
-private suspend fun readText(resolver: ContentResolver, uri: Uri): String? = withContext(Dispatchers.IO) {
+private suspend fun readText(context: Context, resolver: ContentResolver, uri: Uri): String? = withContext(Dispatchers.IO) {
 	try {
-		resolver.openInputStream(uri)?.use { it.readBytes().decodeToString() }
-	} catch (_: java.io.IOException) {
+		resolver.openInputStream(uri)?.use { it.readBytesLimited(PickLimits.BACKUP).decodeToString() }
+	} catch (e: java.io.IOException) {
+		withContext(Dispatchers.Main) { Toast.makeText(context, e.message ?: "The file could not be read", Toast.LENGTH_LONG).show() }
 		null
 	}
 }

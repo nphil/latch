@@ -6,6 +6,7 @@ build/
 local.properties
 captures/
 *.jks
+*.jks.base64
 *.keystore
 keystore.properties
 fixtures-private/

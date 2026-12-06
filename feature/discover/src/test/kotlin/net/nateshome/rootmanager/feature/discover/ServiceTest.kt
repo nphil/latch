@@ -173,6 +173,7 @@ class ServiceTest {
 		)
 		val svc = service()
 		svc.add(base())
+		store.setOrigin("encore", base())
 		val feed = UpdateFeed(engine, svc, store, client, scope, { now }, http)
 		feed.refresh(force = true)
 		val updates = feed.updates.value
@@ -196,5 +197,50 @@ class ServiceTest {
 		feed.refresh()
 		assertEquals(1, feed.status.value.failures)
 		assertTrue(feed.updates.value.isEmpty())
+	}
+
+	@Test fun aRepositoryTheModuleWasNotInstalledFromGetsNoUpdateUntilApproved() = runBlocking {
+		files["/repo/json/modules.json"] = Fixtures.repoJson
+		val engine = FakeEngine(modules = listOf(Module("encore", "Encore", "5.0", 1000, "a")))
+		val svc = service()
+		svc.add(base())
+		val feed = UpdateFeed(engine, svc, store, client, scope, { now }, http)
+		feed.refresh(force = true)
+		assertTrue(feed.updates.value.isEmpty())
+		val pending = feed.available.value.single()
+		assertTrue(pending.needsApproval)
+		assertEquals(base(), pending.repoUrl)
+		store.setOrigin("encore", pending.repoUrl)
+		assertEquals("5.2.2", withTimeout(5000) { feed.updates.first { it.isNotEmpty() } }["encore"]?.latest)
+	}
+
+	@Test fun aBlacklistedModuleNeverReachesTheUpdateList() = runBlocking {
+		files["/repo/json/modules.json"] = Fixtures.repoJson.replace("\"id\": \"badmod\"", "\"id\": \"encore\"")
+		val engine = FakeEngine(modules = listOf(Module("encore", "Encore", "5.0", 1000, "a")))
+		val svc = service()
+		svc.add(base())
+		store.setOrigin("encore", base())
+		val feed = UpdateFeed(engine, svc, store, client, scope, { now }, http)
+		feed.refresh(force = true)
+		withTimeout(5000) { feed.available.first { l -> l.any { it.blocked } } }
+		assertTrue(feed.updates.value.isEmpty())
+		assertTrue(feed.available.value.single().blocked)
+	}
+
+	@Test fun anUnreadableIndexIsRemovedFromTheDiskCache() = runBlocking {
+		files["/repo/json/modules.json"] = Fixtures.repoJson
+		val svc = service()
+		svc.add(base())
+		files["/repo/json/modules.json"] = """{"metadata":{"version":{}},"modules":"x"}"""
+		svc.refresh(force = true)
+		val cached = client.cache!!.urls().asSequence().toList()
+		assertTrue(cached.toString(), cached.none { it.endsWith("/repo/json/modules.json") })
+	}
+
+	@Test fun updateOriginsAreSavedAndReadBack() = runBlocking {
+		store.setOrigin("a", "https://one/")
+		store.setOrigin("a", "https://two/")
+		store.setOrigin("b", "https://one/")
+		assertEquals(mapOf("a" to "https://two/", "b" to "https://one/"), store.origins.first())
 	}
 }

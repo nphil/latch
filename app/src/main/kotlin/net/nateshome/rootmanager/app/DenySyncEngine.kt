@@ -20,6 +20,9 @@ class DenySyncEngine(
 ) : RootEngine by inner {
 	override suspend fun setGrant(grant: Grant): Outcome<Unit> = inner.setGrant(grant).also { if (it.isOk) sync() }
 
+	override suspend fun updateGrant(expected: Grant, next: Grant): Outcome<Unit> =
+		inner.updateGrant(expected, next).also { if (it.isOk) sync() }
+
 	override suspend fun revokeGrant(uid: Int): Outcome<Unit> = inner.revokeGrant(uid).also { if (it.isOk) sync() }
 
 	override suspend fun setSetting(key: String, value: Int): Outcome<Unit> =

@@ -12,6 +12,8 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.builtins.MapSerializer
+import kotlinx.serialization.builtins.serializer
 import net.nateshome.rootmanager.core.OpError
 import net.nateshome.rootmanager.core.Outcome
 import java.io.File
@@ -63,6 +65,9 @@ class DiscoverStore(private val store: DataStore<Preferences>, private val polic
 	/** Module ids whose updates the user muted. */
 	val ignored: Flow<Set<String>> = store.data.map { it[IGNORED].orEmpty() }
 
+	/** Module id to the address of the repository the user trusts for its updates. */
+	val origins: Flow<Map<String, String>> = store.data.map { readOrigins(it) }
+
 	/** Warn about modules on the blacklist (MM-39). On by default, as in MMRL. */
 	val blacklistAlerts: Flow<Boolean> = store.data.map { it[BLACKLIST_ALERTS] ?: true }
 
@@ -104,6 +109,11 @@ class DiscoverStore(private val store: DataStore<Preferences>, private val polic
 		}
 	}
 
+	/** Trusts [repoUrl] for updates of [moduleId]; replaces an earlier choice. */
+	suspend fun setOrigin(moduleId: String, repoUrl: String) {
+		store.edit { p -> p[ORIGINS] = encodeOrigins(readOrigins(p) + (moduleId to repoUrl)) }
+	}
+
 	suspend fun setBlacklistAlerts(on: Boolean) {
 		store.edit { it[BLACKLIST_ALERTS] = on }
 	}
@@ -131,6 +141,18 @@ class DiscoverStore(private val store: DataStore<Preferences>, private val polic
 		}
 	}
 
+	private fun readOrigins(p: Preferences): Map<String, String> {
+		val raw = p[ORIGINS] ?: return emptyMap()
+		return try {
+			RepoJson.json.decodeFromString(MapSerializer(String.serializer(), String.serializer()), raw)
+		} catch (e: Exception) {
+			emptyMap()
+		}
+	}
+
+	private fun encodeOrigins(map: Map<String, String>): String =
+		RepoJson.json.encodeToString(MapSerializer(String.serializer(), String.serializer()), map)
+
 	private fun encodeRepos(list: List<Repo>): String = RepoJson.json.encodeToString(ListSerializer(Repo.serializer()), list)
 
 	private fun readView(p: Preferences): ViewPrefs {
@@ -153,6 +175,7 @@ class DiscoverStore(private val store: DataStore<Preferences>, private val polic
 			DiscoverStore(PreferenceDataStoreFactory.create(scope = scope) { file }, policy)
 
 		private val REPOS = stringPreferencesKey("repos")
+		private val ORIGINS = stringPreferencesKey("update_origins")
 		private val IGNORED = stringSetPreferencesKey("ignored_updates")
 		private val BLACKLIST_ALERTS = booleanPreferencesKey("blacklist_alerts")
 		private val SORT = stringPreferencesKey("sort")

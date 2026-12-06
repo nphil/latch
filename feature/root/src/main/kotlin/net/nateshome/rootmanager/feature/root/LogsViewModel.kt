@@ -9,6 +9,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import net.nateshome.rootmanager.core.OpError
 import net.nateshome.rootmanager.core.Outcome
 import net.nateshome.rootmanager.core.data.AuditLog
 import net.nateshome.rootmanager.core.engine.Capability
@@ -25,7 +26,9 @@ data class LogsState(
 	val tab: LogTab,
 	val tabs: List<LogTab>,
 	val su: List<SuLogEntry> = emptyList(),
-	val engine: List<LogLine> = emptyList()
+	val engine: List<LogLine> = emptyList(),
+	/** The superuser log is not recorded on this setup, which is not the same as an empty log. */
+	val suUnavailable: Boolean = false
 ) {
 	val isEmpty: Boolean get() = if (tab == LogTab.SU) su.isEmpty() else engine.isEmpty()
 }
@@ -59,7 +62,9 @@ class LogsViewModel(
 			_state.value = when (tab) {
 				LogTab.SU -> when (val r = engine.suLog()) {
 					is Outcome.Ok -> Loadable.Ready(LogsState(tab, tabs, su = r.value))
-					is Outcome.Err -> Loadable.Error(r.error.message)
+					is Outcome.Err ->
+						if (r.error is OpError.Unavailable) Loadable.Ready(LogsState(tab, tabs, suUnavailable = true))
+						else Loadable.Error(r.error.message)
 				}
 				LogTab.ENGINE -> when (val r = engine.engineLog()) {
 					is Outcome.Ok -> Loadable.Ready(LogsState(tab, tabs, engine = r.value))

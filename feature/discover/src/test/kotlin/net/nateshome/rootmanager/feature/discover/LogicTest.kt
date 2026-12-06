@@ -212,31 +212,31 @@ class XposedTest {
 		}
 	}
 
-	@Test fun installCopiesThenInstallsThenAlwaysCleansUp() = runBlocking {
-		val apk = tmp.newFile("it's a module.apk")
+	@Test fun installStreamsTheAppFileIntoPmAndCopiesNothing() = runBlocking {
+		val apk = tmp.newFile("it's a module.apk").also { it.writeBytes(ByteArray(1234)) }
 		val shell = FakeShell()
-		shell.reply("cp '${apk.absolutePath.replace("'", "'\\''")}' '/data/local/tmp/x.apk' && chmod 644 '/data/local/tmp/x.apk'", "")
-		shell.reply("pm install -r '/data/local/tmp/x.apk'", "Success")
-		shell.reply("rm -f '/data/local/tmp/x.apk'", "")
-		val r = XposedApkInstaller(shell, nameFactory = { "x.apk" }).install(apk)
+		val quoted = "'" + apk.absolutePath.replace("'", "'\\''") + "'"
+		shell.reply("pm install -r -S 1234 < $quoted", "Success")
+		val r = XposedApkInstaller(shell).install(apk)
 		assertTrue(r is Outcome.Ok)
-		assertEquals(3, shell.commands.size)
-		assertTrue(shell.commands[0].startsWith("cp "))
-		assertTrue(shell.commands[1].startsWith("pm install -r "))
-		assertTrue(shell.commands[2].startsWith("rm -f "))
+		assertEquals(1, shell.commands.size)
 		assertTrue(shell.unmatched.isEmpty())
+		// no copy into a folder the ADB shell can write, and no second path for root to reopen
+		assertTrue(shell.commands.none { "/data/local/tmp" in it || it.startsWith("cp ") || it.contains("chmod") })
 	}
 
-	@Test fun failedInstallStillRemovesTheCopy() = runBlocking {
-		val apk = tmp.newFile("a.apk")
+	@Test fun failedInstallReportsPmsReason() = runBlocking {
+		val apk = tmp.newFile("a.apk").also { it.writeBytes(ByteArray(10)) }
 		val shell = FakeShell()
-		val cp = "cp '${apk.absolutePath}' '/data/local/tmp/x.apk' && chmod 644 '/data/local/tmp/x.apk'"
-		shell.reply(cp, "")
-		shell.reply("pm install -r '/data/local/tmp/x.apk'", "Failure [INSTALL_FAILED_VERSION_DOWNGRADE]", exitCode = 1)
-		shell.reply("rm -f '/data/local/tmp/x.apk'", "")
-		val r = XposedApkInstaller(shell, nameFactory = { "x.apk" }).install(apk)
+		shell.reply("pm install -r -S 10 < '${apk.absolutePath}'", "Failure [INSTALL_FAILED_VERSION_DOWNGRADE]", exitCode = 1)
+		val r = XposedApkInstaller(shell).install(apk)
 		assertTrue((r as Outcome.Err).error.message.contains("INSTALL_FAILED_VERSION_DOWNGRADE"))
-		assertEquals("rm -f '/data/local/tmp/x.apk'", shell.commands.last())
+	}
+
+	@Test fun anEmptyApkIsRefusedBeforeAnyCommand() = runBlocking {
+		val shell = FakeShell()
+		assertTrue(XposedApkInstaller(shell).install(tmp.newFile("e.apk")) is Outcome.Err)
+		assertTrue(shell.commands.isEmpty())
 	}
 
 	@Test fun noRootMeansNothingRuns() = runBlocking {
@@ -251,5 +251,29 @@ class XposedTest {
 		val bad = XposedApkInstaller(shell).install(java.io.File("/tmp/../etc/a.apk"))
 		assertTrue(bad is Outcome.Err)
 		assertTrue(shell.commands.isEmpty())
+	}
+
+	private val entry = XModuleEntry(name = "com.example.mod", releases = listOf(XRelease(name = "1.2.3", tagName = "93-1.2.3", releaseAssets = listOf(XAsset("a.apk", downloadUrl = "https://x/a.apk")))))
+	private fun id(pkg: String = "com.example.mod", version: String = "1.2.3", code: Long = 93, signers: Set<String> = setOf("ab")) = ApkIdentity(pkg, version, code, signers)
+
+	@Test fun anApkOfTheSelectedPackageAndVersionPasses() {
+		assertNull(XposedApkCheck.verify(entry, entry.release, id()))
+		assertNull(XposedApkCheck.verify(entry, entry.release, id(version = "v1.2.3")))
+	}
+
+	@Test fun anApkOfAnotherPackageIsRefused() {
+		assertTrue(XposedApkCheck.verify(entry, entry.release, id(pkg = "com.evil"))!!.contains("com.evil"))
+	}
+
+	@Test fun anUnsignedOrUnreadableApkIsRefused() {
+		assertTrue(XposedApkCheck.verify(entry, entry.release, id(signers = emptySet())) != null)
+		assertTrue(XposedApkCheck.verify(entry, entry.release, null) != null)
+	}
+
+	@Test fun aDifferentVersionIsRefusedButPrefixesDoNot() {
+		assertTrue(XposedApkCheck.verify(entry, entry.release, id(version = "9.9", code = 5)) != null)
+		// "1.2" is not the selected "1.2.3", and "93" is the selected tag's code
+		assertTrue(XposedApkCheck.verify(entry, entry.release, id(version = "1.2", code = 5)) != null)
+		assertNull(XposedApkCheck.verify(entry, entry.release, id(version = "x", code = 93)))
 	}
 }

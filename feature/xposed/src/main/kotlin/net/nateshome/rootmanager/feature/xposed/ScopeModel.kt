@@ -61,7 +61,7 @@ fun scopeRows(
 ): List<ScopeRow> {
 	val candidates = LinkedHashMap<ScopeEntry, Candidate>()
 	for (app in apps) {
-		if (app.isCore) continue
+		if (app.isCore || isManagerPackage(app.packageName)) continue
 		val e = ScopeEntry(app.packageName, app.uid / USER_RANGE)
 		candidates.putIfAbsent(e, Candidate(e, app.label, app))
 	}

@@ -10,6 +10,7 @@ import net.nateshome.rootmanager.core.engine.Capability
 import net.nateshome.rootmanager.core.engine.BootTarget
 import net.nateshome.rootmanager.core.engine.DenyEntry
 import net.nateshome.rootmanager.core.engine.EngineStatus
+import net.nateshome.rootmanager.core.engine.GRANT_CHANGED
 import net.nateshome.rootmanager.core.engine.Grant
 import net.nateshome.rootmanager.core.engine.InstallMethod
 import net.nateshome.rootmanager.core.engine.InstallOptions
@@ -129,6 +130,35 @@ class MagiskEngine(
             "REPLACE INTO policies (uid,policy,until,logging,notification) VALUES(" +
                 "$uid,${grant.policy.raw},${grant.until},${grant.logging.toInt()},${grant.notify.toInt()})",
         )
+    }
+
+    override suspend fun updateGrant(expected: Grant, next: Grant): Outcome<Unit> = guarded(Capability.GRANTS) {
+        if (expected.uid < 0 || next.uid != expected.uid) return@guarded invalid("Invalid uid")
+        if (next.until < 0) return@guarded invalid("Invalid expiry")
+        if (next.policy == Policy.QUERY || expected.policy == Policy.QUERY) return@guarded invalid("Invalid policy")
+        val uid = when (val key = policyUid(expected.uid)) {
+            is Outcome.Err -> return@guarded key
+            is Outcome.Ok -> key.value
+        }
+        // One statement: the row changes only if it still has the values the caller read.
+        val written = execSql(
+            "UPDATE policies SET policy=${next.policy.raw},until=${next.until},logging=${next.logging.toInt()}," +
+                "notification=${next.notify.toInt()} WHERE uid=$uid AND policy=${expected.policy.raw} AND " +
+                "until=${expected.until} AND logging=${expected.logging.toInt()} AND notification=${expected.notify.toInt()}",
+        )
+        if (written is Outcome.Err) return@guarded written
+        // The command cannot say whether a row matched, so read the row back: it must now be [next].
+        val rows = when (val r = select("SELECT * FROM policies WHERE uid=$uid")) {
+            is Outcome.Err -> return@guarded r
+            is Outcome.Ok -> MagiskFormats.grants(r.value)
+        }
+        val row = rows.firstOrNull()
+        if (row == null || row.policy != next.policy || row.until != next.until ||
+            row.logging != next.logging || row.notify != next.notify
+        ) {
+            return@guarded Outcome.err(OpError.Failed(GRANT_CHANGED))
+        }
+        Outcome.unit
     }
 
     override suspend fun revokeGrant(uid: Int): Outcome<Unit> = guarded(Capability.GRANTS) {
@@ -271,12 +301,14 @@ class MagiskEngine(
 
     /**
      * Reads the su log the official Magisk app keeps (`sulogs.db`). Stock Magisk 31.1 only fills it
-     * when that app is installed; with no app, or no `sqlite3` binary on the device, this is empty or an error.
+     * when that app is installed. With no app (no database) or no `sqlite3` binary the history is not
+     * recorded at all: that is [OpError.Unavailable], not an empty list.
      */
     override suspend fun suLog(): Outcome<List<SuLogEntry>> = guarded(Capability.SU_LOG) {
         val sql = "SELECT time,fromUid,fromPid,toUid,action,packageName,appName,context,gids,command " +
             "FROM logs ORDER BY time DESC"
-        val r = shell.run("if [ -f $SU_LOG_DB ]; then sqlite3 -separator '|' $SU_LOG_DB ${Quote.arg(sql)}; fi")
+        val r = shell.run("if [ -f $SU_LOG_DB ]; then sqlite3 -separator '|' $SU_LOG_DB ${Quote.arg(sql)}; else exit $EXIT_NO_LOG; fi")
+        if (r.exitCode == EXIT_NO_LOG || r.exitCode == EXIT_NOT_FOUND) return@guarded Outcome.err(OpError.Unavailable("Usage history"))
         if (!r.isSuccess) return@guarded fail(r)
         Outcome.ok(r.stdout.mapNotNull(::suLogRow))
     }
@@ -460,6 +492,8 @@ class MagiskEngine(
     companion object {
         const val EXIT_UNSUPPORTED = 126
         const val EXIT_INVALID = 2
+        private const val EXIT_NO_LOG = 66
+        private const val EXIT_NOT_FOUND = 127
 
         private const val USER_RANGE = 100_000
         private const val FIRST_APPLICATION_UID = 10_000

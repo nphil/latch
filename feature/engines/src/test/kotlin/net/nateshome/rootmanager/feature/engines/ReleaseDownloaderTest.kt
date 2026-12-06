@@ -147,6 +147,7 @@ class ReleaseDownloaderTest {
 		assertEquals(payloadSha, ok.verification.sha256)
 		assertFalse(ok.verification.signerPinned)
 		assertFalse(ok.verification.digestChecked)
+		assertFalse(ok.verification.trusted)
 	}
 
 	@Test fun `a download address outside the project's releases is refused before any request`() = runBlocking {

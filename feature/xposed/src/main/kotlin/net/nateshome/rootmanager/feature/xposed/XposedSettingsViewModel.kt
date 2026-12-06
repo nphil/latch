@@ -85,11 +85,12 @@ class XposedSettingsViewModel(
 	fun importJson(text: String) {
 		scope.launch {
 			val r = backup.importAll(text)
-			env.record("restore all", "xposed", r, (r as? Outcome.Ok)?.value?.let { "${it.restored} restored, ${it.skipped} skipped" }.orEmpty())
+			env.record("restore all", "xposed", r, (r as? Outcome.Ok)?.value?.let { "${it.restored} restored, ${it.skipped} skipped" + if (it.blocked > 0) ", ${it.blocked} manager targets blocked" else "" }.orEmpty())
 			when (r) {
 				is Outcome.Ok -> {
 					if (r.value.restored > 0) env.markChanged()
-					message = "Restored ${r.value.restored} modules" + if (r.value.skipped > 0) ", skipped ${r.value.skipped}" else ""
+					message = "Restored ${r.value.restored} modules" + (if (r.value.skipped > 0) ", skipped ${r.value.skipped}" else "") +
+						if (r.value.blocked > 0) "; ${r.value.blocked} hooks into this app were left out" else ""
 				}
 				is Outcome.Err -> message = r.error.message
 			}

@@ -1,7 +1,9 @@
 package net.nateshome.rootmanager.feature.root
 
 import net.nateshome.rootmanager.core.apps.AppInfo
+import net.nateshome.rootmanager.core.apps.AppSigners
 import net.nateshome.rootmanager.core.apps.InstalledApps
+import net.nateshome.rootmanager.core.apps.UidOwner
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
@@ -11,6 +13,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import net.nateshome.rootmanager.core.OpError
 import net.nateshome.rootmanager.core.data.AuditLog
 import net.nateshome.rootmanager.core.engine.Capability
 import net.nateshome.rootmanager.core.engine.Grant
@@ -25,11 +28,16 @@ data class PickerState(
 	val apps: List<AppInfo> = emptyList()
 )
 
-/** Pick an app to give root. Apps that already have a grant row are left out. */
+/**
+ * Pick an app to give root. Apps that already have a grant row are left out. Picking names who would
+ * get root (every package on the uid, the Android user, the duration); the allow is written only
+ * after the owner confirms, the lock is passed, and the uid still belongs to the same app.
+ */
 class GrantPickerViewModel(
 	engine: RootEngine,
 	audit: AuditLog,
 	private val installed: InstalledApps,
+	private val signers: AppSigners,
 	clockMillis: () -> Long = System::currentTimeMillis,
 	private val authenticate: suspend () -> Boolean = { true },
 	dispatcher: CoroutineDispatcher = Dispatchers.Main.immediate
@@ -63,16 +71,39 @@ class GrantPickerViewModel(
 		)
 	}
 
-	/** Allow [app]; [onDone] runs after the grant is stored. */
-	fun grant(app: AppInfo, onDone: () -> Unit = {}) {
+	private val _confirm = MutableStateFlow<GrantConfirm?>(null)
+
+	/** The allow waiting for the owner's OK, or null. */
+	val confirm: StateFlow<GrantConfirm?> = _confirm.asStateFlow()
+
+	/** Look up who owns [app]'s uid right now and ask the owner to confirm giving it root. */
+	fun pick(app: AppInfo) {
+		scope.launch {
+			val owner = UidOwner.resolve(app.uid, installed, signers)
+			if (owner == null) report(OpError.Failed("That app is not installed any more")) else _confirm.value = GrantConfirm(owner)
+		}
+	}
+
+	fun cancel() { _confirm.value = null }
+
+	/** The owner confirmed the shown allow: lock, then the uid's owner again, then the write. [onDone] runs once stored. */
+	fun confirmGrant(onDone: () -> Unit = {}) {
+		val pending = _confirm.value ?: return
+		_confirm.value = null
+		val uid = pending.owner.uid
 		scope.launch {
 			if (!authenticate()) return@launch
-			val sameUid = all.filter { it.uid == app.uid }.map { it.packageName }.ifEmpty { listOf(app.packageName) }
-			val ok = write(Capability.GRANTS, "grant", app.uid.toString(), app.packageName) {
-				engine.setGrant(Grant(app.uid, sameUid, Policy.ALLOW))
+			if (!pending.owner.sameAs(UidOwner.resolve(uid, installed, signers))) {
+				report(OpError.Failed("The app behind this uid changed. Nothing was allowed."))
+				return@launch
+			}
+			val until = if (pending.expirySeconds == Expiry.FOREVER) 0 else now() / 1000 + pending.expirySeconds
+			val detail = "${pending.owner.packageText}; user ${pending.owner.userId}"
+			val ok = write(Capability.GRANTS, "grant", uid.toString(), detail) {
+				engine.setGrant(Grant(uid, pending.owner.packages, Policy.ALLOW, until))
 			}
 			if (ok) {
-				all = all.filter { it.uid != app.uid }
+				all = all.filter { it.uid != uid }
 				publish()
 				onDone()
 			}
@@ -84,10 +115,11 @@ class GrantPickerViewModel(
 			engine: RootEngine,
 			audit: AuditLog,
 			installed: InstalledApps,
+			signers: AppSigners,
 			clockMillis: () -> Long = System::currentTimeMillis,
 			authenticate: suspend () -> Boolean = { true }
 		): ViewModelProvider.Factory = viewModelFactory {
-			initializer { GrantPickerViewModel(engine, audit, installed, clockMillis, authenticate) }
+			initializer { GrantPickerViewModel(engine, audit, installed, signers, clockMillis, authenticate) }
 		}
 	}
 }

@@ -503,6 +503,23 @@ class EnginesViewModelTest {
 		assertTrue(audit().any { it.action == "reboot" })
 	}
 
+	@Test fun `an unverified framework file is not installed until the user accepts its SHA-256`() {
+		val feeds = mapOf("magisk" to newerMagisk, "vector" to fresh(releaseOf(vectorEntry, "2.3")))
+		val src = FakeUpdates(feeds = feeds, verification = Verification("cd".repeat(32), signerPinned = false, digestChecked = false))
+		val engine = FakeEngine()
+		val v = vm(engine, src)
+		v.openPackage("vector", update = true)
+		v.sync()
+		v.installUpdate()
+		v.sync()
+		assertTrue(engine.operations.isEmpty())
+		assertTrue(v.state.value.message!!.contains("SHA-256"))
+		v.acceptUnverified()
+		v.installUpdate()
+		v.sync()
+		assertEquals(listOf("installModule:/cache/Vector-v2.3-Release.zip"), engine.operations)
+	}
+
 	@Test fun `a framework update is not offered when the engine cannot install modules`() {
 		val engine = FakeEngine(capabilities = Capability.entries.toSet() - Capability.MODULE_INSTALL)
 		val src = FakeUpdates(feeds = mapOf("magisk" to newerMagisk, "vector" to fresh(releaseOf(vectorEntry, "2.3"))))

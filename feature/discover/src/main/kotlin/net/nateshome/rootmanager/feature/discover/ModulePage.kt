@@ -92,11 +92,11 @@ internal fun ModulePage(ui: ModulePageUi, actions: DiscoverActions, onBack: (() 
 				}
 			}
 		)
-		if (blocked || entry.isInstalled || m.isVerified) {
+		if (blocked || entry.isInstalled || m.isListedVerified) {
 			Row(horizontalArrangement = Arrangement.spacedBy(Space.S2)) {
 				if (blocked) StatusPill(StatusKind.Bad, "Blacklisted", glyph = AppIcons.Close)
 				else if (entry.isInstalled && !entry.hasUpdate) StatusPill(StatusKind.Ok, "Installed", glyph = AppIcons.Check)
-				if (m.isVerified) StatusPill(StatusKind.Ok, "Verified", glyph = Glyphs.Verified)
+				if (m.isListedVerified) StatusPill(StatusKind.Info, "Listed as verified", glyph = Glyphs.Verified)
 			}
 		}
 

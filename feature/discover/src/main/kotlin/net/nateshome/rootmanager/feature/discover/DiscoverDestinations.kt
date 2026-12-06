@@ -66,6 +66,7 @@ class DiscoverActions(
 	val onUpdateAll: () -> Unit = {},
 	val onUpdateOne: (String) -> Unit = {},
 	val onInstallAdded: () -> Unit = {},
+	val onApproveSource: (String) -> Unit = {},
 	val onDismissMessage: () -> Unit = {}
 )
 
@@ -118,6 +119,7 @@ object DiscoverDestinations {
 			onUpdateAll = vm::updateAll,
 			onUpdateOne = vm::updateOne,
 			onInstallAdded = vm::installAdded,
+			onApproveSource = vm::approveSource,
 			onDismissMessage = vm::dismissMessage
 		)
 		val xactions = XposedActions(xvm::setQuery, xvm::setSort, xvm::select, xvm::install, { xvm.load(true) }, xvm::openUrl, xvm::chooseApps)

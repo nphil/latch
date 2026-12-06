@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+import net.nateshome.rootmanager.core.apps.AppSigners
 import net.nateshome.rootmanager.core.apps.InstalledApps
 import net.nateshome.rootmanager.core.data.AuditEntry
 import net.nateshome.rootmanager.core.data.AuditLog
@@ -52,7 +53,7 @@ class AskController(
 	private val apps: InstalledApps,
 	private val notifier: AskNotifier,
 	private val auth: AskAuth,
-	private val signers: AskSigners,
+	private val signers: AppSigners,
 	private val clock: () -> Long = System::currentTimeMillis,
 	private val elapsed: () -> Long = SystemClock::elapsedRealtime,
 	private val authTimeoutMillis: Long = AskRules.TIMEOUT_SECONDS * 1000L,

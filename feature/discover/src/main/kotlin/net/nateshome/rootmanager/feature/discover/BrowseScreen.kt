@@ -131,7 +131,7 @@ internal fun ViewMenu(prefs: ViewPrefs, actions: DiscoverActions) {
 			entry("Icons", prefs.showIcons) { it.copy(showIcons = !it.showIcons) }
 			entry("Cover pictures", prefs.showCover) { it.copy(showCover = !it.showCover) }
 			entry("License", prefs.showLicense) { it.copy(showLicense = !it.showLicense) }
-			entry("Verified mark", prefs.showVerified) { it.copy(showVerified = !it.showVerified) }
+			entry("Listed-as-verified mark", prefs.showVerified) { it.copy(showVerified = !it.showVerified) }
 		}
 	}
 }
@@ -158,7 +158,7 @@ internal fun DiscoverRow(entry: CatalogEntry, prefs: ViewPrefs, selected: Boolea
 				Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.S1)) {
 					Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.S2)) {
 						Text(m.name, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.titleMedium, color = colors.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
-						if (prefs.showVerified && m.isVerified) Icon(Glyphs.Verified, "Verified", Modifier.size(18.dp), tint = colors.primary)
+						if (prefs.showVerified && m.isListedVerified) Icon(Glyphs.Verified, "Listed as verified by the repository", Modifier.size(18.dp), tint = colors.onSurfaceVariant)
 					}
 					Text(
 						listOf(shortVersion(m.latestVersion?.version ?: m.version), m.author, if (prefs.detailed && prefs.showLicense && m.hasLicense) m.license.orEmpty() else "").filter { it.isNotBlank() }.joinToString(" · "),

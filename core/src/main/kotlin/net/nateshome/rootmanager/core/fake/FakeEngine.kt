@@ -12,12 +12,14 @@ import net.nateshome.rootmanager.core.engine.DenyEntry
 import net.nateshome.rootmanager.core.engine.BootImage
 import net.nateshome.rootmanager.core.engine.BootTarget
 import net.nateshome.rootmanager.core.engine.EngineStatus
+import net.nateshome.rootmanager.core.engine.GRANT_CHANGED
 import net.nateshome.rootmanager.core.engine.Grant
 import net.nateshome.rootmanager.core.engine.InstallOptions
 import net.nateshome.rootmanager.core.engine.WriteKind
 import net.nateshome.rootmanager.core.engine.WritePlan
 import net.nateshome.rootmanager.core.engine.LogLine
 import net.nateshome.rootmanager.core.engine.Module
+import net.nateshome.rootmanager.core.engine.Policy
 import net.nateshome.rootmanager.core.engine.RebootTarget
 import net.nateshome.rootmanager.core.engine.RefusedAttempt
 import net.nateshome.rootmanager.core.engine.RefusedLogSpec
@@ -101,6 +103,22 @@ class FakeEngine(
         }
         Outcome.unit
     }
+
+    override suspend fun updateGrant(expected: Grant, next: Grant): Outcome<Unit> = guarded(Capability.GRANTS) {
+        if (next.uid != expected.uid || next.policy == Policy.QUERY) return Outcome.err(OpError.InvalidInput("Invalid grant change"))
+        if (next.until != 0L && Capability.GRANT_EXPIRY !in capabilities) return unsupported(Capability.GRANT_EXPIRY)
+        if (next.isRestricted && Capability.GRANT_RESTRICT !in capabilities) return unsupported(Capability.GRANT_RESTRICT)
+        synchronized(lock) {
+            val index = grants.indexOfFirst { it.uid == expected.uid }
+            val row = grants.getOrNull(index)
+            if (row == null || !row.sameRow(expected)) return Outcome.err(OpError.Failed(GRANT_CHANGED))
+            grants[index] = next
+            note("updateGrant:${next.uid}:${next.policy}")
+        }
+        Outcome.unit
+    }
+
+    private fun Grant.sameRow(o: Grant) = policy == o.policy && until == o.until && logging == o.logging && notify == o.notify
 
     override suspend fun revokeGrant(uid: Int): Outcome<Unit> = guarded(Capability.GRANTS) {
         synchronized(lock) {
@@ -198,8 +216,12 @@ class FakeEngine(
         Outcome.unit
     }
 
-    override suspend fun suLog(): Outcome<List<SuLogEntry>> =
-        guarded(Capability.SU_LOG) { synchronized(lock) { Outcome.ok(suLog) } }
+    /** When set, [suLog] reports that no usage history is recorded (the official app's database is absent). */
+    @Volatile var suLogUnavailable: Boolean = false
+
+    override suspend fun suLog(): Outcome<List<SuLogEntry>> = guarded(Capability.SU_LOG) {
+        if (suLogUnavailable) Outcome.err(OpError.Unavailable("Usage history")) else synchronized(lock) { Outcome.ok(suLog) }
+    }
 
     override suspend fun clearSuLog(): Outcome<Unit> = guarded(Capability.SU_LOG) {
         synchronized(lock) { suLog = emptyList(); note("clearSuLog") }

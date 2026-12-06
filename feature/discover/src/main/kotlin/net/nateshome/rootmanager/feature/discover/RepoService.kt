@@ -109,6 +109,11 @@ class RepoService(
 	suspend fun remove(url: String) {
 		store.removeRepo(url)
 		loaded.update { it - url }
+		evictIndex(url)
+	}
+
+	/** Drops the saved copy of a repository's index from the HTTP cache. */
+	private fun evictIndex(url: String) {
 		client.cache?.let { cache ->
 			val index = RepoUrl.indexUrl(url)
 			val it = cache.urls()
@@ -156,7 +161,11 @@ class RepoService(
 					index = parsed.value
 					synced = result.value.fromNetwork
 				}
-				is Outcome.Err -> reason = parsed.error.message
+				is Outcome.Err -> {
+					reason = parsed.error.message
+					// An index that cannot be read must not stay in the disk cache to fail again on every start.
+					evictIndex(repo.url)
+				}
 			}
 			is Outcome.Err -> reason = result.error.message
 		}

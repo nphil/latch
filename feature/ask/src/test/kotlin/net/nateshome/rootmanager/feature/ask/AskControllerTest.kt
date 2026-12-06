@@ -6,6 +6,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.awaitCancellation
 import net.nateshome.rootmanager.core.apps.AppInfo
+import net.nateshome.rootmanager.core.apps.AppSigners
 import net.nateshome.rootmanager.core.apps.InstalledApps
 import net.nateshome.rootmanager.core.engine.MultiuserMode
 import net.nateshome.rootmanager.core.fake.FakeData
@@ -82,7 +83,7 @@ class AskControllerTest {
 
 	private fun controller(engine: RootEngine, authTimeoutMillis: Long = 30_000) = AskController(
 		engine, shell, audit, scope, InstalledApps { installed }, notifier, auth,
-		AskSigners { pkgs -> pkgs.map(signerOf) },
+		AppSigners { pkgs -> pkgs.map(signerOf) },
 		clock = { now + wallSkew }, elapsed = ::mono, authTimeoutMillis = authTimeoutMillis,
 	)
 

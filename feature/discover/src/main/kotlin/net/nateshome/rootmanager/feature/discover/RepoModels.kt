@@ -5,12 +5,12 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
 import net.nateshome.rootmanager.core.OpError
 import net.nateshome.rootmanager.core.Outcome
 
@@ -160,7 +160,8 @@ data class OnlineModule(
 	val note: ModuleNote? = null,
 	val features: ModuleFeatures? = null
 ) {
-	val isVerified: Boolean get() = verified == true
+	/** The repository's own claim ("verified": true). Nothing here checks it; never present it as a local check. */
+	val isListedVerified: Boolean get() = verified == true
 	val hasLicense: Boolean get() = !license.isNullOrBlank() && !license.equals("UNKNOWN", ignoreCase = true)
 	val antifeatures: List<String> get() = track.antifeatures.orEmpty()
 
@@ -264,8 +265,8 @@ object RepoJson {
 			RepoIndex(
 				name = root.string("name").orEmpty(),
 				modules = modules,
-				formatVersion = metadata?.get("version")?.jsonPrimitive?.intOrNull ?: 0,
-				timestamp = metadata?.get("timestamp")?.jsonPrimitive?.doubleOrNull ?: 0.0,
+				formatVersion = (metadata?.get("version") as? JsonPrimitive)?.intOrNull ?: 0,
+				timestamp = (metadata?.get("timestamp") as? JsonPrimitive)?.doubleOrNull ?: 0.0,
 				submission = root.string("submission"),
 				website = root.string("website"),
 				donate = root.string("donate"),
@@ -294,7 +295,7 @@ object RepoJson {
 	}
 
 	private fun JsonObject.string(key: String): String? =
-		(this[key] as? kotlinx.serialization.json.JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() }
+		(this[key] as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() }
 
 	private fun bad(message: String): Outcome.Err = Outcome.Err(OpError.BadOutput(message))
 }

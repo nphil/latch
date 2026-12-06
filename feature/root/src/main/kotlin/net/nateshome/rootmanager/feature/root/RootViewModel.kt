@@ -1,7 +1,9 @@
 package net.nateshome.rootmanager.feature.root
 
 import net.nateshome.rootmanager.core.apps.AppInfo
+import net.nateshome.rootmanager.core.apps.AppSigners
 import net.nateshome.rootmanager.core.apps.InstalledApps
+import net.nateshome.rootmanager.core.apps.UidOwner
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
@@ -12,6 +14,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import net.nateshome.rootmanager.core.OpError
 import net.nateshome.rootmanager.core.data.AuditLog
 import net.nateshome.rootmanager.core.engine.Capability
 import net.nateshome.rootmanager.core.engine.Grant
@@ -45,14 +48,42 @@ object Expiry {
 	val choices = listOf(FOREVER, TEN_MINUTES, ONE_HOUR, ONE_DAY)
 }
 
+/** [Policy.RESTRICT] is less than [Policy.ALLOW]; denied and asking-again rows grant nothing. */
+private fun Policy.rank(): Int = when (this) {
+	Policy.ALLOW -> 2
+	Policy.RESTRICT -> 1
+	else -> 0
+}
+
+/** Seconds a row stays usable, with "no expiry" as the longest. */
+private fun Grant.expiryRank(): Long = if (until == 0L) Long.MAX_VALUE else until
+
+/**
+ * True when [next] gives [old]'s app more than it has: a stronger policy (denied to restricted or
+ * allowed, restricted to allowed), or the same access for longer (a later expiry, or none).
+ * Anything else only takes access away or leaves it alone.
+ */
+internal fun isPrivilegeIncrease(old: Grant, next: Grant): Boolean =
+	next.policy.rank() > old.policy.rank() || (next.isAllowed && next.expiryRank() > old.expiryRank())
+
+/** An allow waiting for the owner's OK: exactly who would get root, and for how long. */
+data class GrantConfirm(val owner: UidOwner, val expirySeconds: Long = Expiry.FOREVER) {
+	val durationText: String get() = if (expirySeconds == Expiry.FOREVER) "Until you revoke it" else formatRemaining(expirySeconds)
+}
+
 /**
  * Root access list: who may use root, for how long, and the refused attempts.
- * [authenticate] runs before a grant is allowed or revoked (the app backs it with the device lock).
+ * [authenticate] runs before access grows: allowing, lifting a restriction, a longer expiry (the
+ * app backs it with the device lock). Taking access away needs no confirmation. Every edit is a
+ * compare-and-set against the row the screen showed, so a stale screen cannot undo a revoke.
+ * A new allow (from the refused list) names its owner first and checks the uid still belongs to
+ * the same app, signed the same way, right before it writes.
  */
 class RootViewModel(
 	engine: RootEngine,
 	audit: AuditLog,
 	private val apps: InstalledApps,
+	private val signers: AppSigners,
 	clockMillis: () -> Long = System::currentTimeMillis,
 	private val authenticate: suspend () -> Boolean = { true },
 	dispatcher: CoroutineDispatcher = Dispatchers.Main.immediate
@@ -111,10 +142,19 @@ class RootViewModel(
 	private fun grantOf(uid: Int): Grant? =
 		((_state.value as? Loadable.Ready)?.value?.rows)?.firstOrNull { it.uid == uid }?.grant
 
+	/**
+	 * Edits one row to the result of [edit], against the row as shown. Asks for the device lock first
+	 * when the edit gives more access than the row has. The list reloads either way, so a row that
+	 * changed underneath shows its real state.
+	 */
 	private fun change(uid: Int, action: String, detail: String = "", needs: Capability = Capability.GRANTS, edit: (Grant) -> Grant) {
 		val current = grantOf(uid) ?: return
 		scope.launch {
-			if (write(needs, action, uid.toString(), detail) { engine.setGrant(edit(current)) }) refresh()
+			val next = edit(current)
+			if (isPrivilegeIncrease(current, next) && engine.supports(needs) && !authenticate()) return@launch
+			// Expiry counts from the moment the lock is passed.
+			write(needs, action, uid.toString(), detail) { engine.updateGrant(current, edit(current)) }
+			refresh()
 		}
 	}
 
@@ -125,7 +165,8 @@ class RootViewModel(
 			if (allowed && !authenticate()) return@launch
 			val policy = if (allowed) Policy.ALLOW else Policy.DENY
 			val next = current.copy(policy = policy, until = if (allowed) current.until else 0)
-			if (write(Capability.GRANTS, if (allowed) "allow" else "deny", uid.toString()) { engine.setGrant(next) }) refresh()
+			write(Capability.GRANTS, if (allowed) "allow" else "deny", uid.toString()) { engine.updateGrant(current, next) }
+			refresh()
 		}
 	}
 
@@ -148,13 +189,37 @@ class RootViewModel(
 		}
 	}
 
-	/** Allow an app that was just refused. */
-	fun allowRefused(uid: Int) {
+	private val _confirm = MutableStateFlow<GrantConfirm?>(null)
+
+	/** The allow waiting for the owner's OK, or null. */
+	val confirm: StateFlow<GrantConfirm?> = _confirm.asStateFlow()
+
+	/** Start allowing an app that was just refused: looks up who owns [uid] now and asks the owner to confirm. */
+	fun requestAllowRefused(uid: Int) {
+		scope.launch {
+			val owner = UidOwner.resolve(uid, apps, signers)
+			if (owner == null) report(OpError.Failed("That app is not installed any more")) else _confirm.value = GrantConfirm(owner)
+		}
+	}
+
+	fun cancelConfirm() { _confirm.value = null }
+
+	/** The owner confirmed the shown allow: lock, then the uid's owner again, then the write. */
+	fun confirmAllow() {
+		val pending = _confirm.value ?: return
+		_confirm.value = null
+		val uid = pending.owner.uid
 		scope.launch {
 			if (!authenticate()) return@launch
-			val packages = known.filter { it.uid == uid }.map { it.packageName }
-			val grant = Grant(uid, packages, Policy.ALLOW)
-			if (write(Capability.GRANTS, "allow", uid.toString(), "after refused attempt") { engine.setGrant(grant) }) {
+			val now = UidOwner.resolve(uid, apps, signers)
+			if (!pending.owner.sameAs(now)) {
+				report(OpError.Failed("The app behind this uid changed. Nothing was allowed."))
+				return@launch
+			}
+			val until = if (pending.expirySeconds == Expiry.FOREVER) 0 else now() / 1000 + pending.expirySeconds
+			val grant = Grant(uid, pending.owner.packages, Policy.ALLOW, until)
+			val detail = "after refused attempt; ${pending.owner.packageText}; user ${pending.owner.userId}"
+			if (write(Capability.GRANTS, "allow", uid.toString(), detail) { engine.setGrant(grant) }) {
 				refused.update { it.filter { p -> p.first != uid } }
 				refresh()
 			}
@@ -173,10 +238,11 @@ class RootViewModel(
 			engine: RootEngine,
 			audit: AuditLog,
 			apps: InstalledApps,
+			signers: AppSigners,
 			clockMillis: () -> Long = System::currentTimeMillis,
 			authenticate: suspend () -> Boolean = { true }
 		): ViewModelProvider.Factory = viewModelFactory {
-			initializer { RootViewModel(engine, audit, apps, clockMillis, authenticate) }
+			initializer { RootViewModel(engine, audit, apps, signers, clockMillis, authenticate) }
 		}
 	}
 }

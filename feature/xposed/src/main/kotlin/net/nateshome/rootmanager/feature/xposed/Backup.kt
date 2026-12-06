@@ -22,8 +22,11 @@ import net.nateshome.rootmanager.core.xposed.ScopeEntry
 import net.nateshome.rootmanager.core.xposed.XposedFramework
 import net.nateshome.rootmanager.core.xposed.supports
 
-/** How a restore went: [restored] modules written, [skipped] named in the file but not installed. */
-data class RestoreResult(val restored: Int, val skipped: Int)
+/**
+ * How a restore went: [restored] modules written, [skipped] named in the file but not installed,
+ * [blocked] scope targets left out because they name the root manager itself.
+ */
+data class RestoreResult(val restored: Int, val skipped: Int, val blocked: Int = 0)
 
 /**
  * Scope and enabled state as JSON text, so a backup is one file the user keeps anywhere
@@ -97,9 +100,12 @@ class XposedBackup(private val framework: XposedFramework) {
 		}
 		var restored = 0
 		var skipped = 0
-		for ((pkg, enabled, scope) in parsed) {
+		var blocked = 0
+		for ((pkg, enabled, requested) in parsed) {
 			val current = installed[pkg]
 			if (current == null) { skipped++; continue }
+			val scope = requested.filterNot { it.isManager }
+			blocked += requested.size - scope.size
 			if (framework.supports(FrameworkCapability.SCOPE)) {
 				val r = framework.setScope(pkg, scope)
 				if (r is Outcome.Err) return r
@@ -110,7 +116,7 @@ class XposedBackup(private val framework: XposedFramework) {
 			}
 			restored++
 		}
-		return Outcome.ok(RestoreResult(restored, skipped))
+		return Outcome.ok(RestoreResult(restored, skipped, blocked))
 	}
 
 	private fun parse(text: String): Outcome<JsonObject> = try {

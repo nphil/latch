@@ -25,7 +25,7 @@ interface AskHost {
 
 /**
  * The app that asked. Several [packages] means they share the uid. [signers] are the digests of the
- * packages' signing certificates (see [AskSigners]); together with [packages] they say who owns the uid.
+ * packages' signing certificates (see [AppSigners]); together with [packages] they say who owns the uid.
  */
 data class AppIdentity(
 	val uid: Int,

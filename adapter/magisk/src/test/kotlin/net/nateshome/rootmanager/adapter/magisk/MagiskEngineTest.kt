@@ -6,6 +6,7 @@ import net.nateshome.rootmanager.core.OpError
 import net.nateshome.rootmanager.core.Outcome
 import net.nateshome.rootmanager.core.engine.Capability
 import net.nateshome.rootmanager.core.engine.DenyEntry
+import net.nateshome.rootmanager.core.engine.GRANT_CHANGED
 import net.nateshome.rootmanager.core.engine.Grant
 import net.nateshome.rootmanager.core.engine.InstallMethod
 import net.nateshome.rootmanager.core.engine.InstallOptions
@@ -160,6 +161,36 @@ class MagiskEngineTest {
         assertSql("REPLACE INTO policies (uid,policy,until,logging,notification) VALUES(1010357,3,1765000000,0,0)") {
             engine.setGrant(Grant(1010357, policy = Policy.RESTRICT, until = 1765000000, logging = false, notify = false))
         }
+    }
+
+    private val updateSql = "UPDATE policies SET policy=3,until=0,logging=1,notification=1 WHERE uid=10357 AND " +
+        "policy=2 AND until=0 AND logging=1 AND notification=1"
+    private val rowSql = "SELECT * FROM policies WHERE uid=10357"
+    private val allowed = Grant(10357, policy = Policy.ALLOW)
+
+    @Test fun updateGrantChangesTheRowOnlyWhileItStillHasTheValuesRead() = runBlocking {
+        multiuser(2)
+        shell.reply(sql(updateSql), "")
+        shell.reply(sql(rowSql), "uid=10357|policy=3|until=0|logging=1|notification=1\n")
+        assertTrue(engine.updateGrant(allowed, allowed.copy(policy = Policy.RESTRICT)) is Outcome.Ok)
+        // Never a REPLACE: a row deleted meanwhile must stay deleted.
+        assertTrue(shell.commands.none { it.contains("REPLACE") })
+    }
+
+    @Test fun updateGrantFailsWhenTheRowWasRevokedOrChanged() = runBlocking {
+        multiuser(2)
+        shell.reply(sql(updateSql), "")
+        shell.reply(sql(rowSql), "")
+        assertEquals(OpError.Failed(GRANT_CHANGED), engine.updateGrant(allowed, allowed.copy(policy = Policy.RESTRICT)).err())
+        shell.reply(sql(rowSql), "uid=10357|policy=1|until=0|logging=1|notification=1\n")
+        assertEquals(OpError.Failed(GRANT_CHANGED), engine.updateGrant(allowed, allowed.copy(policy = Policy.RESTRICT)).err())
+    }
+
+    @Test fun updateGrantRejectsBadInputBeforeAnyCommand() = runBlocking {
+        assertTrue(engine.updateGrant(allowed, allowed.copy(uid = 10358)).err() is OpError.InvalidInput)
+        assertTrue(engine.updateGrant(allowed, allowed.copy(policy = Policy.QUERY)).err() is OpError.InvalidInput)
+        assertTrue(engine.updateGrant(allowed, allowed.copy(until = -1)).err() is OpError.InvalidInput)
+        assertEquals(emptyList<String>(), shell.commands)
     }
 
     @Test fun systemUidsAreStoredAsBareAppId() = runBlocking {
@@ -417,7 +448,7 @@ class MagiskEngineTest {
 
     private val suLogCmd = "if [ -f '/data/user_de/0/com.topjohnwu.magisk/databases/sulogs.db' ]; then sqlite3 -separator '|' " +
         "'/data/user_de/0/com.topjohnwu.magisk/databases/sulogs.db' " +
-        "'SELECT time,fromUid,fromPid,toUid,action,packageName,appName,context,gids,command FROM logs ORDER BY time DESC'; fi"
+        "'SELECT time,fromUid,fromPid,toUid,action,packageName,appName,context,gids,command FROM logs ORDER BY time DESC'; else exit 66; fi"
 
     @Test fun suLogRowsMapActionsAndKeepPipesInCommand() = runBlocking {
         shell.reply(
@@ -438,11 +469,15 @@ class MagiskEngineTest {
         assertEquals(listOf(SuAction.ALLOW, SuAction.DENY, SuAction.RESTRICT, SuAction.ASK), rows.map { it.action })
     }
 
-    @Test fun suLogMissingDatabaseIsEmptyAndFailuresSurface() = runBlocking {
-        shell.reply(suLogCmd, "") // the `if` skips when the file is absent
-        assertEquals(emptyList<Any>(), engine.suLog().ok())
+    @Test fun suLogWithoutDatabaseOrSqliteIsUnavailableNotEmpty() = runBlocking {
+        shell.reply(suLogCmd, "", exitCode = 66) // no sulogs.db: the official app is gone
+        assertEquals(OpError.Unavailable("Usage history"), engine.suLog().err())
         shell.reply(suLogCmd, "", exitCode = 127, stderr = "sqlite3: not found")
-        assertEquals(OpError.CommandFailed(127, "sqlite3: not found"), engine.suLog().err())
+        assertEquals(OpError.Unavailable("Usage history"), engine.suLog().err())
+        shell.reply(suLogCmd, "") // database present, no rows: a genuinely empty log
+        assertEquals(emptyList<Any>(), engine.suLog().ok())
+        shell.reply(suLogCmd, "", exitCode = 1, stderr = "database is locked")
+        assertEquals(OpError.CommandFailed(1, "database is locked"), engine.suLog().err())
     }
 
     // ---- refused attempts (D3) ----

@@ -1,6 +1,8 @@
 package net.nateshome.rootmanager.feature.modules
 
 import android.content.ContentResolver
+import net.nateshome.rootmanager.core.io.PickLimits
+import net.nateshome.rootmanager.core.io.copyToFileLimited
 import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -112,8 +114,12 @@ fun zipSource(resolver: ContentResolver, uri: Uri): ZipSource {
 	return ZipSource(name) { dest ->
 		withContext(Dispatchers.IO) {
 			val input = resolver.openInputStream(uri) ?: return@withContext Outcome.err(OpError.Failed("Could not open $name"))
-			input.use { i -> dest.outputStream().use { o -> i.copyTo(o) } }
-			Outcome.unit
+			try {
+				input.use { it.copyToFileLimited(dest, PickLimits.ZIP) }
+				Outcome.unit
+			} catch (e: java.io.IOException) {
+				Outcome.err(OpError.Failed(e.message ?: "Could not read $name"))
+			}
 		}
 	}
 }

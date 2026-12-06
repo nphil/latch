@@ -5,6 +5,8 @@ import android.content.Intent
 import android.os.Build
 import android.os.Bundle
 import android.view.Display
+import android.view.MotionEvent
+import android.widget.Toast
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.collectAsState
@@ -15,6 +17,7 @@ import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.launch
 import net.nateshome.rootmanager.core.data.AppSettings
+import net.nateshome.rootmanager.feature.ask.TouchGuard
 import net.nateshome.rootmanager.ui.theme.AppTheme
 import net.nateshome.rootmanager.ui.theme.ThemeMode
 
@@ -30,6 +33,10 @@ class MainActivity : FragmentActivity() {
 		super.onCreate(savedInstanceState)
 		enableEdgeToEdge()
 		preferHighestRefreshRate()
+		// Privileged controls (grant, revoke, install, delete): drop touches another window covered, and
+		// on Android 12+ hide other apps' overlays, the same protection as the Ask window.
+		window.decorView.filterTouchesWhenObscured = true
+		if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) window.setHideOverlayWindows(true)
 		pickers = Pickers(this)
 		graph.pickers = pickers
 		if (savedInstanceState == null) follow(intent)
@@ -37,6 +44,7 @@ class MainActivity : FragmentActivity() {
 		lifecycleScope.launch {
 			repeatOnLifecycle(Lifecycle.State.STARTED) {
 				graph.syncHelper()
+				graph.orphanSweeper.sweep("app start")
 				graph.refreshUpdatesWhileOpen()
 			}
 		}
@@ -62,6 +70,16 @@ class MainActivity : FragmentActivity() {
 		params.preferredDisplayModeId = best.modeId
 		if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) params.preferredRefreshRate = best.refreshRate
 		window.attributes = params
+	}
+
+	override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+		if (TouchGuard.isObscured(ev.flags)) {
+			if (ev.actionMasked == MotionEvent.ACTION_UP) {
+				Toast.makeText(this, "Touch blocked: another window is covering this one", Toast.LENGTH_SHORT).show()
+			}
+			return true
+		}
+		return super.dispatchTouchEvent(ev)
 	}
 
 	override fun onNewIntent(intent: Intent) {

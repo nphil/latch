@@ -146,7 +146,8 @@ private fun HomePage(graph: AppGraph, modifier: Modifier) {
 			onOpenRoot = { nav.selectTab(Dest.ROOT) },
 			onOpenSetup = { nav.open(Dest.SETUP) },
 			onReboot = vm::reboot,
-			onRefresh = vm::refresh
+			onRefresh = vm::refresh,
+			onRemoveManagerHook = vm::removeManagerHook
 		),
 		message = message,
 		onDismissMessage = vm::dismissMessage

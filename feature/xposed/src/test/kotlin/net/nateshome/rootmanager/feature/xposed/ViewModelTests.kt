@@ -263,3 +263,66 @@ class LogsAndSettingsViewModelTest {
 		assertTrue(fw.operations.isEmpty())
 	}
 }
+
+class ManagerScopeGuardTest {
+	private val manager = ScopeEntry("net.nateshome.rootmanager", 0)
+	private val managerApp = net.nateshome.rootmanager.core.apps.AppInfo(manager.packageName, "Root manager", 10300)
+
+	private fun framework() = FakeFramework(scopes = FakeData.xScopes + (MODULE to FakeData.xScopes.getValue(MODULE) + manager))
+
+	private fun env(fw: FakeFramework, hints: XposedHints = TestHints()) = Fixtures.env(
+		framework = fw, hints = hints,
+		installed = net.nateshome.rootmanager.core.fake.FakeInstalledApps(Fixtures.apps + managerApp),
+	)
+
+	@Test fun pickerNeverOffersOrRecommendsTheManager() {
+		val hints = TestHints(recommended = mapOf(MODULE to listOf(manager.packageName, "com.android.settings")))
+		val vm = ScopeViewModel(env(FakeFramework(), hints), MODULE, Fixtures.inline())
+		vm.setHideSystem(false); vm.setHideGames(false); vm.setHideModules(false)
+		assertFalse(vm.state.ready().rows.any { it.packageName == manager.packageName })
+		vm.useRecommended()
+		vm.toggle(manager)
+		assertFalse(vm.state.ready().rows.any { it.packageName == manager.packageName })
+		assertFalse(vm.state.ready().rows.any { it.selected && it.packageName == manager.packageName })
+	}
+
+	@Test fun existingManagerScopeIsFlaggedAndRemovedWithOneTap() {
+		val fw = framework()
+		val env = env(fw)
+		val vm = ScopeViewModel(env, MODULE, Fixtures.inline())
+		assertEquals(listOf(manager), vm.state.ready().managerScoped)
+		assertEquals(listOf(MODULE), runBlocking { env.findManagerScopes() }.getOrNull()!!.map { it.module })
+		vm.removeManager()
+		eventually { vm.state.ready().managerScoped.isEmpty() }
+		assertFalse(runBlocking { fw.scope(MODULE) }.getOrNull()!!.contains(manager))
+		assertTrue(runBlocking { env.findManagerScopes() }.getOrNull()!!.isEmpty())
+	}
+
+	@Test fun applyNeverWritesAnExistingManagerEntry() {
+		val fw = framework()
+		val vm = ScopeViewModel(env(fw), MODULE, Fixtures.inline())
+		vm.toggle(ScopeEntry("com.android.settings"))
+		vm.apply()
+		eventually { !vm.state.ready().applying && !vm.state.ready().dirty }
+		assertFalse(runBlocking { fw.scope(MODULE) }.getOrNull()!!.any { it.packageName == manager.packageName })
+	}
+
+	@Test fun restoresDropManagerTargets() {
+		val fw = framework()
+		val e = env(fw)
+		val settings = XposedSettingsViewModel(e, Fixtures.inline())
+		val all = runBlocking { settings.exportJson() }!!
+		runBlocking { fw.setScope(MODULE, emptyList()) }
+		settings.importJson(all)
+		eventually { settings.state.ready().message != null }
+		assertFalse(runBlocking { fw.scope(MODULE) }.getOrNull()!!.any { it.packageName == manager.packageName })
+		assertTrue(settings.state.ready().message!!.contains("left out"))
+
+		val single = runBlocking { XposedBackup(framework()).exportScope(MODULE) }.getOrNull()!!
+		assertTrue(single.contains(manager.packageName))
+		val vm = ScopeViewModel(e, MODULE, Fixtures.inline())
+		vm.importJson(single)
+		eventually { vm.state.ready().message != null }
+		assertFalse(runBlocking { fw.scope(MODULE) }.getOrNull()!!.any { it.packageName == manager.packageName })
+	}
+}

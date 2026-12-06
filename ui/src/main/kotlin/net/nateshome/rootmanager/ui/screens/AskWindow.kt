@@ -58,7 +58,7 @@ import net.nateshome.rootmanager.ui.theme.MonoTextStyle
 import net.nateshome.rootmanager.ui.theme.status
 
 /**
- * What the person chose. [ALLOW_10_MIN] is "Allow this time" (a short grant, no minutes shown);
+ * What the person chose. [ALLOW_10_MIN] is "Allow this time" (a ten-minute grant; the window says "Lasts 10 minutes");
  * [ALWAYS_ALLOW] and [ALWAYS_DENY] are remembered.
  */
 enum class AskChoice { ALLOW_10_MIN, ALWAYS_ALLOW, DENY, ALWAYS_DENY }
@@ -259,22 +259,28 @@ private fun AskingFields(phase: AskPhase.Asking, remember: Boolean, onRememberCh
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun AskingButtons(remember: Boolean, onChoice: (AskChoice) -> Unit) {
-	// Text-only pair, right-aligned inside the text column; wraps onto two right-aligned lines at large text.
-	FlowRow(
-		Modifier.fillMaxWidth(),
-		horizontalArrangement = Arrangement.spacedBy(Space.S2, Alignment.End),
-		verticalArrangement = Arrangement.spacedBy(Space.S2)
-	) {
-		ActionButton(
-			if (remember) "Always deny" else "Deny this time",
-			{ onChoice(if (remember) AskChoice.ALWAYS_DENY else AskChoice.DENY) },
-			style = ActionStyle.DangerTonal
-		)
-		ActionButton(
-			if (remember) "Always allow" else "Allow this time",
-			{ onChoice(if (remember) AskChoice.ALWAYS_ALLOW else AskChoice.ALLOW_10_MIN) },
-			style = ActionStyle.Primary, height = Tokens.ButtonHeight
-		)
+	Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(Space.S2)) {
+		// Text-only pair, right-aligned inside the text column; wraps onto two right-aligned lines at large text.
+		FlowRow(
+			Modifier.fillMaxWidth(),
+			horizontalArrangement = Arrangement.spacedBy(Space.S2, Alignment.End),
+			verticalArrangement = Arrangement.spacedBy(Space.S2)
+		) {
+			ActionButton(
+				if (remember) "Always deny" else "Deny this time",
+				{ onChoice(if (remember) AskChoice.ALWAYS_DENY else AskChoice.DENY) },
+				style = ActionStyle.DangerTonal
+			)
+			ActionButton(
+				if (remember) "Always allow" else "Allow this time",
+				{ onChoice(if (remember) AskChoice.ALWAYS_ALLOW else AskChoice.ALLOW_10_MIN) },
+				style = ActionStyle.Primary, height = Tokens.ButtonHeight
+			)
+		}
+		// "Allow this time" is not one request: the app may use root freely for the whole grant.
+		if (!remember) {
+			Text("Lasts 10 minutes", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+		}
 	}
 }
 

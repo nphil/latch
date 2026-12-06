@@ -264,4 +264,27 @@ class HelperScriptTest {
 			Thread.sleep(50)
 		}
 	}
+
+	private fun sweepSetup(pmOut: String, pmRc: Int = 0, rows: String = "uid=10357\nuid=10400\nuid=1010500\nuid=2000\n"): Map<String, String> {
+		val pm = File(tmp.root, "pm").apply { writeText("#!/bin/sh\nprintf '%s' '$pmOut'\nexit $pmRc\n"); setExecutable(true) }
+		val mg = File(tmp.root, "magisk").apply {
+			writeText("#!/bin/sh\ncase \"\$2\" in SELECT*) printf '$rows' ;; *) echo \"\$2\" >> '${File(tmp.root, "sql.log").path}' ;; esac\n")
+			setExecutable(true)
+		}
+		return mapOf("ASK_PM" to pm.path, "ASK_MAGISK" to mg.path)
+	}
+
+	private fun sql(): List<String> = File(tmp.root, "sql.log").let { if (it.exists()) it.readLines() else emptyList() }
+
+	@Test fun sweepDeletesOnlyRowsWithNoPackageInAnyUser() {
+		sh("sweep_orphans", sweepSetup("package:a uid:10357\npackage:b uid:1010500\n"))
+		assertEquals(listOf("DELETE FROM policies WHERE uid=10400"), sql())
+		assertTrue(File(base, "helper.log").readText().contains("uid=10400"))
+	}
+
+	@Test fun sweepSkipsWhenThePackageListFailsOrIsEmpty() {
+		sh("sweep_orphans", sweepSetup("package:a uid:10357\n", pmRc = 1))
+		sh("sweep_orphans", sweepSetup(""))
+		assertEquals(emptyList<String>(), sql())
+	}
 }

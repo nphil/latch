@@ -1,7 +1,10 @@
 package net.nateshome.rootmanager.feature.root
 
 import kotlinx.coroutines.runBlocking
+import net.nateshome.rootmanager.core.apps.AppSigners
+import net.nateshome.rootmanager.core.apps.InstalledApps
 import net.nateshome.rootmanager.core.engine.Capability
+import net.nateshome.rootmanager.core.engine.Grant
 import net.nateshome.rootmanager.core.engine.DenyEntry
 import net.nateshome.rootmanager.core.engine.MountNamespace
 import net.nateshome.rootmanager.core.engine.Policy
@@ -25,8 +28,14 @@ class ViewModelTests {
 	private val audit by lazy { newAudit(tmp.root) }
 	private fun entries() = runBlocking { audit.entries() }
 
+	/** Installed apps and signers a test can change between "shown" and "written". */
+	private var installed = FakeApps.all
+	private var signedBy = "key1"
+	private val apps = InstalledApps { installed }
+	private val signers = AppSigners { pkgs -> pkgs.map { "$it:$signedBy" } }
+
 	private fun root(engine: FakeEngine, auth: suspend () -> Boolean = { true }) =
-		RootViewModel(engine, audit, FakeApps, { NOW_MILLIS }, auth, Inline)
+		RootViewModel(engine, audit, apps, signers, { NOW_MILLIS }, auth, Inline)
 
 	private fun RootViewModel.data(): RootData = (state.value as Loadable.Ready).value
 	private fun RootViewModel.grant(uid: Int) = data().rows.first { it.uid == uid }.grant
@@ -107,14 +116,16 @@ class ViewModelTests {
 		engine.emitRefused(10400)
 		assertEquals(listOf(10400), vm.data().refused.map { it.uid })
 		assertEquals("Bank", vm.data().refused.single().label)
-		vm.allowRefused(10400); vm.sync()
+		vm.requestAllowRefused(10400); vm.sync()
+		assertTrue("nothing is written before the owner confirms", engine.operations.isEmpty())
+		vm.confirmAllow(); vm.sync()
 		assertEquals(Policy.ALLOW, vm.grant(10400).policy)
 		assertEquals(listOf("com.example.bank"), vm.grant(10400).packages)
 		assertTrue(vm.data().refused.isEmpty())
 	}
 
 	@Test fun pickerSearchSystemFilterAndGrant() {
-		val vm = GrantPickerViewModel(FakeEngine(), audit, FakeApps, { NOW_MILLIS }, { true }, Inline)
+		val vm = picker(FakeEngine())
 		fun apps() = ((vm.state.value as Loadable.Ready).value).apps.map { it.packageName }
 		assertFalse("com.example.shell" in apps())
 		assertFalse("com.android.settings" in apps())
@@ -123,10 +134,154 @@ class ViewModelTests {
 		vm.setQuery("MAP"); vm.sync()
 		assertEquals(listOf("com.example.maps", "com.example.maps"), apps())
 		var done = false
-		vm.grant(FakeApps.all.first { it.uid == 10402 }) { done = true }; vm.sync()
+		vm.pick(FakeApps.all.first { it.uid == 10402 }); vm.sync()
+		assertEquals(listOf("com.example.maps"), vm.confirm.value!!.owner.packages)
+		vm.confirmGrant { done = true }; vm.sync()
 		assertTrue(done)
 		assertEquals(1, apps().size)
 		assertEquals(listOf("grant"), entries().map { it.action })
+	}
+
+	private fun picker(engine: FakeEngine, auth: suspend () -> Boolean = { true }) =
+		GrantPickerViewModel(engine, audit, apps, signers, { NOW_MILLIS }, auth, Inline)
+
+	private fun FakeEngine.row(uid: Int): Grant? = runBlocking { grants() }.getOrNull()!!.firstOrNull { it.uid == uid }
+
+	@Test fun liftingARestrictionOrLengtheningAGrantNeedsTheLock() {
+		val engine = FakeEngine()
+		val vm = root(engine) { false }
+		vm.setRestricted(10323, false); vm.sync()
+		assertEquals(Policy.RESTRICT, engine.row(10323)!!.policy)
+		val ten = engine.row(10324)!!.until
+		vm.setExpiry(10324, Expiry.FOREVER); vm.sync()
+		vm.setExpiry(10324, Expiry.ONE_DAY); vm.sync()
+		assertEquals(ten, engine.row(10324)!!.until)
+		vm.setRestricted(10291, true); vm.sync()
+		assertEquals(Policy.DENY, engine.row(10291)!!.policy)
+		assertTrue(engine.operations.isEmpty())
+	}
+
+	@Test fun takingAccessAwayNeedsNoLock() {
+		val engine = FakeEngine()
+		val vm = root(engine) { false }
+		vm.setRestricted(10350, true); vm.sync()
+		assertEquals(Policy.RESTRICT, engine.row(10350)!!.policy)
+		vm.setExpiry(10328, Expiry.TEN_MINUTES); vm.sync()
+		assertEquals(NOW_MILLIS / 1000 + 600, engine.row(10328)!!.until)
+		vm.setLogging(10328, false); vm.setAllowed(10322, false); vm.sync()
+		assertEquals(Policy.DENY, engine.row(10322)!!.policy)
+		assertFalse(engine.row(10328)!!.logging)
+	}
+
+	@Test fun privilegeIncreaseIsPolicyOrLongerExpiryOnly() {
+		val allow = Grant(1, policy = Policy.ALLOW)
+		val restricted = allow.copy(policy = Policy.RESTRICT)
+		val deny = allow.copy(policy = Policy.DENY)
+		assertTrue(isPrivilegeIncrease(restricted, allow))
+		assertTrue(isPrivilegeIncrease(deny, restricted))
+		assertTrue(isPrivilegeIncrease(allow.copy(until = 100), allow))
+		assertTrue(isPrivilegeIncrease(allow.copy(until = 100), allow.copy(until = 200)))
+		assertFalse(isPrivilegeIncrease(allow, restricted))
+		assertFalse(isPrivilegeIncrease(allow, allow.copy(until = 100)))
+		assertFalse(isPrivilegeIncrease(allow, deny))
+		assertFalse(isPrivilegeIncrease(allow, allow.copy(logging = false)))
+	}
+
+	@Test fun anEditFromAStaleScreenCannotBringBackARevokedGrant() {
+		val engine = FakeEngine()
+		val vm = root(engine)
+		runBlocking { engine.revokeGrant(10350) }
+		vm.setLogging(10350, false); vm.sync()
+		assertNull(engine.row(10350))
+		assertNotNull(vm.message.value)
+		assertTrue(vm.data().rows.none { it.uid == 10350 })
+	}
+
+	@Test fun anEditFromAStaleScreenCannotOverwriteAChangedRow() {
+		val engine = FakeEngine()
+		val vm = root(engine)
+		runBlocking { engine.setGrant(Grant(10350, listOf("com.termux"), Policy.RESTRICT)) }
+		vm.setNotify(10350, false); vm.sync()
+		assertEquals(Policy.RESTRICT, engine.row(10350)!!.policy)
+		assertTrue(engine.row(10350)!!.notify)
+		assertNotNull(vm.message.value)
+		assertEquals(Policy.RESTRICT, vm.grant(10350).policy)
+	}
+
+	@Test fun refusedAllowShowsEveryPackageOnTheUidAndTheUser() {
+		val vm = root(FakeEngine())
+		vm.requestAllowRefused(10322); vm.sync()
+		val owner = vm.confirm.value!!.owner
+		assertEquals(listOf("com.example.files", "com.example.files.pro"), owner.packages)
+		assertEquals(0, owner.userId)
+		assertEquals("Until you revoke it", vm.confirm.value!!.durationText)
+		vm.cancelConfirm()
+		vm.requestAllowRefused(1010402); vm.sync()
+		assertEquals(10, vm.confirm.value!!.owner.userId)
+	}
+
+	@Test fun refusedAllowRefusesWhenTheUidChangedHands() {
+		val engine = FakeEngine()
+		val vm = root(engine)
+		vm.requestAllowRefused(10400); vm.sync()
+		// A different package takes over the uid before the owner confirms.
+		installed = installed.map { if (it.uid == 10400) it.copy(packageName = "com.evil.copy") else it }
+		vm.confirmAllow(); vm.sync()
+		assertNull(engine.row(10400))
+		assertNotNull(vm.message.value)
+		assertTrue(engine.operations.isEmpty())
+		assertNull(vm.confirm.value)
+	}
+
+	@Test fun refusedAllowRefusesWhenTheSignerChangedOrTheAppIsGone() {
+		val engine = FakeEngine()
+		val vm = root(engine)
+		vm.requestAllowRefused(10400); vm.sync()
+		signedBy = "key2"
+		vm.confirmAllow(); vm.sync()
+		assertNull(engine.row(10400))
+		assertNotNull(vm.message.value)
+		vm.consumeMessage()
+		signedBy = "key1"
+		installed = installed.filter { it.uid != 10401 }
+		vm.requestAllowRefused(10401); vm.sync()
+		assertNull(vm.confirm.value)
+		assertNotNull(vm.message.value)
+	}
+
+	@Test fun refusedAllowNeedsTheLockAfterConfirming() {
+		val engine = FakeEngine()
+		val vm = root(engine) { false }
+		vm.requestAllowRefused(10400); vm.sync()
+		vm.confirmAllow(); vm.sync()
+		assertNull(engine.row(10400))
+		assertTrue(engine.operations.isEmpty())
+	}
+
+	@Test fun pickerRefusesWhenTheUidChangedHandsOrIsGone() {
+		val engine = FakeEngine()
+		val vm = picker(engine)
+		val maps = FakeApps.all.first { it.uid == 10402 }
+		vm.pick(maps); vm.sync()
+		installed = installed.map { if (it.uid == 10402) it.copy(packageName = "com.evil.maps") else it }
+		vm.confirmGrant(); vm.sync()
+		assertNull(engine.row(10402))
+		assertNotNull(vm.message.value)
+		vm.consumeMessage()
+		installed = installed.filter { it.uid != 10402 }
+		vm.pick(maps); vm.sync()
+		assertNull(vm.confirm.value)
+		assertNotNull(vm.message.value)
+		assertTrue(engine.operations.isEmpty())
+	}
+
+	@Test fun pickerGrantCoversTheWholeSharedUid() {
+		val engine = FakeEngine(grants = emptyList())
+		val vm = picker(engine)
+		vm.pick(FakeApps.all.first { it.packageName == "com.example.files" }); vm.sync()
+		assertEquals(listOf("com.example.files", "com.example.files.pro"), vm.confirm.value!!.owner.packages)
+		vm.confirmGrant(); vm.sync()
+		assertEquals(listOf("com.example.files", "com.example.files.pro"), engine.row(10322)!!.packages)
 	}
 
 	private fun deny(engine: FakeEngine = FakeEngine()) = DenyListViewModel(engine, audit, FakeApps, { NOW_MILLIS }, Inline)
@@ -222,6 +377,19 @@ class ViewModelTests {
 		vm.clear(); vm.sync()
 		assertTrue(vm.l().isEmpty)
 		assertEquals(listOf("clear engine log"), entries().map { it.action })
+	}
+
+	@Test fun unavailableUsageHistoryIsNotShownAsAnEmptyLog() {
+		val engine = FakeEngine()
+		engine.suLogUnavailable = true
+		val vm = logs(engine)
+		assertTrue(vm.l().suUnavailable)
+		assertEquals("", vm.exportText())
+		vm.select(LogTab.ENGINE); vm.sync()
+		assertFalse(vm.l().suUnavailable)
+		engine.suLogUnavailable = false
+		vm.select(LogTab.SU); vm.sync()
+		assertFalse(vm.l().suUnavailable)
 	}
 
 	@Test fun logsHideTabsTheEngineLacks() {

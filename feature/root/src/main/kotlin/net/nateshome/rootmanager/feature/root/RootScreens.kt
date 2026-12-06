@@ -62,7 +62,10 @@ data class RootActions(
 	val onLogging: (uid: Int, on: Boolean) -> Unit = { _, _ -> },
 	val onNotify: (uid: Int, on: Boolean) -> Unit = { _, _ -> },
 	val onRevoke: (uid: Int) -> Unit = {},
+	/** Start allowing a refused app; the screen then shows who would get root. */
 	val onAllowRefused: (uid: Int) -> Unit = {},
+	val onConfirmAllow: () -> Unit = {},
+	val onCancelAllow: () -> Unit = {},
 	val onClearRefused: () -> Unit = {},
 	val onAdd: () -> Unit = {},
 	val onOpenDenyList: () -> Unit = {},
@@ -96,8 +99,11 @@ fun RootScreen(
 	state: Loadable<RootData>,
 	modifier: Modifier = Modifier,
 	actions: RootActions = RootActions(),
-	initialSelectedUid: Int? = null
+	initialSelectedUid: Int? = null,
+	/** An allow waiting for the owner's OK. */
+	confirm: GrantConfirm? = null
 ) {
+	confirm?.let { GrantConfirmDialog(it, actions.onConfirmAllow, actions.onCancelAllow) }
 	LoadableContent(state, modifier, onRetry = actions.onRefresh) { data, _ ->
 		val scope = rememberCoroutineScope()
 		val navigator = rememberListDetailPaneScaffoldNavigator<Int>(

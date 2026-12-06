@@ -54,7 +54,7 @@ abstract class RootScreenshots(private val device: String) {
 	}
 
 	private fun rootVm(engine: FakeEngine = FakeEngine()) =
-		RootViewModel(engine, newAudit(tmp.root), FakeApps, { NOW_MILLIS }, { true }, Inline)
+		RootViewModel(engine, newAudit(tmp.root), FakeApps, net.nateshome.rootmanager.core.apps.AppSigners { emptyList() }, { NOW_MILLIS }, { true }, Inline)
 
 	private fun list(dark: Boolean) {
 		val engine = FakeEngine()
