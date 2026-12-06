@@ -22,6 +22,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -46,6 +47,8 @@ import net.nateshome.rootmanager.ui.components.Loadable
 import net.nateshome.rootmanager.ui.components.LoadableContent
 import net.nateshome.rootmanager.ui.components.ScreenHeader
 import net.nateshome.rootmanager.ui.components.Space
+import net.nateshome.rootmanager.ui.components.StatusKind
+import net.nateshome.rootmanager.ui.components.StatusPill
 import net.nateshome.rootmanager.ui.components.ToggleRow
 import net.nateshome.rootmanager.ui.components.Tokens
 import net.nateshome.rootmanager.ui.icons.AppIcons
@@ -90,11 +93,12 @@ fun ScopeContent(
 ) {
 	LoadableContent(state, modifier, onRetry = actions.onRefresh) { s, _ ->
 		Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(Space.S3)) {
-			ScreenHeader(s.moduleLabel, onBack = actions.onBack, subtitle = "${s.selectedCount} in scope") { ScopeMenu(s, actions) }
+			ScreenHeader("Apps", onBack = actions.onBack, subtitle = s.moduleLabel) { ScopeMenu(s, actions) }
 			SearchField(s.filters.query, actions.onQuery)
 			Filters(s, actions)
-			s.autoAdd?.let { ToggleRow("Add new apps automatically", it, actions.onAutoAdd, glyph = AppIcons.Plus) }
-			s.message?.let { Banner(it, kind = BannerKind.Caution, actionLabel = "OK", onAction = actions.onDismissMessage) }
+			s.autoAdd?.let { ToggleRow("Add new apps automatically", it, actions.onAutoAdd, glyph = AppIcons.Plus, caption = "New apps join this module's apps list") }
+			s.message?.let { Banner(it, kind = BannerKind.Caution, actionLabel = "Dismiss", onAction = actions.onDismissMessage) }
+			ListHeader(s, actions)
 			if (s.rows.isEmpty()) {
 				EmptyState("No apps", modifier = Modifier.weight(1f), icon = AppIcons.Discover)
 			} else {
@@ -125,12 +129,10 @@ private fun ScopeMenu(s: ScopeState, a: ScopeActions) {
 			ScopeSort.entries.forEach { sort -> item(sort.title(), null, checked = sort == s.filters.sort) { a.onSort(sort) } }
 			item("Reverse order", null, checked = s.filters.reverse) { a.onReverse() }
 			HorizontalDivider()
-			item("Select visible", AppIcons.Check) { a.onSelectVisible() }
-			item("Clear visible", AppIcons.Close) { a.onClearVisible() }
-			if (s.hasRecommended && !s.locked) item("Use recommended", AppIcons.Plus) { a.onUseRecommended() }
+			if (s.hasRecommended && !s.locked) item("Select suggested", AppIcons.Plus) { a.onUseRecommended() }
 			HorizontalDivider()
-			item("Back up scope", AppIcons.Download) { a.onBackup() }
-			item("Restore scope", AppIcons.OpenOut) { a.onRestore() }
+			item("Back up apps list", AppIcons.Download) { a.onBackup() }
+			item("Restore apps list", AppIcons.OpenOut) { a.onRestore() }
 		}
 	}
 }
@@ -141,7 +143,7 @@ private fun Filters(s: ScopeState, a: ScopeActions) {
 	// A locked or recommended-only list is exactly what the module asks for; the hide filters do not apply.
 	val hideApplies = !s.locked && !f.recommendedOnly
 	val options = buildList {
-		if (s.hasRecommended) add(ChipOption("rec", "Recommended", AppIcons.Check))
+		if (s.hasRecommended) add(ChipOption("rec", "Suggested", AppIcons.Check))
 		add(ChipOption("sys", "No system"))
 		add(ChipOption("games", "No games"))
 		add(ChipOption("mods", "No modules"))
@@ -181,7 +183,7 @@ private fun ScopeRowItem(row: ScopeRow, icons: IconLoader, onClick: () -> Unit) 
 				Text(row.label, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
 				Text(row.packageName, style = MaterialTheme.typography.labelMedium, color = if (row.selected) colors.onPrimaryContainer else colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
 			}
-			if (row.recommended) Icon(AppIcons.Plus, "Recommended", Modifier.size(18.dp), tint = colors.tertiary)
+			if (row.recommended) StatusPill(StatusKind.Info, "Suggested", glyph = AppIcons.Plus)
 			Checkbox(checked = row.selected, onCheckedChange = null)
 		}
 	}
@@ -191,6 +193,16 @@ private fun ScopeRowItem(row: ScopeRow, icons: IconLoader, onClick: () -> Unit) 
 private fun ApplyBar(s: ScopeState, a: ScopeActions) {
 	EqualButtonRow(
 		{ ActionButton("Discard", a.onDiscard, it, glyph = AppIcons.Close) },
-		{ ActionButton("Apply  +${s.added}  \u2212${s.removed}", a.onApply, it, style = ActionStyle.Primary, glyph = AppIcons.Check, enabled = !s.applying) },
+		{ ActionButton("Apply ${s.added + s.removed} ${if (s.added + s.removed == 1) "change" else "changes"}", a.onApply, it, style = ActionStyle.Primary, glyph = AppIcons.Check, enabled = !s.applying) },
 	)
+}
+
+/** "N selected" with Select all and Clear always in view (they act on the rows shown). */
+@Composable
+private fun ListHeader(s: ScopeState, a: ScopeActions) {
+	Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.S2)) {
+		Text("${s.selectedCount} selected", Modifier.weight(1f), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+		TextButton(onClick = a.onSelectVisible, Modifier.heightIn(min = Space.Target)) { Text("Select all") }
+		TextButton(onClick = a.onClearVisible, Modifier.heightIn(min = Space.Target)) { Text("Clear") }
+	}
 }

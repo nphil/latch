@@ -13,6 +13,8 @@ import java.io.File
  * [onInstallZip] hands a downloaded module zip to the Modules console (the app wires it to the
  * Modules feature's install-zip entry); [name] is a short label for the console tab.
  * [openUrl] opens a link outside the app (https only is ever passed).
+ * [onOpenConsole] shows the Modules console (the "View" of the "Installing" note); [onXposedInstalled]
+ * is told the package of an Xposed module that was just installed so the app can lead to its Apps screen.
  * [framework] is null when no Xposed framework is registered; the Xposed catalogue still lists.
  * Downloads go to `cacheDir/discover`; old files there are removed.
  */
@@ -28,6 +30,8 @@ class DiscoverEnvironment(
 	val onInstallZip: (zip: File, name: String) -> Unit,
 	val framework: XposedFramework? = null,
 	val openUrl: (String) -> Unit = {},
+	val onOpenConsole: () -> Unit = {},
+	val onXposedInstalled: (packageName: String) -> Unit = {},
 	val device: DeviceInfo = DeviceInfo.current(),
 	val policy: UrlPolicy = UrlPolicy.HTTPS_ONLY,
 	val clockMillis: () -> Long = System::currentTimeMillis,
@@ -42,6 +46,9 @@ class DiscoverEnvironment(
 		const val APK_MAX_BYTES = 256L * 1024 * 1024
 	}
 }
+
+/** A short note with an optional one-tap next step, shown as a snackbar. */
+class Notice(val text: String, val actionLabel: String? = null, val onAction: () -> Unit = {})
 
 enum class DiscoverTab { BROWSE, REPOS, UPDATES, XPOSED }
 
@@ -101,6 +108,8 @@ sealed interface InstallUi {
 
 	/** The file is here and its fingerprint is shown; nothing is installed until the user says so. */
 	data class Ready(val version: VersionItem, val bytes: Long, val sha256: String) : InstallUi
+	/** The file was handed to the Modules console; the install runs there. */
+	data class Started(val version: VersionItem) : InstallUi
 	data class Failed(val message: String) : InstallUi
 }
 

@@ -56,50 +56,50 @@ fun EnginesScreen(
 	}
 }
 
-/** Why a card shows "Problem": the engine's own error, else the first severe health issue. */
+/** Why a card needs repair: the engine's own error, else the first severe health issue. */
 internal fun problemReason(card: PluginCard): String? =
 	card.problem ?: card.health?.issues()?.firstOrNull { it.severe }?.text
 
-/** The single status of a card: the most important thing first. */
+/** The one softer note a healthy-enough card may show: a health hint or the tested-range warning. */
+internal fun cautionNote(card: PluginCard): String? =
+	card.health?.issues()?.firstOrNull { !it.severe }?.text ?: TestedRange.warning(card.name, card.version, card.tested)
+
+/** The single status of a card: Needs repair, Update available or Up to date. */
 internal fun statusOf(card: PluginCard): Triple<StatusKind, String, androidx.compose.ui.graphics.vector.ImageVector?>? = when {
 	!card.installed -> Triple(StatusKind.Off, "Not installed", null)
-	card.problem != null || card.health?.issues()?.any { it.severe } == true -> Triple(StatusKind.Bad, "Problem", null)
-	card.updateAvailable -> Triple(StatusKind.Warn, "Update ${card.latest?.version.orEmpty()}", AppIcons.Download)
-	TestedRange.warning(card.name, card.version, card.tested) != null || card.health?.issues()?.isNotEmpty() == true ->
-		Triple(StatusKind.Warn, "Check", null)
-	card.feed is Feed.Fresh -> Triple(StatusKind.Ok, "Up to date", null)
-	else -> null
+	problemReason(card) != null -> Triple(StatusKind.Bad, "Needs repair", null)
+	card.updateAvailable -> Triple(StatusKind.Warn, "Update available", AppIcons.Download)
+	card.feed is Feed.Checking -> null
+	else -> Triple(StatusKind.Ok, "Up to date", null)
 }
 
 @Composable
 private fun PluginCardView(card: PluginCard, nowMillis: Long, actions: OverviewActions) {
+	val needsRepair = card.installed && problemReason(card) != null
+	val update = card.updateAvailable && card.canUpdate
 	SectionCard(
 		title = card.name,
 		trailing = { statusOf(card)?.let { (kind, label, glyph) -> if (glyph != null) StatusPill(kind, label, glyph = glyph) else StatusPill(kind, label) } }
 	) {
-		// The Problem pill says what is wrong, once, right here; Repair opens the page that can fix it.
-		problemReason(card)?.let { reason ->
-			Banner(
-				reason, kind = BannerKind.Blocked,
-				actionLabel = if (card.canManage) "Repair" else null, onAction = { actions.onManage(card) }
-			)
-		}
 		if (card.installed) {
 			Text(card.version, style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onSurface)
 		}
+		// One banner, the same style for every engine: the reason it needs repair, else one softer note.
+		val reason = problemReason(card)
+		if (reason != null) Banner(reason, kind = BannerKind.Blocked)
+		else cautionNote(card)?.let { Banner(it, kind = BannerKind.Caution) }
 		FeedLine(card.feed, nowMillis, actions.onRefresh)
-		if (card.updateAvailable && card.canUpdate) {
-			ActionButton(
+		when {
+			needsRepair && card.canManage -> ActionButton("Repair", { actions.onManage(card) }, Modifier.fillMaxWidth(), ActionStyle.Primary, AppIcons.Settings)
+			update -> ActionButton(
 				"Update to ${card.latest?.version.orEmpty()}", { actions.onUpdate(card) },
 				Modifier.fillMaxWidth(), ActionStyle.Primary, AppIcons.Download
 			)
-		}
-		if (card.canManage) {
-			NavRow("Install and repair", { actions.onManage(card) }, glyph = AppIcons.Settings)
+			card.canManage -> NavRow("Install options", { actions.onManage(card) }, glyph = AppIcons.Settings)
 		}
 		if (card.kind == PluginKind.FRAMEWORK && card.installed) {
-			actions.onOpenFrameworkLogs?.let { NavRow("Logs", it, glyph = AppIcons.Hooks) }
-			actions.onOpenFrameworkSettings?.let { NavRow("Settings", it, glyph = AppIcons.Settings) }
+			actions.onOpenFrameworkLogs?.let { NavRow("${card.name} logs", it, glyph = AppIcons.Hooks) }
+			actions.onOpenFrameworkSettings?.let { NavRow("${card.name} settings", it, glyph = AppIcons.Settings) }
 		}
 	}
 }

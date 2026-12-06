@@ -178,7 +178,7 @@ private fun RefusedCard(refused: List<RefusedRow>, actions: RootActions) {
 			Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.S3)) {
 				Icon(AppIcons.Warning, null, Modifier.size(22.dp), tint = MaterialTheme.colorScheme.error)
 				Text("Refused", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-				ActionButton("Clear", actions.onClearRefused, glyph = AppIcons.Close)
+				ActionButton("Dismiss", actions.onClearRefused, glyph = AppIcons.Close)
 			}
 			refused.take(5).forEach { r ->
 				Row(Modifier.fillMaxWidth().heightIn(min = Space.Target), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.S3)) {
@@ -217,7 +217,7 @@ fun RootDetail(
 			badges.forEach { StatusPill(it.kind, it.label, glyph = it.glyph ?: it.kind.glyph, labelVisible = !it.glyphOnly) }
 		}
 		if (g.isShared) Text(g.packages.joinToString(", "), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-		SectionCard {
+		SectionCard("Access") {
 			ToggleRow("Allow root", row.isLive(nowSeconds), { actions.onAllow(row.uid, it) })
 			if (Capability.GRANT_RESTRICT in capabilities && g.isAllowed) {
 				HorizontalDivider()
@@ -227,14 +227,19 @@ fun RootDetail(
 			ToggleRow("Notify", g.notify, { actions.onNotify(row.uid, it) })
 			HorizontalDivider()
 			ToggleRow("Log requests", g.logging, { actions.onLogging(row.uid, it) })
-			if (Capability.GRANT_EXPIRY in capabilities && g.isAllowed) {
+		}
+		if (Capability.GRANT_EXPIRY in capabilities && g.isAllowed) {
+			SectionCard("Duration") {
 				FilterChipRow(
 					Expiry.choices.map { ChipOption(it.toString(), expiryLabels.getValue(it)) },
-					selectedIds = if (g.until == 0L) setOf(Expiry.FOREVER.toString()) else emptySet(),
+					selectedIds = setOf(
+						if (g.until == 0L) Expiry.FOREVER.toString()
+						else (Expiry.choices.filter { it > 0 && it >= g.until - nowSeconds }.minOrNull() ?: Expiry.choices.max()).toString()
+					),
 					onToggle = { actions.onExpiry(row.uid, it.toLong()) }
 				)
 			}
 		}
-		HoldToConfirmButton("Revoke root", onConfirmed = { actions.onRevoke(row.uid) })
+		HoldToConfirmButton("Revoke root", onConfirmed = { actions.onRevoke(row.uid) }, hint = "Hold to revoke")
 	}
 }

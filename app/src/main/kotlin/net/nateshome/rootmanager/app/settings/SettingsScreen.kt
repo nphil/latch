@@ -155,7 +155,7 @@ private fun UpdatesSection(settings: AppSettings, actions: SettingsActions) {
 		)
 		NavRow("Engines", actions.onOpenEngines, glyph = AppIcons.Hooks)
 		NavRow("Repositories", actions.onOpenRepositories, glyph = AppIcons.Discover)
-		ToggleRow("DNS over HTTPS", settings.dnsOverHttps, actions.onDnsOverHttps, glyph = AppIcons.Info)
+		ToggleRow("DNS over HTTPS", settings.dnsOverHttps, actions.onDnsOverHttps, glyph = AppIcons.Info, caption = "Look up download addresses privately")
 		NavRow("Download folder", actions.onPickDownloadFolder, glyph = AppIcons.Download, value = DownloadFolder.label(settings.downloadDir))
 		if (settings.downloadDir.isNotEmpty()) {
 			ActionButton("Use ${DownloadFolder.DEFAULT_LABEL}", actions.onResetDownloadFolder, glyph = AppIcons.Refresh)

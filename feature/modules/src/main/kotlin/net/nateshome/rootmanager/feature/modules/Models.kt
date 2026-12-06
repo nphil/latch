@@ -142,6 +142,7 @@ data class ConsoleJob(
 	val kind: JobKind,
 	val phase: JobPhase,
 	val lines: List<AnsiLine> = emptyList(),
+	val xposedPackage: String? = null,
 )
 
 data class ConsoleState(
@@ -155,7 +156,8 @@ data class ConsoleState(
 }
 
 /** A zip to install: [copyTo] writes it to a cache file (from a content URI or a download). */
-class ZipSource(val name: String, val copyTo: suspend (File) -> Outcome<Unit>)
+/** [xposedPackage] is set when the file installs an Xposed module, so the result card can offer "Turn on and choose apps". */
+class ZipSource(val name: String, val xposedPackage: String? = null, val copyTo: suspend (File) -> Outcome<Unit>)
 
 /** Downloads a module update zip. The app wires this to the discover feature's downloader. */
 fun interface ZipFetcher {
@@ -171,4 +173,6 @@ data class ModulesCallbacks(
 	val onOpenScope: ((packageName: String) -> Unit)? = null,
 	val onBrowse: (() -> Unit)? = null,
 	val onReboot: (() -> Unit)? = null,
+	/** Result-card next step after an install; [kind] is "module", "xposed" or "engine", [key] its id or package. */
+	val onInstallResult: ((kind: String, key: String) -> Unit)? = null,
 )

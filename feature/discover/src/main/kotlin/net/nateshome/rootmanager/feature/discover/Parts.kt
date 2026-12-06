@@ -52,25 +52,6 @@ internal fun Picture(url: String?, fallback: ImageVector, size: Dp = 44.dp, show
 	}
 }
 
-/** A card-like row that can be tapped. */
-@Composable
-internal fun TapCard(
-	modifier: Modifier = Modifier,
-	selected: Boolean = false,
-	onClick: (() -> Unit)? = null,
-	content: @Composable () -> Unit
-) {
-	val colors = MaterialTheme.colorScheme
-	Surface(
-		modifier.fillMaxWidth(),
-		shape = MaterialTheme.shapes.large,
-		color = if (selected) colors.secondaryContainer else colors.surfaceContainer,
-		border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.5f))
-	) {
-		Box(if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier) { content() }
-	}
-}
-
 /** One label with a value beside it, for the info section. */
 @Composable
 internal fun InfoRow(label: String, value: String, modifier: Modifier = Modifier) {

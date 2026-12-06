@@ -60,13 +60,13 @@ class DiscoverViewModel(
 	private val queued = MutableStateFlow<List<QueuedAdd>>(emptyList())
 	private val progress = MutableStateFlow<Map<String, ItemProgress>>(emptyMap())
 	private val running = MutableStateFlow(false)
-	private val _message = MutableStateFlow<String?>(null)
+	private val _message = MutableStateFlow<Notice?>(null)
 	private var docJob: Job? = null
 	private var changelogJob: Job? = null
 	private var downloadJob: Job? = null
 
 	/** A short note for the user ("Added", an error); null when there is none. */
-	val message: StateFlow<String?> = _message
+	val message: StateFlow<Notice?> = _message
 
 	private val blocking: StateFlow<Map<String, BlacklistEntry>> =
 		env.repos.blacklist.map { it.filterValues { e -> e.isWorthWarning } }
@@ -355,7 +355,8 @@ class DiscoverViewModel(
 		val state = install.value as? InstallUi.Ready ?: return
 		val v = state.version
 		val file = File(env.downloadDir, ZipDownloader.safeFileName(p.entry.id, v.version, v.versionCode))
-		install.value = InstallUi.Idle
+		install.value = InstallUi.Started(v)
+		say("Installing ${p.entry.module.name}", "View", env.onOpenConsole)
 		scope.launch { handOffFile(p.entry.id, file, "${p.entry.module.name} ${shortVersion(v.version)}", state.sha256) }
 	}
 
@@ -419,6 +420,7 @@ class DiscoverViewModel(
 				if (row.kind == QueueKind.ADDED) queued.update { list -> list.filter { it.id != row.id } }
 			}
 			if (failed > 0) say("$failed of ${todo.size} downloads failed")
+			else if (ready.isNotEmpty()) say(if (ready.size == 1) "Installing ${ready[0].first.name}" else "Installing ${ready.size} modules", "View", env.onOpenConsole)
 			running.value = false
 		}
 	}
@@ -427,8 +429,8 @@ class DiscoverViewModel(
 		_message.value = null
 	}
 
-	private fun say(text: String) {
-		_message.value = text
+	private fun say(text: String, actionLabel: String? = null, onAction: () -> Unit = {}) {
+		_message.value = Notice(text, actionLabel, onAction)
 	}
 
 	private fun cleanDownloads() {

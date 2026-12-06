@@ -22,29 +22,27 @@ abstract class DiscoverScreens(private val device: String) : ScreenshotTest(devi
 	private fun screen(
 		group: String, name: String, dark: Boolean, tab: DiscoverTab,
 		browse: BrowseUi = Fixtures.browse(), page: ModulePageUi? = null, repos: ReposUi = Fixtures.repos(if (wide) Fixtures.repoA.url else null),
-		queue: QueueUi = Fixtures.queue(selected = if (wide) "stevenblock" else null), xposed: XposedStoreUi = Fixtures.xposed(), message: String? = null, scale: Float = 1f
-	) = shoot(group, name, dark, scale) {
+		queue: QueueUi = Fixtures.queue(selected = if (wide) "stevenblock" else null), xposed: XposedStoreUi = Fixtures.xposed(), message: Notice? = null
+	) = shoot(group, name, dark) {
 		DiscoverContent(tab, {}, browse, repos, page, queue, xposed, message, DiscoverActions(), XposedActions())
 	}
 
 	// Phone shows the list or the page; wide screens show both, so they always get a selection.
-	private fun browseShot(name: String, dark: Boolean, scale: Float = 1f, query: String = "", prefs: ViewPrefs = ViewPrefs()) {
+	private fun browseShot(name: String, dark: Boolean, query: String = "", prefs: ViewPrefs = ViewPrefs()) {
 		val selected = if (wide) "stevenblock" else null
-		screen("browse", name, dark, DiscoverTab.BROWSE, Fixtures.browse(query, prefs, selected), if (wide) Fixtures.page() else null, scale = scale)
+		screen("browse", name, dark, DiscoverTab.BROWSE, Fixtures.browse(query, prefs, selected), if (wide) Fixtures.page() else null)
 	}
 
-	private fun pageShot(name: String, dark: Boolean, scale: Float = 1f, id: String = "stevenblock", ignored: Boolean = false) =
-		screen("page", name, dark, DiscoverTab.BROWSE, Fixtures.browse(selected = id), Fixtures.page(id, ignored = ignored), scale = scale)
+	private fun pageShot(name: String, dark: Boolean, id: String = "stevenblock", ignored: Boolean = false) =
+		screen("page", name, dark, DiscoverTab.BROWSE, Fixtures.browse(selected = id), Fixtures.page(id, ignored = ignored))
 
 	@Test fun repos_light() = screen("repos", "repos", false, DiscoverTab.REPOS)
 	@Test fun repos_dark() = screen("repos", "repos", true, DiscoverTab.REPOS)
-	@Test fun repos_light_200() = screen("repos", "repos", false, DiscoverTab.REPOS, scale = 2f)
 	@Test fun reposEmpty_light() = screen("repos", "empty", false, DiscoverTab.REPOS, repos = ReposUi(suggestions = SuggestedRepos.list, nowMillis = Fixtures.NOW))
 	@Test fun reposEmpty_dark() = screen("repos", "empty", true, DiscoverTab.REPOS, repos = ReposUi(suggestions = SuggestedRepos.list, nowMillis = Fixtures.NOW))
 
 	@Test fun browse_light() = browseShot("browse", false)
 	@Test fun browse_dark() = browseShot("browse", true)
-	@Test fun browse_light_200() = browseShot("browse", false, 2f)
 	@Test fun browseDetailed_light() = browseShot("detailed", false, prefs = ViewPrefs(detailed = true))
 	@Test fun browseDetailed_dark() = browseShot("detailed", true, prefs = ViewPrefs(detailed = true))
 	@Test fun browseEmpty_light() = screen("browse", "norepos", false, DiscoverTab.BROWSE, BrowseUi())
@@ -55,14 +53,13 @@ abstract class DiscoverScreens(private val device: String) : ScreenshotTest(devi
 
 	@Test fun page_light() = pageShot("page", false)
 	@Test fun page_dark() = pageShot("page", true)
-	@Test fun page_light_200() = pageShot("page", false, 2f)
 	@Test fun pageMuted_light() = pageShot("muted", false, ignored = true)
+	@Test fun pageInstalling_light() = screen("page", "installing", false, DiscoverTab.BROWSE, Fixtures.browse(selected = "stevenblock"), Fixtures.page("stevenblock", install = InstallUi.Started(Fixtures.version("v2.1", 2100))), message = Notice("Installing StevenBlock", "View"))
 	@Test fun pageBlocked_light() = pageShot("blocked", false, id = "badmod")
 	@Test fun pageBlocked_dark() = pageShot("blocked", true, id = "badmod")
 
 	@Test fun queue_light() = screen("queue", "queue", false, DiscoverTab.UPDATES)
 	@Test fun queue_dark() = screen("queue", "queue", true, DiscoverTab.UPDATES)
-	@Test fun queue_light_200() = screen("queue", "queue", false, DiscoverTab.UPDATES, scale = 2f)
 	@Test fun queueRunning_light() = screen("queue", "running", false, DiscoverTab.UPDATES, queue = Fixtures.queue(running = true, selected = if (wide) "stevenblock" else null))
 	@Test fun queueRunning_dark() = screen("queue", "running", true, DiscoverTab.UPDATES, queue = Fixtures.queue(running = true, selected = if (wide) "stevenblock" else null))
 	@Test fun queueEmpty_light() = screen("queue", "empty", false, DiscoverTab.UPDATES, queue = QueueUi(lastCheckedMillis = FakeData.NOW_MILLIS - 60_000, nowMillis = Fixtures.NOW))
@@ -78,6 +75,7 @@ abstract class DiscoverScreens(private val device: String) : ScreenshotTest(devi
 	// Phone detail screens of Repos and Updates.
 	@Test fun repoDetail_light() { if (!wide) screen("repos", "detail", false, DiscoverTab.REPOS, repos = Fixtures.repos(Fixtures.repoA.url)) }
 	@Test fun updateDetail_light() { if (!wide) screen("queue", "detail", false, DiscoverTab.UPDATES, queue = Fixtures.queue(selected = "stevenblock")) }
+	@Test fun xposedDone_dark() = screen("xposed", "done", true, DiscoverTab.XPOSED, xposed = Fixtures.xposed("com.example.hooks").copy(busy = mapOf("com.example.hooks" to XInstall.Done)))
 	@Test fun xposedDetail_light() = screen("xposed", "detail", false, DiscoverTab.XPOSED, xposed = Fixtures.xposed("com.example.hooks"))
 }
 

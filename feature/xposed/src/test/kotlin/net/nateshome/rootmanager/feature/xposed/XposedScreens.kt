@@ -32,17 +32,16 @@ abstract class XposedScreens(device: String) : ScreenshotTest(device) {
 
 	private fun logs(dark: Boolean) {
 		val vm = XposedLogsViewModel(Fixtures.env(), Fixtures.inline())
-		shoot("logs", "modules", dark, content = frame("Xposed logs") { XposedLogsContent(vm.state.value, XposedLogsActions()) })
+		shoot("logs", "modules", dark, content = frame("Vector logs") { XposedLogsContent(vm.state.value, XposedLogsActions()) })
 	}
 
 	private fun settings(dark: Boolean) {
 		val vm = XposedSettingsViewModel(Fixtures.env(), Fixtures.inline())
-		shoot("settings", "settings", dark, content = frame("Xposed settings") { XposedSettingsContent(vm.state.value, XposedSettingsActions()) })
+		shoot("settings", "settings", dark, content = frame("Vector settings") { XposedSettingsContent(vm.state.value, XposedSettingsActions()) })
 	}
 
 	@Test fun scopeDefault_light() = scope("default", false)
 	@Test fun scopeDefault_dark() = scope("default", true)
-	@Test fun scopeDefault_light_200() = scope("default", false, 2f)
 	@Test fun scopeFiltered_light() = scope("filtered", false) { filtered(this) }
 	@Test fun scopeFiltered_dark() = scope("filtered", true) { filtered(this) }
 	@Test fun scopeRecommended_light() = scope("recommended", false) { setRecommendedOnly(true) }

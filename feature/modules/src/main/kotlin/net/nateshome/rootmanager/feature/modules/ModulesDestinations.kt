@@ -64,6 +64,7 @@ object ModulesDestinations {
 				onUpdate = viewModel::update,
 				onOpenWebUi = viewModel::openWebUi,
 				onOpenScope = viewModel::openScope,
+				onChooseApps = viewModel::chooseApps,
 				onInstallFromFile = { picker.launch(ZIP_TYPES) },
 				onBrowse = viewModel::browse,
 				onRefresh = viewModel::refresh,

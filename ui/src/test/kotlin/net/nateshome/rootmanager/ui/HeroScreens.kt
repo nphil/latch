@@ -15,10 +15,10 @@ private val askRequest = AskRequest("Probe", "com.example.probe", 10357)
 
 /**
  * The Ask window hero screen on fake data,
- * light and dark, plus 200% font scale in light. One subclass per device.
+ * light and dark. One subclass per device.
  */
 abstract class HeroScreens(device: String) : ScreenshotTest(device) {
-	private fun ask(dark: Boolean, scale: Float = 1f) = shoot("ask", "asking", dark, scale) {
+	private fun ask(dark: Boolean) = shoot("ask", "asking", dark) {
 		AskStage {
 			AskWindow(askRequest, AskPhase.Asking(secondsLeft = 24), remember = true, onRememberChange = {}, onChoice = {}, onReopen = {}, onClose = {})
 		}
@@ -26,7 +26,6 @@ abstract class HeroScreens(device: String) : ScreenshotTest(device) {
 
 	@Test fun ask_light() = ask(false)
 	@Test fun ask_dark() = ask(true)
-	@Test fun ask_light_200() = ask(false, 2f)
 }
 
 @RunWith(RobolectricTestRunner::class)

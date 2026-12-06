@@ -128,5 +128,4 @@ class StatesGallery : ScreenshotTest("phone") {
 
 	@Test fun primitives_light() = shoot("states", "primitives", false) { Primitives() }
 	@Test fun primitives_dark() = shoot("states", "primitives", true) { Primitives() }
-	@Test fun primitives_light_200() = shoot("states", "primitives", false, 2f) { Primitives() }
 }

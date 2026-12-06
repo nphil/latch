@@ -171,6 +171,7 @@ class AppGraph(private val app: Application, val demo: Boolean = false) : AskHos
 				onOpenWebUi = { id -> WebUi.launch(app, id) },
 				onOpenScope = { pkg -> navigator.open(Dest.SCOPE, pkg) },
 				onBrowse = { navigator.open(Dest.DISCOVER) },
+				onInstallResult = ::onInstallResult,
 			),
 			updates = feed.updates,
 			fetcher = ZipFetcher { url, dest -> discover.downloader.fetch(url, dest) },
@@ -210,10 +211,11 @@ class AppGraph(private val app: Application, val demo: Boolean = false) : AskHos
 							.getOrElse { Outcome.Err(OpError.Failed(it.message ?: "Could not copy the zip")) }
 					}
 				}))
-				navigator.open(Dest.MODULES)
 			},
 			framework = framework,
-			openUrl = ::openUrl
+			openUrl = ::openUrl,
+			onOpenConsole = { navigator.selectTab(Dest.MODULES) },
+			onXposedInstalled = { pkg -> navigator.open(Dest.SCOPE, pkg) }
 		)
 	}
 
@@ -229,6 +231,7 @@ class AppGraph(private val app: Application, val demo: Boolean = false) : AskHos
 
 	// ---- Actions shared by screens ----
 
+
 	fun openUrl(url: String) {
 		app.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
 	}
@@ -238,6 +241,15 @@ class AppGraph(private val app: Application, val demo: Boolean = false) : AskHos
 		val result = engine.reboot(target)
 		audit.append(AuditEntry(System.currentTimeMillis(), source, "reboot", target.name.lowercase(), ok = result.isOk))
 		return result
+	}
+
+	/**
+	 * What the install console's one primary next step does ([kind] is "module", "xposed" or "engine"; [key] the
+	 * module id, package name or engine id): an Xposed module opens its Apps (scope) picker to turn it on; a root
+	 * module or an engine reboots to apply.
+	 */
+	fun onInstallResult(kind: String, key: String) {
+		if (kind == "xposed") navigator.open(Dest.SCOPE, key) else scope.launch { reboot(RebootTarget.SYSTEM, "install") }
 	}
 
 	/** Gives the su prompt another chance after a refusal: libsu keeps the failed shell until it is closed. */

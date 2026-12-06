@@ -32,6 +32,7 @@ import net.nateshome.rootmanager.ui.components.EmptyState
 import net.nateshome.rootmanager.ui.components.NavRow
 import net.nateshome.rootmanager.ui.components.ScreenHeader
 import net.nateshome.rootmanager.ui.components.SectionCard
+import net.nateshome.rootmanager.ui.components.SelectableCard
 import net.nateshome.rootmanager.ui.components.Space
 import net.nateshome.rootmanager.ui.components.StatusKind
 import net.nateshome.rootmanager.ui.components.StatusPill
@@ -60,20 +61,24 @@ private fun QueueList(ui: QueueUi, open: (String) -> Unit, actions: DiscoverActi
 		contentPadding = PaddingValues(Space.S4),
 		verticalArrangement = Arrangement.spacedBy(Space.S3)
 	) {
-		if (!ui.checking && ui.lastCheckedMillis > 0) {
-			item { Text("Checked " + Format.ago(ui.nowMillis, ui.lastCheckedMillis), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-		}
 		if (ui.checking) item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
-		items(ui.flagged, key = { "flag:" + it.id }) { f ->
-			Banner(f.name + " is on the blacklist" + if (f.reason.isNotBlank()) ": " + f.reason else "", kind = BannerKind.Blocked)
+		// One status row: blacklisted installed modules first, then lists that could not be read.
+		val notes = listOfNotNull(
+			ui.flagged.takeIf { it.isNotEmpty() }?.let { f ->
+				if (f.size == 1) f[0].name + " is on the blacklist" + if (f[0].reason.isNotBlank()) ": " + f[0].reason else ""
+				else "${f.size} installed modules are on the blacklist"
+			},
+			ui.failures.takeIf { it > 0 && !ui.checking }?.let { if (it == 1) "1 list could not be read" else "$it lists could not be read" }
+		)
+		if (notes.isNotEmpty()) {
+			item { Banner(notes.joinToString("\n"), kind = if (ui.flagged.isNotEmpty()) BannerKind.Blocked else BannerKind.Caution) }
 		}
-		if (ui.failures > 0 && !ui.checking) item { Banner(if (ui.failures == 1) "1 update list could not be read" else "${ui.failures} update lists could not be read", kind = BannerKind.Caution) }
 		if (ui.isEmpty && !ui.checking) {
 			item { EmptyState("Up to date", icon = AppIcons.Check) }
 		}
 		if (ui.updates.isNotEmpty()) {
 			item {
-				GroupHeader("Updates", AppIcons.Download, ui.updates.size, "Update all", enabled = !ui.running && ui.updates.any { !it.blacklisted }, onClick = actions.onUpdateAll)
+				GroupHeader("Ready", AppIcons.Download, ui.updates.size, "Update all", enabled = !ui.running && ui.updates.any { !it.blacklisted }, onClick = actions.onUpdateAll)
 			}
 			items(ui.updates, key = { "up:" + it.id }) { QueueItemRow(it, ui.running, it.id == ui.selectedId, actions, open) }
 		}
@@ -86,7 +91,7 @@ private fun QueueList(ui: QueueUi, open: (String) -> Unit, actions: DiscoverActi
 		if (ui.muted.isNotEmpty()) {
 			item { GroupHeader("Muted", Glyphs.Muted, ui.muted.size, null, enabled = false, onClick = {}) }
 			items(ui.muted, key = { "mute:" + it.id }) { row ->
-				TapCard(selected = row.id == ui.selectedId, onClick = { open(row.id) }) {
+				SelectableCard(selected = row.id == ui.selectedId, onClick = { open(row.id) }) {
 					Row(Modifier.heightIn(min = Space.Target).padding(start = Space.S4, top = Space.S2, bottom = Space.S2, end = Space.S2), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.S3)) {
 						RowText(row, Modifier.weight(1f))
 						ActionButton("Unmute", { actions.onIgnore(row.id, false) }, glyph = AppIcons.Check)
@@ -122,7 +127,7 @@ private fun RowText(row: QueueRow, modifier: Modifier) {
 
 @Composable
 private fun QueueItemRow(row: QueueRow, running: Boolean, selected: Boolean, actions: DiscoverActions, onOpen: (String) -> Unit) {
-	TapCard(selected = selected, onClick = { onOpen(row.id) }) {
+	SelectableCard(selected = selected, onClick = { onOpen(row.id) }) {
 		Column(Modifier.padding(start = Space.S4, top = Space.S2, bottom = Space.S3, end = Space.S2), verticalArrangement = Arrangement.spacedBy(Space.S2)) {
 			Row(Modifier.heightIn(min = Space.Target), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.S3)) {
 				RowText(row, Modifier.weight(1f))

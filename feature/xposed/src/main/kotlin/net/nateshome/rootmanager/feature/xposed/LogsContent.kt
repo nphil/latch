@@ -85,7 +85,7 @@ fun XposedLogsContent(state: Loadable<XposedLogsState>, actions: XposedLogsActio
 					}
 				}
 			}
-			s.message?.let { Banner(it, kind = BannerKind.Caution, actionLabel = "OK", onAction = actions.onDismissMessage) }
+			s.message?.let { Banner(it, kind = BannerKind.Caution, actionLabel = "Dismiss", onAction = actions.onDismissMessage) }
 			if (s.lines.isEmpty()) {
 				EmptyState(if (s.total == 0) "Log is empty" else "No match", modifier = Modifier.weight(1f), icon = AppIcons.Root)
 			} else {

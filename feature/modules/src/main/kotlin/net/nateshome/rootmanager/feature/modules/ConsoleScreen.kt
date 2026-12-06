@@ -49,6 +49,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.flow.filter
 import net.nateshome.rootmanager.ui.components.ActionButton
+import net.nateshome.rootmanager.ui.components.Banner
+import net.nateshome.rootmanager.ui.components.BannerKind
 import net.nateshome.rootmanager.ui.components.ActionStyle
 import net.nateshome.rootmanager.ui.components.ChipOption
 import net.nateshome.rootmanager.ui.components.EqualButtonRow
@@ -136,6 +138,7 @@ fun ConsoleScreen(
 	onSelectJob: (Int) -> Unit,
 	onSaveLog: () -> Unit,
 	onReboot: () -> Unit,
+	onChooseApps: (String) -> Unit,
 	modifier: Modifier = Modifier,
 ) {
 	var warn by remember { mutableStateOf(false) }
@@ -160,11 +163,21 @@ fun ConsoleScreen(
 			if (job?.phase == JobPhase.Running) LinearProgressIndicator(Modifier.fillMaxWidth())
 			AnsiConsole(job?.lines.orEmpty(), Modifier.weight(1f))
 			val finished = job?.phase?.finished == true
+			val done = job?.phase == JobPhase.Done && job.kind == JobKind.INSTALL
+			if (done && console.jobs.none { !it.phase.finished }) {
+				val pkg = job.xposedPackage
+				if (pkg != null) {
+					Banner("Installed", kind = BannerKind.Info, glyph = AppIcons.Check, actionLabel = "Turn on and choose apps", onAction = { onChooseApps(pkg) })
+				} else if (rebootPending) {
+					Banner("Installed", kind = BannerKind.Caution, glyph = AppIcons.Power, actionLabel = "Reboot to apply", onAction = onReboot)
+				} else {
+					Banner("Installed", kind = BannerKind.Info, glyph = AppIcons.Check)
+				}
+			}
 			EqualButtonRow(
 				*buildList<@Composable (Modifier) -> Unit> {
 					add { m -> ActionButton("Save log", onSaveLog, m, glyph = AppIcons.Download) }
-					if (finished && rebootPending && !console.running) add { m -> ActionButton("Reboot", onReboot, m, ActionStyle.Primary, AppIcons.Power) }
-					if (finished) add { m -> ActionButton("Close", leave, m, glyph = AppIcons.Check) }
+										if (finished) add { m -> ActionButton("Close", leave, m, glyph = AppIcons.Check) }
 				}.toTypedArray()
 			)
 		}

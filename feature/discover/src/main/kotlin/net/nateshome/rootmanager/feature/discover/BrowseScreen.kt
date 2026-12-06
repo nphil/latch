@@ -40,6 +40,7 @@ import net.nateshome.rootmanager.ui.components.BannerKind
 import net.nateshome.rootmanager.ui.components.ChipOption
 import net.nateshome.rootmanager.ui.components.EmptyState
 import net.nateshome.rootmanager.ui.components.FilterChipRow
+import net.nateshome.rootmanager.ui.components.SelectableCard
 import net.nateshome.rootmanager.ui.components.Space
 import net.nateshome.rootmanager.ui.components.StatusKind
 import net.nateshome.rootmanager.ui.components.StatusPill
@@ -142,7 +143,7 @@ private fun <T> Set<T>.toggle(item: T): Set<T> = if (item in this) this - item e
 internal fun DiscoverRow(entry: CatalogEntry, prefs: ViewPrefs, selected: Boolean, onClick: () -> Unit) {
 	val m = entry.module
 	val colors = MaterialTheme.colorScheme
-	TapCard(selected = selected, onClick = onClick) {
+	SelectableCard(selected = selected, onClick = onClick) {
 		Column {
 			val cover = m.cover
 			if (prefs.detailed && prefs.showCover && cover != null && Urls.parse(cover, UrlPolicy.HTTPS_ONLY) != null) {

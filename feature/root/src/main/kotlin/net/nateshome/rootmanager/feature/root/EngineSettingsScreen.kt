@@ -53,10 +53,10 @@ data class SettingsActions(
 
 /** One-of-several setting: a row with the current value that opens a menu of choices. */
 @Composable
-private fun <T> Choice(title: String, options: List<Pair<T, String>>, selected: T, onSelect: (T) -> Unit) {
+private fun <T> Choice(title: String, hint: String, options: List<Pair<T, String>>, selected: T, onSelect: (T) -> Unit) {
 	var open by remember { mutableStateOf(false) }
 	Box {
-		NavRow(title, { open = true }, value = options.firstOrNull { it.first == selected }?.second)
+		NavRow(title, { open = true }, caption = hint, value = options.firstOrNull { it.first == selected }?.second)
 		DropdownMenu(open, { open = false }) {
 			options.forEach { (value, label) ->
 				DropdownMenuItem(
@@ -84,32 +84,32 @@ fun EngineSettingsScreen(state: Loadable<SettingsData>, modifier: Modifier = Mod
 			}
 			if (Capability.ZYGISK in caps || Capability.DENYLIST in caps) {
 				SectionCard {
-					if (Capability.ZYGISK in caps) ToggleRow("Zygisk", d.zygisk, actions.onZygisk)
+					if (Capability.ZYGISK in caps) ToggleRow("Zygisk", d.zygisk, actions.onZygisk, caption = "Lets modules run inside apps")
 					if (Capability.DENYLIST in caps && Capability.ZYGISK in caps) {
 						HorizontalDivider()
-						ToggleRow("Enforce DenyList", d.denylistEnforced, actions.onDenylistEnforced)
+						ToggleRow("Enforce DenyList", d.denylistEnforced, actions.onDenylistEnforced, caption = "Hide root from the apps on the DenyList")
 					}
 				}
 			}
 			if (Capability.SU_SETTINGS in caps) {
 				SectionCard {
 					Choice(
-						"Root access",
+						"Root access", "Who may use root: apps, ADB or both",
 						listOf(RootAccess.DISABLED to "Off", RootAccess.APPS_ONLY to "Apps", RootAccess.ADB_ONLY to "ADB", RootAccess.APPS_AND_ADB to "Apps and ADB"),
 						d.rootAccess, actions.onRootAccess
 					)
 					Choice(
-						"Multiuser",
+						"Multiuser", "How root works with other users on this device",
 						listOf(MultiuserMode.OWNER_ONLY to "Owner only", MultiuserMode.OWNER_MANAGED to "Owner managed", MultiuserMode.USER to "Per user"),
 						d.multiuser, actions.onMultiuser
 					)
 					Choice(
-						"Mount namespace",
+						"Mount namespace", "Whether apps see root's file changes or an isolated copy",
 						listOf(MountNamespace.GLOBAL to "Global", MountNamespace.REQUESTER to "Inherit", MountNamespace.ISOLATE to "Isolated"),
 						d.mountNamespace, actions.onMountNamespace
 					)
 					Choice(
-						"Notification",
+						"Notification", "How you are told when an app uses root",
 						listOf(SuNotification.NONE to "None", SuNotification.TOAST to "Toast", SuNotification.STATUS_BAR to "Status bar"),
 						d.suNotification, actions.onSuNotification
 					)

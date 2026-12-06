@@ -46,6 +46,7 @@ import net.nateshome.rootmanager.ui.components.NavRow
 import net.nateshome.rootmanager.ui.components.ToggleRow
 import net.nateshome.rootmanager.ui.components.HoldToConfirmButton
 import net.nateshome.rootmanager.ui.components.SectionCard
+import net.nateshome.rootmanager.ui.components.SelectableCard
 import net.nateshome.rootmanager.ui.components.Space
 import net.nateshome.rootmanager.ui.components.StatusKind
 import net.nateshome.rootmanager.ui.components.StatusPill
@@ -108,7 +109,7 @@ private fun RepoDetail(state: RepoState, nowMillis: Long, actions: DiscoverActio
 	var asking by remember { mutableStateOf(false) }
 	val modules = state.index?.modules.orEmpty()
 	LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(Space.S4), verticalArrangement = Arrangement.spacedBy(Space.S4)) {
-		item { ScreenHeader(repo.title, onBack = onBack) }
+		item { ScreenHeader("Repository", onBack = onBack, subtitle = repo.title) }
 		item { RepoStatus(state, nowMillis) }
 		item {
 			SectionCard {
@@ -117,7 +118,7 @@ private fun RepoDetail(state: RepoState, nowMillis: Long, actions: DiscoverActio
 					InfoRow("Modules", (if (modules.isEmpty()) repo.moduleCount else modules.size).toString())
 					if (repo.fetchedAtMillis > 0) InfoRow("Refreshed", Format.ago(nowMillis, repo.fetchedAtMillis))
 				}
-				ToggleRow("On", repo.enabled, { actions.onRepoEnabled(repo.url, it) }, glyph = AppIcons.Check)
+				ToggleRow("Turn on", repo.enabled, { actions.onRepoEnabled(repo.url, it) }, glyph = AppIcons.Check)
 			}
 		}
 		item {
@@ -193,7 +194,7 @@ private fun AddableRow(name: String, host: String, enabled: Boolean, onAdd: () -
 @Composable
 private fun RepoRow(state: RepoState, nowMillis: Long, selected: Boolean, onClick: () -> Unit) {
 	val repo = state.repo
-	TapCard(selected = selected, onClick = onClick) {
+	SelectableCard(selected = selected, onClick = onClick) {
 		Row(Modifier.padding(Space.S4), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.S4)) {
 			Picture(state.index?.cover, Glyphs.Repo)
 			Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.S1)) {

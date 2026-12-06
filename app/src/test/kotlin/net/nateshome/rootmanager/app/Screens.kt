@@ -41,7 +41,7 @@ private val settingsInfo = SettingsInfo(
 	languageSettingsAvailable = true
 )
 
-/** The screens this module owns on fake data, light and dark; Home also at 200% font. One subclass per device. */
+/** The screens this module owns on fake data, light and dark. One subclass per device. */
 abstract class AppScreens(device: String) : ScreenshotTest(device) {
 	private fun home(dark: Boolean, scale: Float = 1f) = shoot("home", "ready", dark, scale) {
 		InShell(Destinations.HOME) { HomeScreen(Loadable.Ready(Fixtures.home())) }
@@ -49,7 +49,6 @@ abstract class AppScreens(device: String) : ScreenshotTest(device) {
 
 	@Test fun home_light() = home(false)
 	@Test fun home_dark() = home(true)
-	@Test fun home_light_200() = home(false, 2f)
 
 	@Test fun homeError_dark() = shoot("states", "home-error", true) {
 		InShell(Destinations.HOME) { HomeScreen(Loadable.Error("Could not reach the root service.")) }

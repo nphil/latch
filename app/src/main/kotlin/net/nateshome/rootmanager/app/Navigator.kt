@@ -81,18 +81,28 @@ class Navigator {
 
 	val canGoBack: Boolean get() = back.isNotEmpty()
 
+	/** The last move was a tab switch (the bar or rail), not a step in or back: it fades through instead of sliding. */
+	var switchedTab = false
+		private set
+
+	/** The tab to highlight: the one this place was reached from, else the destination's own parent. */
+	val tab: String
+		get() = if (Dest.isTab(route.dest)) route.dest else back.firstOrNull { Dest.isTab(it.dest) }?.dest ?: Dest.parentTab(route.dest)
+
 	/** Where Back would lead. */
 	val previous: Route? get() = back.lastOrNull()
 
 	/** Switches tab: no history. */
 	fun selectTab(id: String) {
 		back.clear()
+		switchedTab = true
 		route = Route(id)
 	}
 
 	/** Opens [next] over the current place; Back returns here. */
 	fun open(next: Route) {
 		if (next == route) return
+		switchedTab = false
 		back.addLast(route)
 		if (back.size > MAX_HISTORY) back.removeFirst()
 		route = next
@@ -101,12 +111,14 @@ class Navigator {
 	fun open(dest: String, arg: String? = null) = open(Route(dest, arg))
 
 	fun back() {
+		switchedTab = false
 		route = back.removeLastOrNull() ?: return
 	}
 
 	/** A deep link lands on its place with its parent tab behind it. */
 	fun jump(target: Route) {
 		back.clear()
+		switchedTab = false
 		if (Dest.isTab(target.dest)) {
 			route = target
 		} else {

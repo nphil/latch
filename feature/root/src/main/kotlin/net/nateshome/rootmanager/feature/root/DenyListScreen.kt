@@ -66,7 +66,7 @@ fun DenyListScreen(
 			contentPadding = PaddingValues(Space.S4),
 			verticalArrangement = Arrangement.spacedBy(Space.S4)
 		) {
-			item { ScreenHeader("DenyList", onBack = actions.onBack) }
+			item { ScreenHeader("DenyList", onBack = actions.onBack, subtitle = "Hide root from these apps") }
 			item { SearchField(s.query, actions.onQuery) }
 			item {
 				FilterChipRow(
@@ -97,7 +97,7 @@ fun DenyListScreen(
 						glyph = AppIcons.Hooks,
 						badges = buildList {
 							if (row.processes.size > 1 && row.checkedCount > 0 && !row.allChecked) {
-								add(RowBadge(StatusKind.Info, "${row.checkedCount} of ${row.processes.size}", AppIcons.Hooks))
+								add(RowBadge(StatusKind.Info, "${row.checkedCount} of ${row.processes.size} hidden", AppIcons.Hooks))
 							}
 						},
 						onClick = {

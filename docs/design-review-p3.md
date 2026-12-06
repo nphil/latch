@@ -88,3 +88,5 @@ I read all the light phone and tablet sheets (4 each) and skimmed dark phone she
 - Root request window: one header, aligned single text column, compact.
 - Drop overlay permission check (not needed).
 - Never test or design for 200% text.
+- After installing an Xposed module from Discover there is no follow-up: show "Installed - turn on and choose apps" with a direct action to the module's page/scope; same pattern after every install (root module: "Reboot to apply").
+- Warn before installing a build on the tablet (app closes during install).

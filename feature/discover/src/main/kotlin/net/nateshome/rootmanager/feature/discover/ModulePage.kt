@@ -100,21 +100,22 @@ internal fun ModulePage(ui: ModulePageUi, actions: DiscoverActions, onBack: (() 
 			}
 		}
 
-		if (blocked) {
-			val why = entry.blacklisted?.notes?.takeIf { it.isNotBlank() }
-			Banner("On the blacklist: install is off." + (why?.let { " $it" } ?: ""), kind = BannerKind.Blocked)
+		// One status row, however many things there are to say; the most serious sets its colour.
+		val notes = buildList {
+			if (blocked) add("On the blacklist: install is off." + (entry.blacklisted?.notes?.takeIf { it.isNotBlank() }?.let { " $it" } ?: ""))
+			ui.report.issues.forEach { add(it.text) }
+			m.note?.takeIf { !it.isEmpty && !it.isDeprecated }?.let { n -> add(listOfNotNull(n.title, n.message).filter { it.isNotBlank() }.joinToString(": ")) }
 		}
-		if (ui.report.issues.isNotEmpty()) Banner(ui.report.issues.joinToString("\n") { it.text }, kind = BannerKind.Caution)
-		m.note?.takeIf { !it.isEmpty && !it.isDeprecated }?.let { n ->
-			Banner(listOfNotNull(n.title, n.message).filter { it.isNotBlank() }.joinToString(": "), kind = BannerKind.Info)
+		if (notes.isNotEmpty()) {
+			Banner(notes.joinToString("\n"), kind = if (blocked) BannerKind.Blocked else if (ui.report.issues.isNotEmpty()) BannerKind.Caution else BannerKind.Info)
 		}
 
 		if (latest != null || entry.isInstalled) {
 			SectionCard {
 				if (latest != null) {
 					ActionButton(
-						(if (entry.hasUpdate) "Update to " else "Install ") + shortVersion(latest.version),
-						{ actions.onRequestInstall(latest) }, Modifier.fillMaxWidth(), ActionStyle.Primary, AppIcons.Download, enabled = !blocked
+						if (ui.install is InstallUi.Started) "Installing…" else (if (entry.hasUpdate) "Update to " else "Install ") + shortVersion(latest.version),
+						{ actions.onRequestInstall(latest) }, Modifier.fillMaxWidth(), ActionStyle.Primary, AppIcons.Download, enabled = !blocked && ui.install !is InstallUi.Started
 					)
 				}
 				if (entry.isInstalled) ToggleRow("Update alerts", !ui.ignored, { actions.onIgnore(entry.id, !it) }, glyph = Glyphs.Muted)
@@ -323,7 +324,7 @@ private fun ChangelogSheet(log: ChangelogUi, actions: DiscoverActions) {
 internal fun InstallDialogs(ui: ModulePageUi, actions: DiscoverActions) {
 	val name = ui.entry.module.name
 	when (val s = ui.install) {
-		InstallUi.Idle -> {}
+		InstallUi.Idle, is InstallUi.Started -> {}
 		is InstallUi.Confirm -> AlertDialog(
 			onDismissRequest = actions.onCancelInstall,
 			icon = { Icon(AppIcons.Download, null) },

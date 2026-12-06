@@ -47,14 +47,14 @@ object XposedDestinations {
 	@Composable
 	fun Logs(env: XposedEnvironment, onBack: () -> Unit, modifier: Modifier = Modifier) {
 		val pending by env.rebootPending.collectAsState()
-		XposedFrame("Xposed logs", onBack, pending, env.callbacks.onSoftReboot?.let { { env.softReboot() } }, modifier) { LogsPage(env) }
+		XposedFrame("${env.framework.displayName} logs", onBack, pending, env.callbacks.onSoftReboot?.let { { env.softReboot() } }, modifier) { LogsPage(env) }
 	}
 
 	/** Framework settings, with backup and restore. */
 	@Composable
 	fun Settings(env: XposedEnvironment, onBack: () -> Unit, modifier: Modifier = Modifier) {
 		val pending by env.rebootPending.collectAsState()
-		XposedFrame("Xposed settings", onBack, pending, env.callbacks.onSoftReboot?.let { { env.softReboot() } }, modifier) { SettingsPage(env) }
+		XposedFrame("${env.framework.displayName} settings", onBack, pending, env.callbacks.onSoftReboot?.let { { env.softReboot() } }, modifier) { SettingsPage(env) }
 	}
 }
 
@@ -75,7 +75,7 @@ internal fun XposedFrame(
 		if (title != null) ScreenHeader(title, onBack = onBack)
 		if (rebootPending) {
 			Banner(
-				"Soft reboot to apply", kind = BannerKind.Caution, glyph = AppIcons.Power,
+				"Reboot to apply", kind = BannerKind.Caution, glyph = AppIcons.Power,
 				actionLabel = if (onReboot != null) "Reboot" else null, onAction = { onReboot?.invoke() },
 			)
 		}

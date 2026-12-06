@@ -19,11 +19,17 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.material3.adaptive.ExperimentalMaterial3AdaptiveApi
 import androidx.compose.material3.adaptive.currentWindowAdaptiveInfo
 import androidx.compose.material3.adaptive.layout.calculatePaneScaffoldDirective
-import net.nateshome.rootmanager.ui.components.Banner
 import net.nateshome.rootmanager.ui.components.HeaderAction
 import net.nateshome.rootmanager.ui.components.ScreenHeader
 import net.nateshome.rootmanager.ui.components.SectionTab
@@ -114,7 +120,7 @@ object DiscoverDestinations {
 			onInstallAdded = vm::installAdded,
 			onDismissMessage = vm::dismissMessage
 		)
-		val xactions = XposedActions(xvm::setQuery, xvm::setSort, xvm::select, xvm::install, { xvm.load(true) }, xvm::openUrl)
+		val xactions = XposedActions(xvm::setQuery, xvm::setSort, xvm::select, xvm::install, { xvm.load(true) }, xvm::openUrl, xvm::chooseApps)
 		DiscoverContent(tab, { tab = it }, browse, repos, page, queue, xposed, message, actions, xactions, modifier)
 	}
 }
@@ -130,7 +136,7 @@ internal fun DiscoverContent(
 	page: ModulePageUi?,
 	queue: QueueUi,
 	xposed: XposedStoreUi,
-	message: String?,
+	message: Notice?,
 	actions: DiscoverActions,
 	xactions: XposedActions,
 	modifier: Modifier = Modifier
@@ -143,7 +149,16 @@ internal fun DiscoverContent(
 		DiscoverTab.UPDATES -> queue.selectedId != null
 		DiscoverTab.XPOSED -> xposed.selectedPackage != null
 	}
-	Column(modifier.fillMaxSize()) {
+	val snackbar = remember { SnackbarHostState() }
+	LaunchedEffect(message) {
+		if (message != null) {
+			val result = snackbar.showSnackbar(message.text, message.actionLabel, duration = SnackbarDuration.Short)
+			if (result == SnackbarResult.ActionPerformed) message.onAction()
+			actions.onDismissMessage()
+		}
+	}
+	Box(modifier.fillMaxSize()) {
+	Column(Modifier.fillMaxSize()) {
 		AnimatedVisibility(wide || !detailOpen) {
 			Column {
 				ScreenHeader("Discover", Modifier.padding(horizontal = Space.S4), actions = {
@@ -164,9 +179,6 @@ internal fun DiscoverContent(
 					DiscoverTab.entries.map { t -> SectionTab(t.name, t.label(), badge = if (t == DiscoverTab.UPDATES && queue.updates.isNotEmpty()) queue.updates.size.toString() else null) },
 					tab.name, { id -> onTab(DiscoverTab.valueOf(id)) }
 				)
-				if (message != null) {
-					Banner(message, Modifier.padding(horizontal = Space.S4, vertical = Space.S2), actionLabel = "OK", onAction = actions.onDismissMessage)
-				}
 			}
 		}
 		// Only the content changes between tabs: a short fade through, header and tabs stay put.
@@ -184,6 +196,8 @@ internal fun DiscoverContent(
 				DiscoverTab.XPOSED -> XposedStoreScreen(xposed, xactions)
 			}
 		}
+	}
+	SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(Space.S4))
 	}
 }
 

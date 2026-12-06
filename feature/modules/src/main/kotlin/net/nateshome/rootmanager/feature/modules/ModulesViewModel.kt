@@ -79,6 +79,7 @@ class ModulesViewModel(
 		val id: Int,
 		val title: String,
 		val kind: JobKind,
+		val xposedPackage: String?,
 		val start: suspend (Work) -> Flow<ShellEvent>,
 	) {
 		val lines = ArrayList<AnsiLine>()
@@ -263,6 +264,11 @@ class ModulesViewModel(
 		if (item.kind == ModuleKind.ROOT && item.hasWebUi) callbacks.onOpenWebUi?.invoke(item.id)
 	}
 
+	fun chooseApps(packageName: String) {
+		val result = callbacks.onInstallResult
+		if (result != null) result("xposed", packageName) else callbacks.onOpenScope?.invoke(packageName)
+	}
+
 	fun openScope(item: ModuleItem) {
 		if (item.kind == ModuleKind.XPOSED) callbacks.onOpenScope?.invoke(item.id)
 	}
@@ -277,7 +283,7 @@ class ModulesViewModel(
 	fun enqueueInstall(zips: List<ZipSource>) {
 		if (zips.isEmpty() || !engine.supports(Capability.MODULE_INSTALL)) return
 		val first = works.size
-		for (z in zips) addWork(z.name, JobKind.INSTALL) { w -> stageAndInstall(w, z) }
+		for (z in zips) addWork(z.name, JobKind.INSTALL, z.xposedPackage) { w -> stageAndInstall(w, z) }
 		_console.update { it.copy(open = true, selected = first.coerceAtMost(works.lastIndex)) }
 		pump()
 	}
@@ -292,13 +298,13 @@ class ModulesViewModel(
 	fun runAction(item: ModuleItem) {
 		if (item.kind != ModuleKind.ROOT || !item.hasAction || !engine.supports(Capability.MODULE_ACTION)) return
 		val first = works.size
-		addWork(item.name, JobKind.ACTION) { engine.runAction(item.id) }
+		addWork(item.name, JobKind.ACTION, null) { engine.runAction(item.id) }
 		_console.update { it.copy(open = true, selected = first) }
 		pump()
 	}
 
-	private fun addWork(title: String, kind: JobKind, start: suspend (Work) -> Flow<ShellEvent>) {
-		works += Work(nextId++, title, kind, start)
+	private fun addWork(title: String, kind: JobKind, xposedPackage: String?, start: suspend (Work) -> Flow<ShellEvent>) {
+		works += Work(nextId++, title, kind, xposedPackage, start)
 		publishConsole()
 	}
 
@@ -379,7 +385,7 @@ class ModulesViewModel(
 
 	private fun publishConsole() {
 		_console.update { s ->
-			s.copy(jobs = works.map { ConsoleJob(it.id, it.title, it.kind, it.phase, LinesView(it.lines, it.lines.size)) })
+			s.copy(jobs = works.map { ConsoleJob(it.id, it.title, it.kind, it.phase, LinesView(it.lines, it.lines.size), it.xposedPackage) })
 		}
 	}
 

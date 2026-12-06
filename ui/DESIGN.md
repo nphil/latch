@@ -31,3 +31,14 @@ Screens are stateless composables taking core models. Compact: one pane and a bo
 ## Ask window
 Remember is ticked by default: buttons read "Always allow" / "Always deny". Unticked: "Allow this time" / "Deny this time". No minutes are shown. Package name sits behind "Details" (+N chip for shared uids).
 A plain 400 dp M3 dialog (28 dp corners, 24 dp padding). Header: the app's own 48 dp icon, name, "wants root access". Everything under it (Details, countdown, Remember) starts on the header's text column; the two text-only buttons are right-aligned on the dialog's end edge. No window or brand glyph.
+
+## Words (one term per concept; use exactly these)
+- Root access: what apps ask for. Allow / Deny for grants; "Allow this time", "Always allow".
+- Turn on / Turn off: modules and settings (never "Enable/Disable" in copy).
+- Module (root module), Xposed module, Engine (Magisk, Vector), Repositories (tab label "Repos").
+- Scope: shown as "Apps" with a one-line hint "Apps this module changes".
+- DenyList: keep the name, with hint "Hide root from these apps".
+- Updates: one place (Discover > Updates). Reboot banner text: "Reboot to apply".
+- Dangerous actions: "Hold to <verb>". Notices: "Dismiss".
+- Every action ends with visible feedback: a result card or snackbar with the one next step.
+- Jargon settings (Zygisk, mount namespace, multiuser, dm-verity, forced encryption) get a one-line plain hint.

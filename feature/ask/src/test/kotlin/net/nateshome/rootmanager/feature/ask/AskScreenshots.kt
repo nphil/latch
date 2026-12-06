@@ -2,16 +2,13 @@ package net.nateshome.rootmanager.feature.ask
 
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.Modifier
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.painter.Painter
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onRoot
-import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import com.github.takahirom.roborazzi.captureRoboImage
 import net.nateshome.rootmanager.core.fake.FakeData
@@ -64,50 +61,42 @@ abstract class AskScreenshots(private val device: String) {
 		app: AppIdentity,
 		state: AskState,
 		dark: Boolean,
-		fontScale: Float = 1f,
 		remember: Boolean = true,
 		canReopen: Boolean = true,
 		icon: Painter? = null,
 	) {
 		compose.setContent {
-			val d = LocalDensity.current
-			CompositionLocalProvider(LocalDensity provides Density(d.density, fontScale)) {
-				AppTheme(if (dark) ThemeMode.DARK else ThemeMode.LIGHT, dynamicColor = false) {
-					Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
-						AskScreen(
-							ui = AskUi(app.toRequest(icon), requireNotNull(state.phase(canReopen)), remember),
-							onRememberChange = {},
-							onChoice = {},
-							onReopen = {},
-							onClose = {},
-						)
-					}
+			AppTheme(if (dark) ThemeMode.DARK else ThemeMode.LIGHT, dynamicColor = false) {
+				Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
+					AskScreen(
+						ui = AskUi(app.toRequest(icon), requireNotNull(state.phase(canReopen)), remember),
+						onRememberChange = {},
+						onChoice = {},
+						onReopen = {},
+						onClose = {},
+					)
 				}
 			}
 		}
-		val suffix = (if (dark) "dark" else "light") + (if (fontScale > 1f) "-${(fontScale * 100).toInt()}" else "")
+		val suffix = (if (dark) "dark" else "light")
 		compose.onRoot().captureRoboImage("src/test/snapshots/ask/$device-$name-$suffix.png")
 	}
 
 	@Test fun asking_light() = shoot("asking", probe, asking(), dark = false)
 	@Test fun asking_dark() = shoot("asking", probe, asking(), dark = true)
-	@Test fun asking_light_200() = shoot("asking", probe, asking(), dark = false, fontScale = 2f)
 
 	@Test fun askingWithIcon_light() = shoot("asking-icon", terminal, asking(), dark = false, icon = FakeIcon)
 	@Test fun askingWithIcon_dark() = shoot("asking-icon", terminal, asking(), dark = true, icon = FakeIcon)
 
 	@Test fun thisTime_light() = shoot("this-time", probe, asking(9), dark = false, remember = false)
 	@Test fun thisTime_dark() = shoot("this-time", probe, asking(9), dark = true, remember = false)
-	@Test fun thisTime_light_200() = shoot("this-time", probe, asking(9), dark = false, fontScale = 2f, remember = false)
 
 	@Test fun allowed_light() = shoot("allowed", probe, allowed, dark = false)
 	@Test fun allowed_dark() = shoot("allowed", probe, allowed, dark = true)
-	@Test fun allowed_light_200() = shoot("allowed", probe, allowed, dark = false, fontScale = 2f)
 	@Test fun allowedAlwaysNoReopen_light() = shoot("allowed-always", probe, allowedAlways, dark = false, canReopen = false)
 
 	@Test fun sharedUid_light() = shoot("shared-uid", files, asking(), dark = false, icon = FakeIcon)
 	@Test fun sharedUid_dark() = shoot("shared-uid", files, asking(), dark = true, icon = FakeIcon)
-	@Test fun sharedUid_light_200() = shoot("shared-uid", files, asking(), dark = false, fontScale = 2f, icon = FakeIcon)
 
 	@Test fun secondAndroidUser_light() = shoot("user-10", maps, asking(), dark = false, icon = FakeIcon)
 }

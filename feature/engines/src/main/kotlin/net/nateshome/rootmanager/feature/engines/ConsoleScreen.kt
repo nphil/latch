@@ -26,6 +26,7 @@ import net.nateshome.rootmanager.ui.icons.AppIcons
 
 data class ConsoleActions(
 	val onDone: () -> Unit = {},
+	val onSaveLog: () -> Unit = {},
 	val onReboot: (soft: Boolean) -> Unit = {}
 )
 
@@ -55,9 +56,10 @@ fun ConsoleScreen(page: Page.Console, modifier: Modifier = Modifier, actions: Co
 		if (!page.running) {
 			EqualButtonRow(
 				*listOfNotNull<@Composable (Modifier) -> Unit>(
-					if (page.canReboot) { m -> ActionButton("Reboot", { actions.onReboot(false) }, m, ActionStyle.Tonal, AppIcons.Power) } else null,
-					if (page.canSoftReboot) { m -> ActionButton("Soft reboot", { actions.onReboot(true) }, m, ActionStyle.Tonal, AppIcons.Refresh) } else null,
-					{ m -> ActionButton("Done", actions.onDone, m, ActionStyle.Tonal, AppIcons.Check) }
+					{ m -> ActionButton("Save log", actions.onSaveLog, m, glyph = AppIcons.Download) },
+					if (page.canReboot) { m -> ActionButton("Reboot", { actions.onReboot(false) }, m, ActionStyle.Primary, AppIcons.Power) } else null,
+					if (page.canSoftReboot) { m -> ActionButton("Soft reboot", { actions.onReboot(true) }, m, glyph = AppIcons.Refresh) } else null,
+					{ m -> ActionButton("Done", actions.onDone, m, glyph = AppIcons.Check) }
 				).toTypedArray()
 			)
 		}

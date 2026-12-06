@@ -108,6 +108,8 @@ data class ModulesActions(
 	val onCloseConsole: () -> Unit = {},
 	val onSelectJob: (Int) -> Unit = {},
 	val onSaveLog: () -> Unit = {},
+	/** Opens the apps (scope) screen for an installed Xposed module package. */
+	val onChooseApps: (String) -> Unit = {},
 	val onSort: (ModuleSort) -> Unit = {},
 	val onReverse: () -> Unit = {},
 	val onPinUpdates: (Boolean) -> Unit = {},
@@ -192,6 +194,7 @@ fun ModulesContent(
 				console, pending,
 				onClose = actions.onCloseConsole, onSelectJob = actions.onSelectJob,
 				onSaveLog = actions.onSaveLog, onReboot = actions.onReboot,
+				onChooseApps = actions.onChooseApps,
 			)
 		}
 	}
@@ -256,47 +259,19 @@ private fun ModuleList(
 	}
 }
 
-/** Contextual bar while picking rows: close, how many, then turn on, turn off and select all. */
-@OptIn(ExperimentalMaterial3Api::class)
+/** Contextual bar while picking rows: close, how many, select all; then labelled Turn on and Turn off. */
 @Composable
 private fun SelectionBar(data: ModulesState, actions: ModulesActions) {
-	val colors = MaterialTheme.colorScheme
-	Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large, color = colors.secondaryContainer, contentColor = colors.onSecondaryContainer) {
-		BoxWithConstraints {
-			val labels = maxWidth >= 560.dp
-			Row(
-				Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(horizontal = Space.S2),
-				verticalAlignment = Alignment.CenterVertically,
-				horizontalArrangement = Arrangement.spacedBy(Space.S1),
-			) {
-				IconButton(onClick = actions.onClearSelection) { Icon(AppIcons.Close, "Cancel selection") }
-				Text("${data.selection.size} selected", Modifier.weight(1f).semantics { heading() }, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-				if (data.selection.size < data.visible.size) BarAction(AppIcons.SelectAll, "Select all", labels, actions.onSelectAll)
-				BarAction(AppIcons.Check, "Turn on", labels) { actions.onBulkEnable(true) }
-				BarAction(AppIcons.Power, "Turn off", labels) { actions.onBulkEnable(false) }
+	Column(verticalArrangement = Arrangement.spacedBy(Space.S3)) {
+		ScreenHeader("${data.selection.size} selected", onBack = actions.onClearSelection, actions = {
+			if (data.selection.size < data.visible.size) {
+				IconButton(onClick = actions.onSelectAll) { Icon(AppIcons.SelectAll, "Select all") }
 			}
-		}
-	}
-}
-
-/** Icon with a tooltip when tight; icon and word when there is room. */
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun BarAction(glyph: ImageVector, label: String, withLabel: Boolean, onClick: () -> Unit) {
-	if (withLabel) {
-		TextButton(onClick, contentPadding = PaddingValues(horizontal = Space.S3)) {
-			Icon(glyph, null, Modifier.size(20.dp))
-			Spacer(Modifier.width(Space.S2))
-			Text(label)
-		}
-	} else {
-		TooltipBox(
-			positionProvider = TooltipDefaults.rememberTooltipPositionProvider(),
-			tooltip = { PlainTooltip { Text(label) } },
-			state = rememberTooltipState(),
-		) {
-			IconButton(onClick = onClick) { Icon(glyph, label) }
-		}
+		})
+		EqualButtonRow(
+			{ m -> ActionButton("Turn on", { actions.onBulkEnable(true) }, m, ActionStyle.Primary, AppIcons.Check) },
+			{ m -> ActionButton("Turn off", { actions.onBulkEnable(false) }, m, glyph = AppIcons.Power) },
+		)
 	}
 }
 
@@ -354,7 +329,7 @@ private fun ModuleDetail(item: ModuleItem, data: ModulesState, actions: ModulesA
 			Text(item.description, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 4, overflow = TextOverflow.Ellipsis)
 		}
 		SectionCard {
-			ToggleRow("Enabled", item.enabled, { actions.onToggle(item, it) })
+			ToggleRow("Turned on", item.enabled, { actions.onToggle(item, it) })
 			val showUpdate = item.update != null && data.canUpdate
 			val showAction = item.kind == ModuleKind.ROOT && item.hasAction && data.canRunAction
 			val showWebUi = item.kind == ModuleKind.ROOT && item.hasWebUi && data.canOpenWebUi
@@ -363,8 +338,8 @@ private fun ModuleDetail(item: ModuleItem, data: ModulesState, actions: ModulesA
 				val buttons = buildList<@Composable (Modifier) -> Unit> {
 					if (showUpdate) add { m -> ActionButton("Update", { actions.onUpdate(item) }, m, ActionStyle.Primary, AppIcons.Download) }
 					if (showAction) add { m -> ActionButton("Run", { actions.onRunAction(item) }, m, glyph = AppIcons.Play) }
-					if (showWebUi) add { m -> ActionButton("Settings", { actions.onOpenWebUi(item) }, m, glyph = AppIcons.Settings) }
-					if (showScope) add { m -> ActionButton(item.scopeCount?.let { "Scope $it" } ?: "Scope", { actions.onOpenScope(item) }, m, glyph = AppIcons.Hooks) }
+					if (showWebUi) add { m -> ActionButton("Open", { actions.onOpenWebUi(item) }, m, glyph = AppIcons.OpenOut) }
+					if (showScope) add { m -> ActionButton(item.scopeCount?.let { "Apps $it" } ?: "Apps", { actions.onOpenScope(item) }, m, glyph = AppIcons.Hooks) }
 				}
 				EqualButtonRow(*buttons.toTypedArray())
 			}

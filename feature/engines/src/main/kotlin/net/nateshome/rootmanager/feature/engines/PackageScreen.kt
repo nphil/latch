@@ -145,9 +145,9 @@ private fun EngineTools(page: Page.Package, ready: Boolean, actions: PackageActi
 	val target = (page.target as? Loadable.Ready)?.value
 	val c = page.choices
 	SectionCard("Options") {
-		ToggleRow("Keep dm-verity", c.keepVerity, { actions.onChoices(c.copy(keepVerity = it)) })
-		ToggleRow("Keep forced encryption", c.keepForceEncrypt, { actions.onChoices(c.copy(keepForceEncrypt = it)) })
-		ToggleRow("Recovery mode", c.recoveryMode, { actions.onChoices(c.copy(recoveryMode = it)) }, caption = "Only for devices that boot Magisk from recovery")
+		ToggleRow("Keep dm-verity", c.keepVerity, { actions.onChoices(c.copy(keepVerity = it)) }, caption = "Lets the phone check its system on boot")
+		ToggleRow("Keep forced encryption", c.keepForceEncrypt, { actions.onChoices(c.copy(keepForceEncrypt = it)) }, caption = "Keeps your data encrypted")
+		ToggleRow("Recovery mode", c.recoveryMode, { actions.onChoices(c.copy(recoveryMode = it)) }, caption = "For phones that start the engine from recovery")
 	}
 	SectionCard("Install and repair") {
 		when (val t = page.target) {

@@ -50,7 +50,7 @@ object HomeAttention {
 	): List<Attention> = buildList {
 		if (!rootGranted) add(Attention(StatusKind.Bad, "Root access not granted", AttentionAction.OPEN_SETUP))
 		if (rootGranted && modules.any { it.pendingRemove || it.pendingUpdate }) {
-			add(Attention(StatusKind.Warn, "Restart to apply module changes", AttentionAction.REBOOT))
+			add(Attention(StatusKind.Warn, "Reboot to apply", AttentionAction.REBOOT))
 		}
 		val helper = checks.filter { it.id == CheckId.HELPER_INSTALLED || it.id == CheckId.HELPER_RUNNING }
 		helper.firstOrNull { it.state == CheckState.MISSING }?.let {

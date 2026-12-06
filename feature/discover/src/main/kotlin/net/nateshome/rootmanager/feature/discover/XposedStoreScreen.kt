@@ -46,6 +46,7 @@ import net.nateshome.rootmanager.ui.components.ActionStyle
 import net.nateshome.rootmanager.ui.components.Banner
 import net.nateshome.rootmanager.ui.components.BannerKind
 import net.nateshome.rootmanager.ui.components.SectionCard
+import net.nateshome.rootmanager.ui.components.SelectableCard
 import net.nateshome.rootmanager.ui.components.Space
 import net.nateshome.rootmanager.ui.components.StatusKind
 import net.nateshome.rootmanager.ui.components.StatusPill
@@ -57,7 +58,8 @@ class XposedActions(
 	val onSelect: (String?) -> Unit = {},
 	val onInstall: (String) -> Unit = {},
 	val onReload: () -> Unit = {},
-	val onOpenUrl: (String) -> Unit = {}
+	val onOpenUrl: (String) -> Unit = {},
+	val onChooseApps: (String) -> Unit = {}
 )
 
 /** The public Xposed module catalogue: a list, and the module page beside it or on top. */
@@ -115,7 +117,7 @@ private fun XList(ui: XposedStoreUi, open: (String) -> Unit, actions: XposedActi
 		if (ui.error != null && ui.loaded) item { Banner(ui.error, kind = BannerKind.Caution) }
 		items(ui.rows, key = { it.entry.name }) { row ->
 			val e = row.entry
-			TapCard(selected = e.name == ui.selectedPackage, onClick = { open(e.name) }) {
+			SelectableCard(selected = e.name == ui.selectedPackage, onClick = { open(e.name) }) {
 				Row(Modifier.padding(Space.S4), horizontalArrangement = Arrangement.spacedBy(Space.S4), verticalAlignment = Alignment.CenterVertically) {
 					Picture(null, AppIcons.Hooks)
 					Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.S1)) {
@@ -152,7 +154,7 @@ private fun XDetail(row: XRow, busy: XInstall?, actions: XposedActions, onBack: 
 				LinearProgressIndicator(Modifier.fillMaxWidth())
 				Text("Installing", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
 			}
-			XInstall.Done -> Banner("Installed. Enable it in the module list, then restart the apps it hooks.", glyph = AppIcons.Check)
+			XInstall.Done -> Banner("Installed. Turn it on and choose apps", glyph = AppIcons.Check, actionLabel = "Choose apps", onAction = { actions.onChooseApps(e.name) })
 			is XInstall.Failed -> Banner(busy.message, kind = BannerKind.Blocked)
 			null -> {}
 		}

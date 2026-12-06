@@ -2,6 +2,7 @@ package net.nateshome.rootmanager.ui
 
 import androidx.compose.material3.ColorScheme
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.luminance
 import net.nateshome.rootmanager.core.Brand
@@ -36,6 +37,8 @@ class ContrastTest {
 			out += Triple("primary on $n", s.primary, bg)
 		}
 		out += Triple("onBackground on background", s.onBackground, s.background)
+		out += Triple("onSurface on selected row", s.onSurface, lerp(s.surfaceContainer, s.primaryContainer, 0.6f))
+		out += Triple("onSurfaceVariant on selected row", s.onSurfaceVariant, lerp(s.surfaceContainer, s.primaryContainer, 0.6f))
 		out += Triple("onPrimary on primary", s.onPrimary, s.primary)
 		out += Triple("onPrimaryContainer on primaryContainer", s.onPrimaryContainer, s.primaryContainer)
 		out += Triple("onSecondaryContainer on secondaryContainer", s.onSecondaryContainer, s.secondaryContainer)

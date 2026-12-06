@@ -65,8 +65,8 @@ fun ModuleRow(
 	Surface(
 		modifier.fillMaxWidth(),
 		shape = MaterialTheme.shapes.large,
-		color = if (selected) colors.secondaryContainer else colors.surfaceContainer,
-		border = if (selected) BorderStroke(2.dp, colors.primary) else BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.5f))
+		color = selectableCardColor(selected),
+		border = selectableCardBorder(selected)
 	) {
 		Row(
 			Modifier

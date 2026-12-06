@@ -252,7 +252,7 @@ private fun AskingFields(phase: AskPhase.Asking, remember: Boolean, onRememberCh
 		Box(Modifier.size(width = 18.dp, height = Tokens.ButtonHeight), contentAlignment = Alignment.Center) {
 			Checkbox(checked = remember, onCheckedChange = null, modifier = Modifier.requiredSize(Tokens.ButtonHeight))
 		}
-		Text("Remember", Modifier.padding(start = Space.S3), style = MaterialTheme.typography.bodyLarge, color = colors.onSurface)
+		Text("Remember my choice", Modifier.padding(start = Space.S3), style = MaterialTheme.typography.bodyLarge, color = colors.onSurface)
 	}
 }
 

@@ -123,6 +123,9 @@ class XposedStoreViewModel(
 		}
 	}
 
+	/** After an install: lead the user on to turning the module on and choosing its apps. */
+	fun chooseApps(packageName: String) = env.onXposedInstalled(packageName)
+
 	fun openUrl(url: String) {
 		if (Urls.parse(url, env.policy) != null) env.openUrl(url)
 	}

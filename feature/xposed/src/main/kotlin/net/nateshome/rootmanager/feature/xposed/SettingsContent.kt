@@ -44,7 +44,7 @@ fun XposedSettingsContent(state: Loadable<XposedSettingsState>, actions: XposedS
 			Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = Space.S5),
 			verticalArrangement = Arrangement.spacedBy(Space.S5),
 		) {
-			s.message?.let { Banner(it, kind = BannerKind.Info, actionLabel = "OK", onAction = actions.onDismissMessage) }
+			s.message?.let { Banner(it, kind = BannerKind.Info, actionLabel = "Dismiss", onAction = actions.onDismissMessage) }
 			SectionCard(
 				s.frameworkName,
 				trailing = { if (s.status != null) StatusPill(StatusKind.Ok, "Running") },

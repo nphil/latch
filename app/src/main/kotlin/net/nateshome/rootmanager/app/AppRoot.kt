@@ -80,13 +80,13 @@ fun AppRoot(graph: AppGraph) {
 	}
 	val offsetPx = Motion.rememberAxisOffset()
 	val states = rememberSaveableStateHolder()
-	AdaptiveShell(Destinations.all, Dest.parentTab(route.dest), onSelect = nav::selectTab, Modifier.fillMaxSize()) {
+	AdaptiveShell(Destinations.all, nav.tab, onSelect = nav::selectTab, Modifier.fillMaxSize()) {
 		transition.AnimatedContent(
 			Modifier.fillMaxSize(),
 			transitionSpec = {
 				val from = initialState
 				val to = targetState
-				if (Dest.parentTab(from.dest) != Dest.parentTab(to.dest)) Motion.fadeThrough() else with(Motion) { drill({ Dest.depth(it.dest) }, offsetPx) }
+				if (nav.switchedTab) Motion.fadeThrough() else with(Motion) { drill({ Dest.depth(it.dest) }, offsetPx) }
 			},
 			contentKey = { it.dest + "/" + it.arg }
 		) { r ->

@@ -23,7 +23,6 @@ abstract class ModulesScreens(device: String) : ScreenshotTest(device) {
 
 	@Test fun list_all_light() = list(ModuleFilter.ALL, false)
 	@Test fun list_all_dark() = list(ModuleFilter.ALL, true)
-	@Test fun list_all_light_200() = list(ModuleFilter.ALL, false, 2f)
 	@Test fun list_root_light() = list(ModuleFilter.ROOT, false)
 	@Test fun list_root_dark() = list(ModuleFilter.ROOT, true)
 	@Test fun list_xposed_light() = list(ModuleFilter.XPOSED, false)
@@ -41,7 +40,6 @@ abstract class ModulesScreens(device: String) : ScreenshotTest(device) {
 
 	@Test fun detailRoot_light() = screen("detail", "root", false, key = "root:stevenblock")
 	@Test fun detailRoot_dark() = screen("detail", "root", true, key = "root:stevenblock")
-	@Test fun detailRoot_light_200() = screen("detail", "root", false, key = "root:stevenblock", scale = 2f)
 	@Test fun detailXposed_light() = screen("detail", "xposed", false, key = "xposed:com.example.app2")
 	@Test fun detailXposed_dark() = screen("detail", "xposed", true, key = "xposed:com.example.app2")
 
@@ -51,7 +49,6 @@ abstract class ModulesScreens(device: String) : ScreenshotTest(device) {
 	@Test fun consoleDone_dark() = screen("console", "done", true, Fixtures.state(rebootPending = true), Fixtures.done)
 	@Test fun consoleFailed_light() = screen("console", "failed", false, console = Fixtures.failed)
 	@Test fun consoleFailed_dark() = screen("console", "failed", true, console = Fixtures.failed)
-	@Test fun consoleFailed_light_200() = screen("console", "failed", false, console = Fixtures.failed, scale = 2f)
 	@Test fun queue_light() = screen("console", "queue", false, console = Fixtures.queue)
 	@Test fun queue_dark() = screen("console", "queue", true, console = Fixtures.queue)
 }

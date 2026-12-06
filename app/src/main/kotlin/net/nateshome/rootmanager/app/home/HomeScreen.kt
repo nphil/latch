@@ -5,7 +5,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -251,7 +252,7 @@ private fun FrameworkCard(data: HomeData, actions: HomeActions) {
 		if (f == null) {
 			LinkRow("No framework running", actions.onOpenEngines)
 		} else {
-			NavRow("${data.frameworkName} ${f.version}", actions.onOpenEngines, value = "${f.enabledModules} on")
+			NavRow("${data.frameworkName} ${f.version}", actions.onOpenEngines, value = "${f.enabledModules} modules on")
 		}
 	}
 }
@@ -263,14 +264,18 @@ private fun ModulesCard(data: HomeData, actions: HomeActions) {
 		"Modules",
 		trailing = {
 			if (data.moduleUpdateCount > 0) {
-				StatusPill(StatusKind.Warn, "${data.moduleUpdateCount}", glyph = AppIcons.Download, description = "${data.moduleUpdateCount} updates")
+				val n = data.moduleUpdateCount
+				StatusPill(StatusKind.Warn, if (n == 1) "1 update" else "$n updates", glyph = AppIcons.Download)
 			}
 		}
 	) {
 		if (data.modules.isEmpty()) {
 			Text("None installed", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
 		} else {
-			NavRow("${data.modules.size} installed", actions.onOpenModules, value = if (off > 0) "$off off" else null)
+			LinkRow("${data.modules.size} installed", actions.onOpenModules) {
+				CountChip(AppIcons.Check, data.modules.size - off, "on", StatusKind.Ok)
+				if (off > 0) CountChip(AppIcons.Close, off, "off")
+			}
 		}
 	}
 }
@@ -284,24 +289,25 @@ private fun RootAccessCard(data: HomeData, actions: HomeActions) {
 		if (data.grants.isEmpty()) {
 			Text("No app has asked yet", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
 		} else {
-			LinkRow("${data.grants.size} apps", actions.onOpenRoot) {
-				CountChip(AppIcons.Check, allowed, "$allowed allowed", StatusKind.Ok)
-				if (restricted > 0) CountChip(AppIcons.Info, restricted, "$restricted restricted", StatusKind.Info)
-				CountChip(AppIcons.Close, denied, "$denied denied", StatusKind.Bad)
+			LinkRow(null, actions.onOpenRoot) {
+				CountChip(AppIcons.Check, allowed, "allowed", StatusKind.Ok)
+				if (restricted > 0) CountChip(AppIcons.Info, restricted, "restricted", StatusKind.Info)
+				CountChip(AppIcons.Close, denied, "denied", StatusKind.Bad)
 			}
 		}
 	}
 }
 
-/** A number with its glyph. The spoken [description] says what it counts. */
+/** A count with its glyph and one word: "4 allowed". */
 @Composable
-private fun CountChip(glyph: ImageVector, count: Int, description: String, kind: StatusKind = StatusKind.Off) {
-	StatusPill(kind, "$count", glyph = glyph, description = description)
+private fun CountChip(glyph: ImageVector, count: Int, word: String, kind: StatusKind = StatusKind.Off) {
+	StatusPill(kind, "$count $word", glyph = glyph)
 }
 
 /** A whole row that opens a screen: one title line, optional glyph chips, a chevron. Never shorter than 56dp. */
 @Composable
-private fun LinkRow(title: String, onClick: () -> Unit, chips: @Composable RowScope.() -> Unit = {}) {
+@OptIn(ExperimentalLayoutApi::class)
+private fun LinkRow(title: String?, onClick: () -> Unit, chips: @Composable () -> Unit = {}) {
 	Row(
 		Modifier
 			.fillMaxWidth()
@@ -310,8 +316,12 @@ private fun LinkRow(title: String, onClick: () -> Unit, chips: @Composable RowSc
 		verticalAlignment = Alignment.CenterVertically,
 		horizontalArrangement = Arrangement.spacedBy(Space.S2)
 	) {
-		Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
-		chips()
+		if (title != null) {
+			Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+			chips()
+		} else {
+			FlowRow(Modifier.weight(1f).padding(vertical = Space.S2), horizontalArrangement = Arrangement.spacedBy(Space.S2), verticalArrangement = Arrangement.spacedBy(Space.S2)) { chips() }
+		}
 		Icon(AppIcons.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
 	}
 }
