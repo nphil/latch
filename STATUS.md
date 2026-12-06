@@ -1,6 +1,6 @@
 # Latch status
 
-Updated 2026-12-05 22:40 EST. Resume point: **Phase 3** (review fixes in flight, then tablet checkpoint).
+Updated 2026-12-05 23:35 EST. Resume point: **Phase 3** (Ask cases on tablet, HyperOS checklist, then Phase 4 / G3).
 
 ## Done
 - G1 granted; Phase 0 (refs, scaffold, fixtures, parity maps).
@@ -8,8 +8,10 @@ Updated 2026-12-05 22:40 EST. Resume point: **Phase 3** (review fixes in flight,
 - Phase 2: all slices S1-S10 built; full build, unit tests, lint, brand check green (commit a520532). Parity status column in `docs/parity/*`.
 
 ## In flight (Phase 3)
-- Reviewer findings being fixed: boot-write scope/confirm (S9), WebUI frame/script/origin isolation (S3), Ask identity/auth/multi-user/clock (S4).
-- `tools/tablet-check.sh`, CI emulator jobs (API 36/37), `docs/android17.md`.
+- Done: reviewer fixes, on-device Loading hang (one libsu shell blocked by `tail -F`; streams now own shells + watchdog), two design-review rounds (`docs/design-review-p3.md`), compact Ask window, tablet screen checkpoint p3b (all screens real content).
+- Running: Ask six cases via `tools/tablet-check.sh ask-cases` (window appears with app closed after reboot: confirmed).
+- Tablet kept awake for tests: restore `stay_on_while_plugged_in`=0 and `screen_off_timeout`=120000 when testing ends (originals in /data/local/tmp/rm_*_orig).
+- Release keystore: `~/.config/latch-release/release.jks` + `store.pass` (0600); GitHub secrets ROOTMGR_KEYSTORE(_PASSWORD) set.
 
 ## Next
 - Join build; tablet checkpoint with one announced reboot; HyperOS checklist; accessibility; then Phase 4 and G3.

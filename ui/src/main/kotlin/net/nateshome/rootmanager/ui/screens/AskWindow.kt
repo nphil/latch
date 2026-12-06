@@ -37,6 +37,7 @@ import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.traversalIndex
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import net.nateshome.rootmanager.ui.components.ActionButton
@@ -91,26 +92,26 @@ fun AskWindow(
 ) {
 	val colors = MaterialTheme.colorScheme
 	Surface(
-		modifier.widthIn(max = 560.dp).fillMaxWidth(),
+		modifier.widthIn(max = 400.dp).fillMaxWidth(),
 		shape = MaterialTheme.shapes.extraLarge,
 		color = colors.surfaceContainerHighest,
 		tonalElevation = 6.dp,
-		shadowElevation = 8.dp,
+		shadowElevation = 6.dp,
 		border = BorderStroke(1.dp, colors.outlineVariant)
 	) {
-		Column(Modifier.padding(Space.S7), verticalArrangement = Arrangement.spacedBy(Space.S6)) {
+		Column(Modifier.padding(Space.S6), verticalArrangement = Arrangement.spacedBy(Space.S4)) {
 			// TalkBack order: who is asking, then the countdown, Remember, and the buttons.
-			Column(Modifier.traversalSlot(0f), verticalArrangement = Arrangement.spacedBy(Space.S4)) {
+			Column(Modifier.traversalSlot(0f), verticalArrangement = Arrangement.spacedBy(Space.S2)) {
 				Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.S2)) {
 					if (brandMark != null) Box(Modifier.size(28.dp)) { brandMark() }
-					Text("Root request", Modifier.semantics { heading() }, style = MaterialTheme.typography.titleSmall, color = colors.onSurfaceVariant)
+					Text("Root request", Modifier.semantics { heading() }, style = MaterialTheme.typography.labelLarge, color = colors.onSurfaceVariant)
 				}
-				Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.S4)) {
+				Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.S3)) {
 					AppIconSlot(request)
 					Text(
 						request.appLabel,
 						Modifier.weight(1f).semantics { heading() },
-						style = MaterialTheme.typography.headlineMedium,
+						style = MaterialTheme.typography.titleMedium,
 						color = colors.onSurface,
 						maxLines = 2,
 						overflow = TextOverflow.Ellipsis
@@ -151,7 +152,7 @@ private fun Details(packageText: String) {
 			verticalAlignment = Alignment.CenterVertically,
 			horizontalArrangement = Arrangement.spacedBy(Space.S1)
 		) {
-			Text("Details", style = MaterialTheme.typography.titleSmall, color = colors.onSurfaceVariant)
+			Text("Details", style = MaterialTheme.typography.labelLarge, color = colors.onSurfaceVariant)
 			Icon(if (open) AppIcons.ChevronDown else AppIcons.ChevronRight, null, Modifier.size(18.dp), tint = colors.onSurfaceVariant)
 		}
 		if (open) {
@@ -189,11 +190,11 @@ private fun Details(packageText: String) {
 @Composable
 private fun AppIconSlot(request: AskRequest) {
 	if (request.icon != null) {
-		Image(request.icon, contentDescription = null, Modifier.size(64.dp))
+		Image(request.icon, contentDescription = null, Modifier.size(40.dp))
 	} else {
-		Surface(shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.primary, modifier = Modifier.size(64.dp)) {
+		Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.primary, modifier = Modifier.size(40.dp)) {
 			Box(contentAlignment = Alignment.Center) {
-				Icon(AppIcons.Modules, null, Modifier.size(32.dp), tint = MaterialTheme.colorScheme.onPrimary)
+				Icon(AppIcons.Modules, null, Modifier.size(22.dp), tint = MaterialTheme.colorScheme.onPrimary)
 			}
 		}
 	}
@@ -207,67 +208,71 @@ private fun AskingBody(
 	onChoice: (AskChoice) -> Unit
 ) {
 	val colors = MaterialTheme.colorScheme
-	Column(
+	Row(
 		Modifier.traversalSlot(1f).semantics(mergeDescendants = true) {
 			contentDescription = "Denies itself in ${phase.secondsLeft} seconds"
 		},
-		verticalArrangement = Arrangement.spacedBy(Space.S3)
+		verticalAlignment = Alignment.CenterVertically,
+		horizontalArrangement = Arrangement.spacedBy(Space.S3)
 	) {
-		Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.S2)) {
-			Icon(AppIcons.Clock, null, Modifier.size(24.dp), tint = colors.onSurfaceVariant)
-			Text("${phase.secondsLeft} s", style = MaterialTheme.typography.headlineMedium, color = colors.onSurface)
-		}
 		LinearProgressIndicator(
 			progress = { (phase.secondsLeft.coerceAtLeast(0).toFloat() / phase.totalSeconds).coerceIn(0f, 1f) },
-			modifier = Modifier.fillMaxWidth().heightIn(min = 8.dp),
+			modifier = Modifier.weight(1f),
 			trackColor = colors.outlineVariant,
 			gapSize = 0.dp,
 			drawStopIndicator = {}
 		)
+		Text("${phase.secondsLeft} s", style = MaterialTheme.typography.labelLarge, color = colors.onSurfaceVariant)
 	}
 	Row(
 		Modifier
 			.traversalSlot(2f)
 			.fillMaxWidth()
-			.heightIn(min = Space.Target)
+			.heightIn(min = Tokens.ButtonHeight)
 			.toggleable(value = remember, role = Role.Checkbox, onValueChange = onRememberChange),
 		verticalAlignment = Alignment.CenterVertically
 	) {
 		Checkbox(checked = remember, onCheckedChange = null, modifier = Modifier.padding(end = Space.S3))
-		Text("Remember", style = MaterialTheme.typography.titleMedium, color = colors.onSurface)
+		Text("Remember", style = MaterialTheme.typography.bodyLarge, color = colors.onSurface)
 	}
-	Column(Modifier.traversalSlot(3f), verticalArrangement = Arrangement.spacedBy(Space.S3)) {
-		ActionButton(
-			if (remember) "Always allow" else "Allow this time",
-			{ onChoice(if (remember) AskChoice.ALWAYS_ALLOW else AskChoice.ALLOW_10_MIN) },
-			Modifier.fillMaxWidth(), ActionStyle.Primary, AppIcons.Check, height = 60.dp
-		)
-		ActionButton(
-			if (remember) "Always deny" else "Deny this time",
-			{ onChoice(if (remember) AskChoice.ALWAYS_DENY else AskChoice.DENY) },
-			Modifier.fillMaxWidth(), ActionStyle.DangerTonal, AppIcons.Close, height = 60.dp
-		)
+	val allowLabel = if (remember) "Always allow" else "Allow this time"
+	val denyLabel = if (remember) "Always deny" else "Deny this time"
+	val allow = { onChoice(if (remember) AskChoice.ALWAYS_ALLOW else AskChoice.ALLOW_10_MIN) }
+	val deny = { onChoice(if (remember) AskChoice.ALWAYS_DENY else AskChoice.DENY) }
+	Box(Modifier.traversalSlot(3f)) {
+		if (LocalDensity.current.fontScale <= 1.3f) {
+			// Side by side while the labels fit on one line; stacked at large text.
+			EqualButtonRow(
+				{ m -> ActionButton(denyLabel, deny, m, ActionStyle.DangerTonal, AppIcons.Close) },
+				{ m -> ActionButton(allowLabel, allow, m, ActionStyle.Primary, AppIcons.Check, height = Tokens.ButtonHeight) }
+			)
+		} else {
+			Column(verticalArrangement = Arrangement.spacedBy(Space.S2)) {
+				ActionButton(allowLabel, allow, Modifier.fillMaxWidth(), ActionStyle.Primary, AppIcons.Check, height = Tokens.ButtonHeight)
+				ActionButton(denyLabel, deny, Modifier.fillMaxWidth(), ActionStyle.DangerTonal, AppIcons.Close)
+			}
+		}
 	}
 }
 
 @Composable
 private fun AllowedBody(request: AskRequest, phase: AskPhase.Allowed, onReopen: () -> Unit, onClose: () -> Unit) {
 	Row(Modifier.traversalSlot(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.S2)) {
-		Icon(AppIcons.Check, null, Modifier.size(24.dp), tint = MaterialTheme.status.ok)
+		Icon(AppIcons.Check, null, Modifier.size(20.dp), tint = MaterialTheme.status.ok)
 		Text(
 			if (phase.always) "Always allowed" else "Allowed this time",
-			style = MaterialTheme.typography.titleLarge,
+			style = MaterialTheme.typography.titleMedium,
 			color = MaterialTheme.colorScheme.onSurface
 		)
 	}
 	Column(Modifier.traversalSlot(2f)) {
 		if (phase.canReopen) {
 			EqualButtonRow(
-				{ m -> ActionButton("Reopen", onReopen, m, ActionStyle.Tonal, AppIcons.OpenOut, height = 60.dp) },
-				{ m -> ActionButton("Done", onClose, m, ActionStyle.Tonal, AppIcons.Check, height = 60.dp) }
+				{ m -> ActionButton("Reopen", onReopen, m, ActionStyle.Tonal, AppIcons.OpenOut, height = Tokens.ButtonHeight) },
+				{ m -> ActionButton("Done", onClose, m, ActionStyle.Tonal, AppIcons.Check, height = Tokens.ButtonHeight) }
 			)
 		} else {
-			ActionButton("Done", onClose, Modifier.fillMaxWidth(), ActionStyle.Tonal, AppIcons.Check, height = 60.dp)
+			ActionButton("Done", onClose, Modifier.fillMaxWidth(), ActionStyle.Tonal, AppIcons.Check, height = Tokens.ButtonHeight)
 		}
 	}
 }

@@ -51,7 +51,7 @@ Paths in the table are under `manager/src/main/kotlin/org/matrix/vector/manager/
 | VX-26 | Stop apps hiding their launcher icons | ui/screens/home/SystemStatusScreen.kt | none: gap | Xposed settings | screenshot | waiver: not built (needs Nitin waiver) |
 | VX-27 | Pin manager launcher shortcut, asked once | data/repository/LaunchShortcut.kt | none: gap | Xposed settings | unit | waiver: Latch is the manager; no separate shortcut |
 | VX-28 | Soft-reboot framework to apply scope changes | ui/screens/modules/ScopeViewModel.kt | none: gap | Engines | unit | ✓ |
-| VX-29 | Browse module repo mirrors in the Store tab | ui/screens/repo/RepoScreen.kt | none: gap | Not ported | screenshot | n/a (not ported) |
-| VX-30 | Module detail page; install and update from repo | ui/screens/repo/RepoDetailsScreen.kt | none: gap | Not ported | tablet | n/a (not ported) |
+| VX-29 | Browse module repo mirrors in the Store tab | ui/screens/repo/RepoScreen.kt | none: gap | Discover (Xposed tab) | screenshot | ✓ |
+| VX-30 | Module detail page; install and update from repo | ui/screens/repo/RepoDetailsScreen.kt | none: gap | Discover (Xposed tab) | tablet | ✓ |
 | VX-31 | Theme, language and floating-nav appearance | ui/screens/home/HomeAppearanceSheet.kt | none (UI-only) | Not ported | screenshot | n/a (not ported) |
 | VX-32 | Troubleshoot guide with one-tap bug report | ui/screens/report/TroubleshootScreen.kt | none: gap | Not ported | screenshot | n/a (not ported) |

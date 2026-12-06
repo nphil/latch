@@ -165,7 +165,7 @@ ask-cases)
     am force-stop "$PROBEPKG" || true
     am start -n "$PROBEPKG/.ProbeActivity" >/dev/null 2>&1
     sleep 2
-    tap_text "Run su -c id" || echo "$1: probe button not found" >> "$SUM"
+    tap_text "RUN SU -C ID" || echo "$1: probe button not found" >> "$SUM"
     sleep 3
     shot "$1-window"
     if has_text "Remember"; then echo "$1: ask window visible=yes" >> "$SUM"; else echo "$1: ask window visible=NO" >> "$SUM"; fi
@@ -204,7 +204,7 @@ after-reboot)
   echo "after reboot: row=[$(policy_row "$PUID")]" >> "$SUM"
   am force-stop "$PROBEPKG" || true
   am start -n "$PROBEPKG/.ProbeActivity" >/dev/null 2>&1; sleep 2
-  tap_text "Run su -c id" || true; sleep 3
+  tap_text "RUN SU -C ID" || true; sleep 3
   shot after-reboot-probe
   if has_text "Remember"; then echo "after reboot: Ask window appeared (grant did NOT survive)" >> "$SUM"; else echo "after reboot: no Ask window (grant survived)" >> "$SUM"; fi
   grep -o 'uid=[^"]*' "$W/ui.xml" | head -n1 >> "$SUM" || true
