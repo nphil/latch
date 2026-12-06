@@ -25,7 +25,6 @@ import net.nateshome.rootmanager.core.engine.WritePlan
 import net.nateshome.rootmanager.core.engine.RootEngine
 import net.nateshome.rootmanager.core.engine.MultiuserMode
 import net.nateshome.rootmanager.core.engine.SettingKey
-import net.nateshome.rootmanager.core.engine.SuAction
 import net.nateshome.rootmanager.core.engine.SuLogEntry
 import net.nateshome.rootmanager.core.engine.guarded
 import net.nateshome.rootmanager.core.engine.unsupported
@@ -38,6 +37,7 @@ import net.nateshome.rootmanager.core.shell.Quote
 import net.nateshome.rootmanager.core.shell.RootShell
 import net.nateshome.rootmanager.core.shell.ShellEvent
 import net.nateshome.rootmanager.core.shell.ShellResult
+import java.io.File
 import java.time.Clock
 import java.time.ZoneId
 
@@ -54,16 +54,17 @@ class MagiskEngine(
     private val shell: RootShell,
     private val clock: Clock = Clock.systemDefaultZone(),
     private val scripts: MagiskScripts? = null,
+    private val suLogDir: File? = null,
 ) : RootEngine {
     override val id = "magisk"
     override val displayName = "Magisk"
     override val capabilities: Set<Capability> = setOf(
         Capability.GRANTS, Capability.GRANT_EXPIRY, Capability.GRANT_RESTRICT,
-        Capability.SU_SETTINGS, Capability.SU_LOG, Capability.ENGINE_LOG, Capability.REFUSED_ATTEMPTS,
+        Capability.SU_SETTINGS, Capability.ENGINE_LOG, Capability.REFUSED_ATTEMPTS,
         Capability.DENYLIST, Capability.ZYGISK,
         Capability.MODULES, Capability.MODULE_ACTION, Capability.MODULE_INSTALL, Capability.SYSTEMLESS_HOSTS,
         Capability.REBOOT_SOFT, Capability.REBOOT_SAFE_MODE,
-    ) + if (scripts == null) emptySet() else setOf(
+    ) + (if (suLogDir == null) emptySet() else setOf(Capability.SU_LOG)) + if (scripts == null) emptySet() else setOf(
         Capability.INSTALL_PATCH, Capability.INSTALL_DIRECT, Capability.INSTALL_INACTIVE_SLOT,
         Capability.RESTORE_STOCK, Capability.UNINSTALL, Capability.FIX_ENVIRONMENT,
     )
@@ -300,44 +301,16 @@ class MagiskEngine(
     // Logs -----------------------------------------------------------------------------------
 
     /**
-     * Reads the su log the official Magisk app keeps (`sulogs.db`). Stock Magisk 31.1 only fills it
-     * when that app is installed. With no app (no database) or no `sqlite3` binary the history is not
-     * recorded at all: that is [OpError.Unavailable], not an empty list.
+     * Reads the su history the official Magisk app records, newest first (see [SuLogReader]).
+     * No app/database is [OpError.Unavailable]; a database that cannot be read is an error; neither
+     * is an empty list. Offered only when [suLogDir] (an app-private scratch folder) is given.
      */
     override suspend fun suLog(): Outcome<List<SuLogEntry>> = guarded(Capability.SU_LOG) {
-        val sql = "SELECT time,fromUid,fromPid,toUid,action,packageName,appName,context,gids,command " +
-            "FROM logs ORDER BY time DESC"
-        val r = shell.run("if [ -f $SU_LOG_DB ]; then sqlite3 -separator '|' $SU_LOG_DB ${Quote.arg(sql)}; else exit $EXIT_NO_LOG; fi")
-        if (r.exitCode == EXIT_NO_LOG || r.exitCode == EXIT_NOT_FOUND) return@guarded Outcome.err(OpError.Unavailable("Usage history"))
-        if (!r.isSuccess) return@guarded fail(r)
-        Outcome.ok(r.stdout.mapNotNull(::suLogRow))
+        SuLogReader(shell, suLogDir!!).read()
     }
 
-    override suspend fun clearSuLog(): Outcome<Unit> = guarded(Capability.SU_LOG) {
-        unitOf(shell.run("if [ -f $SU_LOG_DB ]; then sqlite3 $SU_LOG_DB ${Quote.arg("DELETE FROM logs")}; fi"))
-    }
-
-    private fun suLogRow(line: String): SuLogEntry? {
-        val f = line.split('|', limit = 10)
-        if (f.size < 10) return null
-        return SuLogEntry(
-            timeMillis = f[0].toLongOrNull() ?: return null,
-            fromUid = f[1].toIntOrNull() ?: return null,
-            fromPid = f[2].toIntOrNull() ?: return null,
-            toUid = f[3].toIntOrNull() ?: return null,
-            action = when (f[4].toIntOrNull() ?: return null) {
-                1 -> SuAction.DENY
-                2 -> SuAction.ALLOW
-                3 -> SuAction.RESTRICT
-                else -> SuAction.ASK
-            },
-            packageName = f[5],
-            appName = f[6],
-            seContext = f[7],
-            gids = f[8],
-            command = f[9],
-        )
-    }
+    /** The history belongs to the official app; we never write to its database. */
+    override suspend fun clearSuLog(): Outcome<Unit> = unsupported(Capability.SU_LOG)
 
     override suspend fun engineLog(): Outcome<List<LogLine>> = guarded(Capability.ENGINE_LOG) {
         val r = shell.run("cat $LOG_FILE_ARG")
@@ -492,8 +465,6 @@ class MagiskEngine(
     companion object {
         const val EXIT_UNSUPPORTED = 126
         const val EXIT_INVALID = 2
-        private const val EXIT_NO_LOG = 66
-        private const val EXIT_NOT_FOUND = 127
 
         private const val USER_RANGE = 100_000
         private const val FIRST_APPLICATION_UID = 10_000
@@ -503,7 +474,6 @@ class MagiskEngine(
         private const val BUSYBOX = "/data/adb/magisk/busybox"
         private const val LOG_FILE = "/cache/magisk.log"
         private const val LOG_FILE_ARG = "'$LOG_FILE'"
-        private const val SU_LOG_DB = "'/data/user_de/0/com.topjohnwu.magisk/databases/sulogs.db'"
         private const val HOSTS_PROP =
             "id=hosts\nname=Systemless Hosts\nversion=1.0\nversionCode=1\nauthor=Magisk\n" +
                 "description=Magisk app built-in systemless hosts module"

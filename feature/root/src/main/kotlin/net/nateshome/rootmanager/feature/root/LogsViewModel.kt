@@ -28,7 +28,9 @@ data class LogsState(
 	val su: List<SuLogEntry> = emptyList(),
 	val engine: List<LogLine> = emptyList(),
 	/** The superuser log is not recorded on this setup, which is not the same as an empty log. */
-	val suUnavailable: Boolean = false
+	val suUnavailable: Boolean = false,
+	/** The recorder exists but its history could not be read. */
+	val suError: Boolean = false
 ) {
 	val isEmpty: Boolean get() = if (tab == LogTab.SU) su.isEmpty() else engine.isEmpty()
 }
@@ -64,7 +66,7 @@ class LogsViewModel(
 					is Outcome.Ok -> Loadable.Ready(LogsState(tab, tabs, su = r.value))
 					is Outcome.Err ->
 						if (r.error is OpError.Unavailable) Loadable.Ready(LogsState(tab, tabs, suUnavailable = true))
-						else Loadable.Error(r.error.message)
+						else Loadable.Ready(LogsState(tab, tabs, suError = true))
 				}
 				LogTab.ENGINE -> when (val r = engine.engineLog()) {
 					is Outcome.Ok -> Loadable.Ready(LogsState(tab, tabs, engine = r.value))
@@ -98,9 +100,13 @@ class LogsViewModel(
 /** One engine log line as the engine writes it. */
 fun LogLine.format(): String = "$timestamp  $pid  $tid ${level.letter} $message"
 
-/** One superuser log row on a single line. */
-fun SuLogEntry.format(): String =
-	"${formatDateClock(timeMillis)} ${action.name} $packageName ($fromUid) $command" +
+/**
+ * One superuser log row on a single line. The command preview is for the screen only: exports and
+ * other copies leave it out because a command can carry credentials.
+ */
+fun SuLogEntry.format(withCommand: Boolean = false): String =
+	"${formatDateClock(timeMillis)} ${action.name} $packageName ($fromUid>$toUid pid $fromPid)" +
+		(if (withCommand && command.isNotBlank()) " $command" else "") +
 		(if (seContext.isNotBlank()) " $seContext" else "") + (if (gids.isNotBlank()) " gids=$gids" else "")
 
 internal fun logText(s: LogsState): String =

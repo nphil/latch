@@ -392,6 +392,21 @@ class ViewModelTests {
 		assertFalse(vm.l().suUnavailable)
 	}
 
+	@Test fun unreadableHistoryIsItsOwnState() {
+		val engine = FakeEngine()
+		engine.suLogUnreadable = true
+		val vm = logs(engine)
+		assertTrue(vm.l().suError)
+		assertFalse(vm.l().suUnavailable)
+	}
+
+	@Test fun rootListShowsLastAllowedUse() {
+		val engine = FakeEngine()
+		val vm = root(engine)
+		vm.sync()
+		assertTrue((vm.state.value as Loadable.Ready).value.lastUsed.containsKey(10350))
+	}
+
 	@Test fun logsHideTabsTheEngineLacks() {
 		val engine = FakeEngine(capabilities = setOf(Capability.ENGINE_LOG))
 		val vm = logs(engine)

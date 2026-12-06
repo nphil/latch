@@ -37,7 +37,8 @@ fun LogsScreen(state: Loadable<LogsState>, modifier: Modifier = Modifier, action
 			ScreenHeader("Logs", onBack = actions.onBack, actions = {
 				if (!s.isEmpty) {
 					HeaderAction(AppIcons.Download, "Save log", actions.onSave)
-					HeaderAction(AppIcons.Trash, "Clear log", actions.onClear)
+					// The history belongs to the official app; we only read it.
+					if (s.tab != LogTab.SU) HeaderAction(AppIcons.Trash, "Clear log", actions.onClear)
 				}
 			})
 			if (s.tabs.size > 1) {
@@ -46,12 +47,16 @@ fun LogsScreen(state: Loadable<LogsState>, modifier: Modifier = Modifier, action
 			if (s.tabs.isEmpty()) {
 				EmptyState("No logs", icon = AppIcons.Clock)
 			} else if (s.tab == LogTab.SU && s.suUnavailable) {
-				EmptyState("Usage history isn't recorded on this setup", icon = AppIcons.Info)
+				EmptyState("Recorder not installed", icon = AppIcons.Info)
+			} else if (s.tab == LogTab.SU && s.suError) {
+				EmptyState("History could not be read", icon = AppIcons.Info, actionLabel = "Try again", onAction = actions.onRefresh)
+			} else if (s.tab == LogTab.SU && s.isEmpty) {
+				EmptyState("No recorded requests", icon = AppIcons.Clock)
 			} else if (s.isEmpty) {
 				EmptyState("Log is empty", icon = AppIcons.Clock)
 			} else {
 				ConsoleView(
-					if (s.tab == LogTab.SU) s.su.map { (if (it.action == SuAction.DENY) "! " else "") + it.format() }
+					if (s.tab == LogTab.SU) s.su.map { (if (it.action == SuAction.DENY) "! " else "") + it.format(withCommand = true) }
 					else s.engine.map { (when (it.level) { LogLevel.ERROR, LogLevel.FATAL -> "E/"; LogLevel.WARN -> "W/"; else -> "" }) + it.format() },
 					Modifier.weight(1f).fillMaxWidth(), followTail = s.tab == LogTab.ENGINE
 				)

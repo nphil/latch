@@ -17,6 +17,14 @@ fun formatRemaining(seconds: Long): String = when {
 	else -> "${seconds / 86_400} d"
 }
 
+/** "just now", "5 min ago", "3 h ago", "2 d ago": how long ago something happened. */
+fun formatAgo(secondsAgo: Long): String = when {
+	secondsAgo < 60 -> "just now"
+	secondsAgo < 3600 -> "${secondsAgo / 60} min ago"
+	secondsAgo < 86_400 -> "${secondsAgo / 3600} h ago"
+	else -> "${secondsAgo / 86_400} d ago"
+}
+
 private val clock = DateTimeFormatter.ofPattern("HH:mm")
 private val dateClock = DateTimeFormatter.ofPattern("MM-dd HH:mm")
 

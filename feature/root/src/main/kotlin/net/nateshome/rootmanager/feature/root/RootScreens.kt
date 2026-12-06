@@ -167,7 +167,8 @@ private fun RootList(data: RootData, selected: Int?, actions: RootActions, onOpe
 		items(data.rows, key = { it.uid }) { row ->
 			AppRow(
 				title = row.label,
-				subtitle = row.packageName,
+				subtitle = data.lastUsed[row.uid]
+					?.let { "${row.packageName} · Last used ${formatAgo(data.nowSeconds - it / 1000)}" } ?: row.packageName,
 				badges = row.badges(data.nowSeconds),
 				selected = row.uid == selected,
 				onClick = { onOpen(row.uid) },

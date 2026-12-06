@@ -36,7 +36,9 @@ data class RootData(
 	val rows: List<RootRow>,
 	val refused: List<RefusedRow> = emptyList(),
 	val capabilities: Set<Capability> = Capability.entries.toSet(),
-	val nowSeconds: Long = 0
+	val nowSeconds: Long = 0,
+	/** Newest recorded allowed use per uid, in epoch milliseconds. Empty when no history exists. */
+	val lastUsed: Map<Int, Long> = emptyMap()
 )
 
 /** Expiry choices offered on a grant, in seconds. 0 = no expiry. */
@@ -113,8 +115,9 @@ class RootViewModel(
 				return@launch
 			}
 			known = apps.load()
+			val used = lastUsed()
 			when (val r = engine.grants()) {
-				is net.nateshome.rootmanager.core.Outcome.Ok -> _state.value = Loadable.Ready(build(r.value))
+				is net.nateshome.rootmanager.core.Outcome.Ok -> _state.value = Loadable.Ready(build(r.value, used))
 				is net.nateshome.rootmanager.core.Outcome.Err -> _state.value = Loadable.Error(r.error.message)
 			}
 		}
@@ -125,12 +128,22 @@ class RootViewModel(
 			?: packages.firstNotNullOfOrNull { p -> known.firstOrNull { it.packageName == p }?.label }
 			?: packages.firstOrNull() ?: "uid $uid"
 
-	private fun build(grants: List<Grant>) = RootData(
+	/** Newest allowed request per uid from the recorded history; any read problem just means no times. */
+	private suspend fun lastUsed(): Map<Int, Long> {
+		if (!engine.supports(Capability.SU_LOG)) return emptyMap()
+		val log = (engine.suLog() as? net.nateshome.rootmanager.core.Outcome.Ok)?.value ?: return emptyMap()
+		val out = HashMap<Int, Long>()
+		for (e in log) if (e.action == net.nateshome.rootmanager.core.engine.SuAction.ALLOW) out.merge(e.fromUid, e.timeMillis, ::maxOf)
+		return out
+	}
+
+	private fun build(grants: List<Grant>, used: Map<Int, Long> = emptyMap()) = RootData(
 		rows = grants.filter { it.policy != Policy.QUERY }.map { RootRow(it, labelFor(it.uid, it.packages)) }
 			.sortedWith(compareByDescending<RootRow> { it.grant.isAllowed }.thenBy { it.label.lowercase() }),
 		refused = refusedRows(),
 		capabilities = engine.capabilities,
-		nowSeconds = now() / 1000
+		nowSeconds = now() / 1000,
+		lastUsed = used
 	)
 
 	private fun refusedRows() = refused.value.map { (uid, t) -> RefusedRow(uid, labelFor(uid), t) }

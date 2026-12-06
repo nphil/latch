@@ -219,8 +219,12 @@ class FakeEngine(
     /** When set, [suLog] reports that no usage history is recorded (the official app's database is absent). */
     @Volatile var suLogUnavailable: Boolean = false
 
+    /** When set, [suLog] fails as if the recorder's history could not be read. */
+    @Volatile var suLogUnreadable: Boolean = false
+
     override suspend fun suLog(): Outcome<List<SuLogEntry>> = guarded(Capability.SU_LOG) {
-        if (suLogUnavailable) Outcome.err(OpError.Unavailable("Usage history")) else synchronized(lock) { Outcome.ok(suLog) }
+        if (suLogUnavailable) Outcome.err(OpError.Unavailable("Recorder"))
+        else if (suLogUnreadable) Outcome.err(OpError.CommandFailed(1, "History could not be read")) else synchronized(lock) { Outcome.ok(suLog) }
     }
 
     override suspend fun clearSuLog(): Outcome<Unit> = guarded(Capability.SU_LOG) {

@@ -446,40 +446,6 @@ class MagiskEngineTest {
         assertEquals(listOf(cmd), shell.commands)
     }
 
-    private val suLogCmd = "if [ -f '/data/user_de/0/com.topjohnwu.magisk/databases/sulogs.db' ]; then sqlite3 -separator '|' " +
-        "'/data/user_de/0/com.topjohnwu.magisk/databases/sulogs.db' " +
-        "'SELECT time,fromUid,fromPid,toUid,action,packageName,appName,context,gids,command FROM logs ORDER BY time DESC'; else exit 66; fi"
-
-    @Test fun suLogRowsMapActionsAndKeepPipesInCommand() = runBlocking {
-        shell.reply(
-            suLogCmd,
-            "1765000000000|1010357|4242|0|2|com.example.app10357|App|u:r:magisk:s0|1065,3003|sh -c 'a|b'\n" +
-                "1764999000000|10300|77|0|1|com.example.x|X|u:r:su:s0||id\n" +
-                "1764998000000|10301|78|0|3|com.example.y|Y|ctx|0|id\n" +
-                "1764997000000|10302|79|0|0|com.example.z|Z|ctx|0|id\n" +
-                "truncated|row\n" +
-                "x|1|2|3|2|p|a|c|g|cmd\n",
-        )
-        val rows = engine.suLog().ok()
-        assertEquals(4, rows.size)
-        assertEquals(1010357, rows[0].fromUid)
-        assertEquals(SuAction.ALLOW, rows[0].action)
-        assertEquals("sh -c 'a|b'", rows[0].command)
-        assertEquals("1065,3003", rows[0].gids)
-        assertEquals(listOf(SuAction.ALLOW, SuAction.DENY, SuAction.RESTRICT, SuAction.ASK), rows.map { it.action })
-    }
-
-    @Test fun suLogWithoutDatabaseOrSqliteIsUnavailableNotEmpty() = runBlocking {
-        shell.reply(suLogCmd, "", exitCode = 66) // no sulogs.db: the official app is gone
-        assertEquals(OpError.Unavailable("Usage history"), engine.suLog().err())
-        shell.reply(suLogCmd, "", exitCode = 127, stderr = "sqlite3: not found")
-        assertEquals(OpError.Unavailable("Usage history"), engine.suLog().err())
-        shell.reply(suLogCmd, "") // database present, no rows: a genuinely empty log
-        assertEquals(emptyList<Any>(), engine.suLog().ok())
-        shell.reply(suLogCmd, "", exitCode = 1, stderr = "database is locked")
-        assertEquals(OpError.CommandFailed(1, "database is locked"), engine.suLog().err())
-    }
-
     // ---- refused attempts (D3) ----
 
     @Test fun refusedAttemptsAreParsedFromTheFollowedLog() = runBlocking {

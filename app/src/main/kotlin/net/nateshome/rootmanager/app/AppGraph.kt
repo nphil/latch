@@ -126,7 +126,8 @@ class AppGraph(private val app: Application, val demo: Boolean = false) : AskHos
 			shell,
 			File(app.filesDir, "magisk"),
 			Build.SUPPORTED_ABIS.toList()
-		)
+		),
+		suLogDir = File(app.cacheDir, "sulog").also { it.deleteRecursively(); it.mkdirs() }
 	)
 	private val denySync = DenySyncEngine(rawEngine, shell)
 	private val rawFramework: XposedFramework = if (demo) FakeFramework() else VectorFramework(shell)
