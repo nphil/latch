@@ -33,8 +33,13 @@ class MainActivity : FragmentActivity() {
 		pickers = Pickers(this)
 		graph.pickers = pickers
 		if (savedInstanceState == null) follow(intent)
-		lifecycleScope.launch { graph.syncHelper() }
-		lifecycleScope.launch { repeatOnLifecycle(Lifecycle.State.STARTED) { graph.refreshUpdatesWhileOpen() } }
+		// Every start, not just creation: root is often granted while the app is already open.
+		lifecycleScope.launch {
+			repeatOnLifecycle(Lifecycle.State.STARTED) {
+				graph.syncHelper()
+				graph.refreshUpdatesWhileOpen()
+			}
+		}
 		setContent {
 			val settings by graph.settings.flow.collectAsState(AppSettings())
 			AppTheme(ThemeMode.valueOf(settings.themeMode.name), settings.dynamicColor) { AppRoot(graph) }

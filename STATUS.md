@@ -1,21 +1,23 @@
 # Latch status
 
-Updated 2026-12-06 01:45 EST. Resume point: **Phase 5 trial**. v0.1.0 released (G3 granted 01:22). Collect Nitin's feedback here; fix in batches; one release per batch (G3 each).
+Updated 2026-12-06 17:35 EST. Resume point: **Phase 6 done; trial continues (Phase 5 loop)**. Next release (v0.1.1, needs G3) carries the helper-sync fix below.
 
 ## Done
 - G1 granted; Phase 0 (refs, scaffold, fixtures, parity maps).
 - Phase 1 + G2: icon A; look approved with changes (one-row Install/Browse, simplicity, glyphs, Material You). Rules in `ui/DESIGN.md`.
 - Phase 2: all slices S1-S10 built; full build, unit tests, lint, brand check green (commit a520532). Parity status column in `docs/parity/*`.
 
-## In flight (Phase 3, nearly done)
-- Done tonight from Nitin's hand-testing: selection-on-scroll bug, Xposed tab merged into Modules+Engines, Vector update/repair, flat M3 (no gradient), Discover same panes per tab, screen motion, overlay check removed, UX consistency round (`docs/ux-review-p3.md`, Words in `ui/DESIGN.md`). CI green.
-- Tablet sharing: coordinate with chat "HyperTweaks Batch Runbook" before any tablet action; announce installs to Nitin (install closes the app).
-- Open: Nitin's split-screen check and helper-alive-after-a-day.
+## Switch-over (G4, 2026-12-06 17:25)
+- Removed on the tablet: Magisk app, MMRL, WebUI X. Magisk engine 31.1 untouched. Undo: `Download/Magisk-v31.1.apk` (sha256 89cefac0...c6e7).
+- Checked after: Termux `su -c id` = root; Latch (release, uid 10361) has its grant; helper running with ask.conf `app=net.nateshome.rootmanager`; Root and Modules screens load real data. Six Ask cases last passed on the debug build (same code); not re-run on the release (Play Protect blocked the probe reinstall; Nitin dismissed it).
+- Fixed in code (unreleased): helper ask.conf now re-synced on every app start (was only onCreate, so it kept pointing at the removed debug build until a restart).
+- Nitin did NOT accept the parity gaps: build WebUI X extras (MM-55, MM-65..MM-70, MM-72) and VX-26 (stop apps hiding launcher icons) as the next feature batch.
+- Latch added to the design-language adoption ledger.
 
 ## Next
 - Join build; tablet checkpoint with one announced reboot; HyperOS checklist; accessibility; then Phase 4 and G3.
 
-## Waivers to put to Nitin (at G4 at the latest)
+## Backlog (Nitin declined waivers at G4)
 - WebUI X extras not built: MM-55, MM-65..MM-70, MM-72. VX-26 (stop apps hiding icons) not built. MG-51 custom channel URL not offered (D4).
 
 ## Decisions

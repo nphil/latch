@@ -63,12 +63,12 @@ fi
 
 # ---- remote script (runs as root) ----
 {
-  printf 'MODE=%q\nINSTALL=%q\nREBOOT=%q\n' "$MODE" "$INSTALL" "$REBOOT"
+  printf 'MODE=%q\nINSTALL=%q\nREBOOT=%q\nAPPPKG=%q\n' "$MODE" "$INSTALL" "$REBOOT" "${APPPKG:-net.nateshome.rootmanager}"
   cat <<'REMOTE_EOF'
 IN=$1
 W=/data/local/tmp/rmcheck
 OUT=$W/out
-APPPKG=${APPPKG:-net.nateshome.rootmanager.debug}   # debug builds carry the .debug suffix
+# APPPKG comes from the local side: net.nateshome.rootmanager (release) or APPPKG=net.nateshome.rootmanager.debug
 PROBEPKG=net.nateshome.rootmanager.probe
 say() { echo "[tablet-check] $*" >&2; }
 write_note() { echo "[tablet-check] WRITE: $*" >&2; }
