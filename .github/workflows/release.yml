@@ -48,7 +48,7 @@ jobs:
           [ -s "$RUNNER_TEMP/release.jks" ] || { echo "::error::ROOTMGR_KEYSTORE decoded to an empty file"; exit 1; }
       - run: tools/check-brand.sh
       - name: Unit tests
-        run: ./gradlew --no-daemon testReleaseUnitTest
+        run: ./gradlew --no-daemon testDebugUnitTest
       - name: Build release APK
         env:
           ROOTMGR_KEYSTORE: ${{ runner.temp }}/release.jks
