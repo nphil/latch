@@ -1,6 +1,6 @@
 # Latch status
 
-Updated 2026-12-06 18:25 EST. Resume point: **Phase 5 trial**. v0.1.1 (security) out; v0.1.2 (root-use history) approved and releasing.
+Updated 2026-12-06 18:55 EST. Resume point: **Phase 5 trial**. v0.1.3 out (ADB via Ask, helper 1.2). Next: after Nitin updates + reinstalls helper + restarts, simulate `su 2000 -c "su -c id"` and confirm the Ask window + history label.
 
 ## Done
 - G1 granted; Phase 0 (refs, scaffold, fixtures, parity maps).
