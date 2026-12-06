@@ -1,0 +1,1 @@
+ disable=no remove=no update=no skip_mount=no action.sh=yes service.sh=yes webroot=yes

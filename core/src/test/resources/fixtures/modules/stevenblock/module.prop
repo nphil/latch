@@ -1,0 +1,7 @@
+id=stevenblock
+name=StevenBlock
+version=v2.0
+versionCode=2000
+author=mikropsoft
+description=🛡️ 🟢 Active • hBlock + 1 add-on • 495,870 domains blocked
+updateJson=https://raw.githubusercontent.com/mikropsoft/StevenBlock/main/update.json

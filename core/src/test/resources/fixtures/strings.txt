@@ -1,0 +1,1 @@
+# magisk --sqlite SELECT * FROM strings: (empty table)

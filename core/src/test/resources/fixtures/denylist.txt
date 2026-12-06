@@ -1,0 +1,3 @@
+# magisk --denylist status: Denylist is not enforced
+# magisk --denylist ls: (empty)
+# magisk --sqlite SELECT * FROM denylist: (empty table)

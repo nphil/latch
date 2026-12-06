@@ -1,0 +1,2 @@
+-keepattributes *Annotation*, InnerClasses
+-keep,includedescriptorclasses class net.nateshome.rootmanager.**$$serializer { *; }

@@ -1,0 +1,6 @@
+id=qs_icon_fix
+name=QS Icon Fix (Extra dim, Mic access)
+version=1.0
+versionCode=1
+author=Cody for Nitin
+description=Redraws the Extra dim and Mic access Quick Settings icons in HyperOS style. Resource overlay only; remove the module to revert.

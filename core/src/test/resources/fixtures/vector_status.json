@@ -1,0 +1,11 @@
+{
+  "data": {
+    "Framework Version": "2.2",
+    "Version Code": 3080,
+    "API Version": 102,
+    "Enabled Modules": 6,
+    "Status Notification": true
+  },
+  "isFdAttached": false,
+  "success": true
+}

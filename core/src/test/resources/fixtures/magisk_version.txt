@@ -1,0 +1,4 @@
+magisk -v: 31.1:MAGISK:R
+magisk -V: 31100
+magisk -c: 31.1:MAGISK:R (31100)
+magisk --path: /debug_ramdisk

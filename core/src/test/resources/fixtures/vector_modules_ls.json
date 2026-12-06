@@ -1,0 +1,46 @@
+{
+  "data": [
+    {
+      "PACKAGE": "com.example.app1",
+      "UID": 10291,
+      "STATUS": "disabled"
+    },
+    {
+      "PACKAGE": "com.example.app2",
+      "UID": 10317,
+      "STATUS": "enabled"
+    },
+    {
+      "PACKAGE": "com.example.app3",
+      "UID": 10330,
+      "STATUS": "enabled"
+    },
+    {
+      "PACKAGE": "com.example.app4",
+      "UID": 10292,
+      "STATUS": "enabled"
+    },
+    {
+      "PACKAGE": "com.example.app5",
+      "UID": 10300,
+      "STATUS": "enabled"
+    },
+    {
+      "PACKAGE": "com.example.app6",
+      "UID": 10332,
+      "STATUS": "enabled"
+    },
+    {
+      "PACKAGE": "com.example.app7",
+      "UID": 10356,
+      "STATUS": "disabled"
+    },
+    {
+      "PACKAGE": "com.example.app8",
+      "UID": 10357,
+      "STATUS": "enabled"
+    }
+  ],
+  "isFdAttached": false,
+  "success": true
+}

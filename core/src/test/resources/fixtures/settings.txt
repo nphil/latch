@@ -1,0 +1,2 @@
+key=zygisk|value=1
+key=bootloop|value=0

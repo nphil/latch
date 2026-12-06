@@ -1,0 +1,38 @@
+03-11 17:44:58.488  1574  1574 I : Magisk 31.1(31100) daemon started
+03-11 17:44:58.490  1574  1574 I : * Device API level: 36
+03-11 17:44:58.589  1574  1596 I : ** post-fs-data mode running
+03-11 17:44:58.600  1574  1596 I : * Initializing Magisk environment
+03-11 17:44:58.615  1574  1596 I : * Running post-fs-data.d scripts
+03-11 17:44:58.616  1574  1596 I : * Running module post-fs-data scripts
+03-11 17:44:58.617  1600  1600 I : AshLooper: exec [post-fs-data.sh]
+03-11 17:44:58.832  1600  1600 I : droidspaces: exec [post-fs-data.sh]
+03-11 17:44:58.843  1574  1596 I : nano-ndk: loading module files
+03-11 17:44:58.843  1574  1596 I : stevenblock: loading module files
+03-11 17:44:58.843  1574  1596 I : encore: loading module files
+12-05 15:34:53.035  1574  1596 I : ** late_start service mode running
+12-05 15:34:53.035  1574  1596 I : * Running service.d scripts
+12-05 15:34:53.036  1574  1596 I : service.d: exec [.encore_cleanup.sh]
+12-05 15:34:53.038  1574  1596 I : * Running module service scripts
+12-05 15:34:53.038  1574  1596 I : zygisk_vector: exec [service.sh]
+12-05 15:34:53.040  1574  1596 I : AshLooper: exec [service.sh]
+12-05 15:34:53.042  1574  1596 I : stevenblock: exec [service.sh]
+12-05 15:34:53.044  1574  1596 I : encore: exec [service.sh]
+12-05 15:34:53.044  1574  1596 I : droidspaces: exec [service.sh]
+12-05 15:34:53.947  1574  1596 I : denylist: initializing internal data structures
+12-05 15:35:03.256  1574  1596 I : ** boot-complete triggered
+12-05 15:35:03.264  1574  1596 I : * Found preinit dir: /metadata/watchdog/magisk
+12-05 15:35:04.073  1574  1596 W : su: request rejected (10357)
+12-05 15:47:58.100  1574  8102 W : su: request rejected (10357)
+12-05 15:47:58.155  1574  1596 W : su: request rejected (10357)
+12-05 15:47:58.188  1574  8102 W : su: request rejected (10357)
+12-05 15:47:58.196  1574  1596 W : su: request rejected (10357)
+12-05 15:48:00.470  1574  8102 W : su: request rejected (10357)
+12-05 15:48:00.484  1574  1596 W : su: request rejected (10357)
+12-05 15:49:13.206  1574  8102 W : su: request rejected (10357)
+12-05 15:49:14.416  1574  1596 W : su: request rejected (10357)
+12-05 15:49:14.417  1574  8102 W : su: request rejected (10357)
+12-05 15:49:14.418  1574  1596 W : su: request rejected (10357)
+12-05 15:49:14.419  1574  8102 W : su: request rejected (10357)
+12-05 16:06:20.943  1574  1596 W : su: request rejected (10357)
+12-05 16:06:40.193  1574  8102 W : su: request rejected (10357)
+12-05 16:06:55.473  1574  1596 W : su: request rejected (10357)

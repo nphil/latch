@@ -1,0 +1,54 @@
+{
+  "data": [
+    {
+      "APP_PACKAGE": "com.android.camera",
+      "USER_ID": 0
+    },
+    {
+      "APP_PACKAGE": "com.android.externalstorage",
+      "USER_ID": 0
+    },
+    {
+      "APP_PACKAGE": "com.android.htmlviewer",
+      "USER_ID": 0
+    },
+    {
+      "APP_PACKAGE": "com.android.incallui",
+      "USER_ID": 0
+    },
+    {
+      "APP_PACKAGE": "com.android.phone",
+      "USER_ID": 0
+    },
+    {
+      "APP_PACKAGE": "com.android.providers.downloads",
+      "USER_ID": 0
+    },
+    {
+      "APP_PACKAGE": "com.android.providers.downloads.ui",
+      "USER_ID": 0
+    },
+    {
+      "APP_PACKAGE": "com.android.server.telecom",
+      "USER_ID": 0
+    },
+    {
+      "APP_PACKAGE": "com.android.settings",
+      "USER_ID": 0
+    },
+    {
+      "APP_PACKAGE": "com.android.soundrecorder",
+      "USER_ID": 0
+    },
+    {
+      "APP_PACKAGE": "com.android.systemui",
+      "USER_ID": 0
+    },
+    {
+      "APP_PACKAGE": "com.android.thememanager",
+      "USER_ID": 0
+    }
+  ],
+  "isFdAttached": false,
+  "success": true
+}
