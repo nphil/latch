@@ -3,7 +3,6 @@
 package net.nateshome.rootmanager.feature.discover
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -19,10 +18,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
@@ -38,10 +35,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import net.nateshome.rootmanager.ui.components.Banner
+import net.nateshome.rootmanager.ui.components.BannerKind
+import net.nateshome.rootmanager.ui.components.ChipOption
 import net.nateshome.rootmanager.ui.components.EmptyState
-import net.nateshome.rootmanager.ui.components.ScreenTitle
+import net.nateshome.rootmanager.ui.components.FilterChipRow
 import net.nateshome.rootmanager.ui.components.Space
-import net.nateshome.rootmanager.ui.components.StaleBanner
 import net.nateshome.rootmanager.ui.components.StatusKind
 import net.nateshome.rootmanager.ui.components.StatusPill
 import net.nateshome.rootmanager.ui.components.shortVersion
@@ -57,6 +56,7 @@ internal fun BrowseScreen(
 	page: ModulePageUi?,
 	actions: DiscoverActions,
 	onGoRepos: () -> Unit,
+	header: @Composable () -> Unit,
 	modifier: Modifier = Modifier
 ) {
 	BoxWithConstraints(modifier.fillMaxSize()) {
@@ -64,10 +64,13 @@ internal fun BrowseScreen(
 		BackHandler(enabled = page != null && !wide) { actions.onOpen(null) }
 		if (wide) {
 			Row(Modifier.fillMaxSize()) {
-				BrowseList(ui, actions, onGoRepos, Modifier.width(this@BoxWithConstraints.maxWidth * 0.42f).fillMaxHeight())
+				Column(Modifier.width(this@BoxWithConstraints.maxWidth * 0.42f).fillMaxHeight()) {
+					header()
+					BrowseList(ui, actions, onGoRepos, Modifier.weight(1f).fillMaxWidth())
+				}
 				Box(Modifier.weight(1f).fillMaxHeight()) {
 					if (page == null) {
-						EmptyState("Pick a module", "", Modifier.fillMaxWidth().padding(top = Space.S8), icon = AppIcons.Discover)
+						EmptyState("Pick a module", modifier = Modifier.fillMaxSize(), icon = AppIcons.Discover)
 					} else {
 						ModulePage(page, actions, onBack = null)
 					}
@@ -76,7 +79,10 @@ internal fun BrowseScreen(
 		} else if (page != null) {
 			ModulePage(page, actions, onBack = { actions.onOpen(null) })
 		} else {
-			BrowseList(ui, actions, onGoRepos, Modifier.fillMaxSize())
+			Column(Modifier.fillMaxSize()) {
+				header()
+				BrowseList(ui, actions, onGoRepos, Modifier.weight(1f).fillMaxWidth())
+			}
 		}
 	}
 }
@@ -84,29 +90,23 @@ internal fun BrowseScreen(
 @Composable
 private fun BrowseList(ui: BrowseUi, actions: DiscoverActions, onGoRepos: () -> Unit, modifier: Modifier = Modifier) {
 	LazyColumn(modifier, contentPadding = PaddingValues(Space.S4), verticalArrangement = Arrangement.spacedBy(Space.S3)) {
-		item {
-			ScreenTitle(
-				"Browse",
-				summary = if (ui.hasRepos) "${ui.entries.size} of ${ui.total}" else null,
-				trailing = {
-					Row {
-						GlyphButton(AppIcons.Refresh, "Refresh", { actions.onRefresh(true) })
-						ViewMenu(ui.prefs, actions)
-					}
-				}
-			)
-		}
 		if (ui.refreshing) item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
 		item { SearchField(ui.query, actions.onQuery) }
 		if (ui.repoChoices.size > 1) item { RepoChips(ui, actions) }
-		if (ui.staleAge != null) item { StaleBanner(ui.staleAge, onRefresh = { actions.onRefresh(true) }) }
-		if (ui.failedRepos > 0 && !ui.refreshing) item { Banner(if (ui.failedRepos == 1) "1 repository could not be loaded" else "${ui.failedRepos} repositories could not be loaded", StatusKind.Warn) }
+		// One status row for "old data" and "a repository failed", never two stacked.
+		val notes = listOfNotNull(
+			ui.staleAge?.let { "Updated $it" },
+			ui.failedRepos.takeIf { it > 0 && !ui.refreshing }?.let { if (it == 1) "1 repository failed" else "$it repositories failed" }
+		)
+		if (notes.isNotEmpty()) {
+			item { Banner(notes.joinToString(" · "), kind = BannerKind.Caution, glyph = AppIcons.Clock, actionLabel = "Refresh", onAction = { actions.onRefresh(true) }) }
+		}
 		if (!ui.hasRepos) {
 			item {
-				EmptyState("No repositories", "Add one to see its modules.", icon = Glyphs.Repo, actionLabel = "Add a repository", onAction = onGoRepos)
+				EmptyState("No repositories", icon = Glyphs.Repo, actionLabel = "Add a repository", onAction = onGoRepos)
 			}
 		} else if (ui.entries.isEmpty() && !ui.refreshing) {
-			item { EmptyState("Nothing found", if (ui.query.isBlank()) "These repositories list no modules." else "Try another word.", icon = AppIcons.Discover) }
+			item { EmptyState("Nothing found", icon = AppIcons.Discover) }
 		}
 		items(ui.entries, key = { it.repoUrl + "|" + it.id }) { e ->
 			DiscoverRow(e, ui.prefs, selected = e.id == ui.selectedId, onClick = { actions.onOpen(e.id) })
@@ -127,22 +127,16 @@ private fun SearchField(value: String, onChange: (String) -> Unit) {
 
 @Composable
 private fun RepoChips(ui: BrowseUi, actions: DiscoverActions) {
-	Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(Space.S2)) {
-		FilterChip(
-			selected = ui.repoFilter == null, onClick = { actions.onRepoFilter(null) },
-			label = { Text("All", maxLines = 1) }, leadingIcon = { Icon(Glyphs.Repo, null, Modifier.size(18.dp)) }
-		)
-		for (r in ui.repoChoices) {
-			FilterChip(
-				selected = ui.repoFilter == r.url, onClick = { actions.onRepoFilter(r.url) },
-				label = { Text(r.title, maxLines = 1, overflow = TextOverflow.Ellipsis) }
-			)
-		}
-	}
+	val all = "\u0000all"
+	FilterChipRow(
+		listOf(ChipOption(all, "All", Glyphs.Repo)) + ui.repoChoices.map { ChipOption(it.url, it.title) },
+		setOf(ui.repoFilter ?: all),
+		{ id -> actions.onRepoFilter(if (id == all) null else id) }
+	)
 }
 
 @Composable
-private fun ViewMenu(prefs: ViewPrefs, actions: DiscoverActions) {
+internal fun ViewMenu(prefs: ViewPrefs, actions: DiscoverActions) {
 	var open by remember { mutableStateOf(false) }
 	Box {
 		GlyphButton(Glyphs.Sort, "Sort and view", { open = true })
@@ -196,7 +190,7 @@ internal fun DiscoverRow(entry: CatalogEntry, prefs: ViewPrefs, selected: Boolea
 						if (prefs.showVerified && m.isVerified) Icon(Glyphs.Verified, "Verified", Modifier.size(18.dp), tint = colors.primary)
 					}
 					Text(
-						listOf(shortVersion(m.latestVersion?.version ?: m.version), m.author).filter { it.isNotBlank() }.joinToString(" · "),
+						listOf(shortVersion(m.latestVersion?.version ?: m.version), m.author, if (prefs.detailed && prefs.showLicense && m.hasLicense) m.license.orEmpty() else "").filter { it.isNotBlank() }.joinToString(" · "),
 						style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis
 					)
 					if (prefs.detailed && !m.description.isNullOrBlank()) {
@@ -204,10 +198,7 @@ internal fun DiscoverRow(entry: CatalogEntry, prefs: ViewPrefs, selected: Boolea
 					}
 					val facts = rowFacts(entry, prefs)
 					if (facts.isNotEmpty()) {
-						androidx.compose.foundation.layout.FlowRow(
-							Modifier.fillMaxWidth().padding(top = Space.S1),
-							horizontalArrangement = Arrangement.spacedBy(Space.S2), verticalArrangement = Arrangement.spacedBy(Space.S2)
-						) {
+						Row(Modifier.padding(top = Space.S1), horizontalArrangement = Arrangement.spacedBy(Space.S2)) {
 							facts.forEach { StatusPill(it.kind, it.label, glyph = it.glyph ?: it.kind.glyph, labelVisible = !it.glyphOnly) }
 						}
 					}
@@ -224,10 +215,6 @@ private fun rowFacts(e: CatalogEntry, prefs: ViewPrefs): List<Fact> = buildList 
 	if (e.hasUpdate) add(Fact(StatusKind.Info, "Update " + shortVersion(e.module.latestVersion?.version.orEmpty()), AppIcons.Download))
 	else if (e.isInstalled) add(Fact(StatusKind.Ok, "Installed", AppIcons.Check, glyphOnly = true))
 	if (e.module.antifeatures.isNotEmpty()) add(Fact(StatusKind.Warn, "${e.module.antifeatures.size} anti-features", AppIcons.Warning, glyphOnly = true))
-	if (prefs.detailed) {
-		if (prefs.showLicense && e.module.hasLicense) add(Fact(StatusKind.Off, e.module.license.orEmpty(), AppIcons.Info))
-		e.module.sizeBytes?.takeIf { it > 0 }?.let { add(Fact(StatusKind.Off, Format.bytes(it), AppIcons.Download)) }
-	}
 }
 
 @Composable

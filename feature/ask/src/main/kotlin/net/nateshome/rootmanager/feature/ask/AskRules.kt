@@ -10,7 +10,7 @@ object AskRules {
 	/** The window waits this long, then counts as deny with nothing stored. */
 	const val TIMEOUT_SECONDS = AppSettings.ASK_TIMEOUT_SECONDS
 
-	/** "Allow for 10 min". */
+	/** "Allow this time": a short grant, because the app has to retry. */
 	const val GRANT_SECONDS = 600L
 
 	/** A uid that already had a window is not asked again for this long. */

@@ -7,13 +7,8 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.Icon
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -25,7 +20,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
@@ -35,7 +29,13 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import net.nateshome.rootmanager.core.xposed.LogKind
+import net.nateshome.rootmanager.ui.components.Banner
+import net.nateshome.rootmanager.ui.components.BannerKind
+import net.nateshome.rootmanager.ui.components.ScreenHeader
+import net.nateshome.rootmanager.ui.components.SectionTab
+import net.nateshome.rootmanager.ui.components.SectionTabs
 import net.nateshome.rootmanager.ui.components.Space
+import net.nateshome.rootmanager.ui.components.contentWidth
 import net.nateshome.rootmanager.ui.icons.AppIcons
 import net.nateshome.rootmanager.ui.shell.Destinations
 
@@ -86,7 +86,7 @@ object XposedDestinations {
 	}
 }
 
-/** Tabs above, a reboot banner when a write is waiting, then the page. */
+/** Header and section tabs, a reboot banner when a write is waiting, then the page. */
 @Composable
 internal fun XposedFrame(
 	tab: XposedTab,
@@ -97,22 +97,26 @@ internal fun XposedFrame(
 	hideTabs: Boolean = false,
 	content: @Composable () -> Unit,
 ) {
-	Column(modifier.fillMaxSize().padding(horizontal = Space.S5, vertical = Space.S4), verticalArrangement = Arrangement.spacedBy(Space.S3)) {
+	Column(
+		modifier.fillMaxSize().contentWidth().padding(horizontal = Space.S5, vertical = Space.S4),
+		verticalArrangement = Arrangement.spacedBy(Space.S3),
+	) {
 		if (!hideTabs) {
-			Row(horizontalArrangement = Arrangement.spacedBy(Space.S2)) {
-				TabChip(tab == XposedTab.MODULES, { onTab(XposedTab.MODULES) }, "Modules", AppIcons.Modules)
-				TabChip(tab == XposedTab.LOGS, { onTab(XposedTab.LOGS) }, "Logs", AppIcons.Root)
-				TabChip(tab == XposedTab.SETTINGS, { onTab(XposedTab.SETTINGS) }, "Settings", AppIcons.Settings)
-			}
+			ScreenHeader("Xposed")
+			SectionTabs(
+				listOf(SectionTab(XposedTab.MODULES.name, "Modules"), SectionTab(XposedTab.LOGS.name, "Logs"), SectionTab(XposedTab.SETTINGS.name, "Settings")),
+				tab.name,
+				{ onTab(XposedTab.valueOf(it)) },
+			)
 		}
-		if (rebootPending) RebootBanner(onReboot)
+		if (rebootPending) {
+			Banner(
+				"Soft reboot to apply", kind = BannerKind.Caution, glyph = AppIcons.Power,
+				actionLabel = if (onReboot != null) "Reboot" else null, onAction = { onReboot?.invoke() },
+			)
+		}
 		content()
 	}
-}
-
-@Composable
-private fun TabChip(selected: Boolean, onClick: () -> Unit, label: String, glyph: androidx.compose.ui.graphics.vector.ImageVector) {
-	FilterChip(selected, onClick, { Text(label) }, leadingIcon = { Icon(glyph, null, Modifier.size(18.dp)) })
 }
 
 @Composable

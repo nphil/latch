@@ -2,6 +2,7 @@
 <resources>
 	<!-- A see-through window: the Ask window and its dimming are drawn by the screen itself. -->
 	<style name="Theme.Ask" parent="@android:style/Theme.Material.NoActionBar">
+		<item name="android:forceDarkAllowed">false</item>
 		<item name="android:windowIsTranslucent">true</item>
 		<item name="android:windowBackground">@android:color/transparent</item>
 		<item name="android:statusBarColor">@android:color/transparent</item>

@@ -63,10 +63,12 @@ fun StatusPill(
 	val colors = MaterialTheme.status
 	Row(
 		modifier
-			.heightIn(min = 32.dp)
-			.background(colors.container(kind), CircleShape)
+			.heightIn(min = Tokens.ChipHeight)
+			.background(colors.container(kind), Tokens.ChipShape)
 			.padding(horizontal = if (labelVisible) Space.S3 else Space.S2, vertical = Space.S1)
-			.semantics(mergeDescendants = true) { contentDescription = description },
+			.semantics(mergeDescendants = true) {
+				contentDescription = description
+			},
 		verticalAlignment = Alignment.CenterVertically
 	) {
 		Icon(glyph, contentDescription = null, Modifier.size(18.dp), tint = colors.onContainer(kind))

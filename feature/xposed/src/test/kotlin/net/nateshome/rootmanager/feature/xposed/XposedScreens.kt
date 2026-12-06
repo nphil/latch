@@ -11,8 +11,8 @@ import org.robolectric.annotation.GraphicsMode
 abstract class XposedScreens(device: String) : ScreenshotTest(device) {
 	private val module = "com.example.app2"
 
-	private fun frame(tab: XposedTab, reboot: Boolean = false, content: @Composable () -> Unit): @Composable () -> Unit = {
-		InShell { XposedFrame(tab, {}, reboot, if (reboot) ({}) else null, content = content) }
+	private fun frame(tab: XposedTab, reboot: Boolean = false, hideTabs: Boolean = false, content: @Composable () -> Unit): @Composable () -> Unit = {
+		InShell { XposedFrame(tab, {}, reboot, if (reboot) ({}) else null, hideTabs = hideTabs, content = content) }
 	}
 
 	private fun modules(dark: Boolean, reboot: Boolean = false) {
@@ -25,7 +25,7 @@ abstract class XposedScreens(device: String) : ScreenshotTest(device) {
 	private fun scope(name: String, dark: Boolean, scale: Float = 1f, setup: ScopeViewModel.() -> Unit = {}) {
 		val vm = ScopeViewModel(Fixtures.env(), module, Fixtures.inline())
 		vm.setup()
-		shoot("scope", name, dark, scale, frame(XposedTab.MODULES) {
+		shoot("scope", name, dark, scale, frame(XposedTab.MODULES, hideTabs = true) {
 			ScopeContent(vm.state.value, ScopeActions())
 		})
 	}

@@ -2,14 +2,6 @@ package net.nateshome.rootmanager.feature.discover
 
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.material3.BadgedBox
-import androidx.compose.material3.Badge
-import androidx.compose.material3.Icon
-import androidx.compose.material3.PrimaryTabRow
-import androidx.compose.material3.Tab
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -18,11 +10,15 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
-import net.nateshome.rootmanager.ui.components.StatusKind
+import androidx.compose.foundation.layout.padding
+import net.nateshome.rootmanager.ui.components.Banner
+import net.nateshome.rootmanager.ui.components.HeaderAction
+import net.nateshome.rootmanager.ui.components.ScreenHeader
+import net.nateshome.rootmanager.ui.components.SectionTab
+import net.nateshome.rootmanager.ui.components.SectionTabs
+import net.nateshome.rootmanager.ui.components.Space
+import net.nateshome.rootmanager.ui.components.contentWidth
 import net.nateshome.rootmanager.ui.icons.AppIcons
 
 /** Everything the screens can ask for. The defaults do nothing so a screenshot test sets only what it shows. */
@@ -124,39 +120,42 @@ internal fun DiscoverContent(
 	xactions: XposedActions,
 	modifier: Modifier = Modifier
 ) {
-	// At very large text four labels do not fit; the glyphs alone still say which tab is which.
-	val labels = LocalDensity.current.fontScale < 1.5f
-	Column(modifier.fillMaxSize()) {
-		PrimaryTabRow(selectedTabIndex = tab.ordinal) {
-			for (t in DiscoverTab.entries) {
-				Tab(
-					selected = t == tab, onClick = { onTab(t) }, Modifier.heightIn(min = 56.dp),
-					icon = {
-						if (t == DiscoverTab.UPDATES && queue.updates.isNotEmpty()) {
-							BadgedBox(badge = { Badge { Text(queue.updates.size.toString()) } }) { Icon(t.glyph(), t.label()) }
-						} else {
-							Icon(t.glyph(), t.label())
-						}
-					},
-					text = if (labels) ({ Text(t.label(), maxLines = 1) }) else null
-				)
+	// One header for every tab: the title, the tab's own actions, the tab strip and any message.
+	val header: @Composable () -> Unit = {
+		ScreenHeader("Discover", Modifier.padding(horizontal = Space.S4), actions = {
+			when (tab) {
+				DiscoverTab.BROWSE -> {
+					HeaderAction(AppIcons.Refresh, "Refresh", { actions.onRefresh(true) })
+					ViewMenu(browse.prefs, actions)
+				}
+				DiscoverTab.REPOS -> {}
+				DiscoverTab.UPDATES -> HeaderAction(AppIcons.Refresh, "Check now", { actions.onRefresh(true) })
+				DiscoverTab.XPOSED -> {
+					HeaderAction(AppIcons.Refresh, "Reload", xactions.onReload)
+					XposedSortMenu(xposed.sort, xactions)
+				}
 			}
-		}
-		if (message != null) Banner(message, StatusKind.Info, Modifier.fillMaxWidth(), onDismiss = actions.onDismissMessage)
-		when (tab) {
-			DiscoverTab.BROWSE -> BrowseScreen(browse, page, actions, onGoRepos = { onTab(DiscoverTab.REPOS) })
-			DiscoverTab.REPOS -> ReposScreen(repos, actions)
-			DiscoverTab.UPDATES -> QueueScreen(queue, actions, onOpen = actions.onOpen)
-			DiscoverTab.XPOSED -> XposedStoreScreen(xposed, xactions)
+		})
+		SectionTabs(
+			DiscoverTab.entries.map { t -> SectionTab(t.name, if (t == DiscoverTab.UPDATES && queue.updates.isNotEmpty()) "${t.label()} ${queue.updates.size}" else t.label()) },
+			tab.name, { id -> onTab(DiscoverTab.valueOf(id)) }
+		)
+		if (message != null) {
+			Banner(message, Modifier.padding(horizontal = Space.S4, vertical = Space.S2), actionLabel = "OK", onAction = actions.onDismissMessage)
 		}
 	}
-}
-
-private fun DiscoverTab.glyph(): ImageVector = when (this) {
-	DiscoverTab.BROWSE -> AppIcons.Discover
-	DiscoverTab.REPOS -> Glyphs.Repo
-	DiscoverTab.UPDATES -> AppIcons.Download
-	DiscoverTab.XPOSED -> AppIcons.Hooks
+	when (tab) {
+		DiscoverTab.BROWSE -> BrowseScreen(browse, page, actions, onGoRepos = { onTab(DiscoverTab.REPOS) }, header = header, modifier = modifier)
+		DiscoverTab.XPOSED -> XposedStoreScreen(xposed, xactions, header, modifier)
+		DiscoverTab.REPOS -> Column(modifier.fillMaxSize().contentWidth()) {
+			header()
+			ReposScreen(repos, actions, Modifier.weight(1f))
+		}
+		DiscoverTab.UPDATES -> Column(modifier.fillMaxSize().contentWidth()) {
+			header()
+			QueueScreen(queue, actions, onOpen = actions.onOpen, modifier = Modifier.weight(1f))
+		}
+	}
 }
 
 private fun DiscoverTab.label(): String = when (this) {

@@ -24,6 +24,8 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.Role
@@ -37,36 +39,39 @@ import net.nateshome.rootmanager.ui.icons.AppIcons
 import net.nateshome.rootmanager.ui.theme.AppMotion
 import net.nateshome.rootmanager.ui.theme.status
 
-/** The look of the danger button at a given hold [progress] (0..1). Public so galleries can show a held state. */
+/**
+ * The look of the danger button at a given hold [progress] (0..1): a filled error-container
+ * button, 56 dp, with the progress fill drawn BEHIND the label and clipped to the shape.
+ * Public so galleries can show a held state.
+ */
 @Composable
 fun HoldButtonFace(label: String, hint: String, progress: Float, modifier: Modifier = Modifier) {
-	val status = MaterialTheme.status
-	val shape = MaterialTheme.shapes.extraLarge
+	val colors = MaterialTheme.colorScheme
+	val shape = Tokens.ButtonShape
 	Box(
 		modifier
 			.fillMaxWidth()
-			.heightIn(min = 56.dp)
+			.heightIn(min = Tokens.PrimaryButtonHeight)
 			.clip(shape)
-			.border(1.dp, status.bad, shape)
-			.background(MaterialTheme.colorScheme.surfaceContainerLow)
+			.background(colors.errorContainer)
 	) {
-		Box(Modifier.matchParentSize()) {
-			Box(
-				Modifier
-					.fillMaxHeight()
-					.fillMaxWidth(progress.coerceIn(0f, 1f))
-					.background(status.bad.copy(alpha = 0.28f))
-			)
-		}
+		Box(
+			Modifier
+				.matchParentSize()
+				.drawBehind {
+					val p = progress.coerceIn(0f, 1f)
+					if (p > 0f) drawRect(colors.error.copy(alpha = 0.32f), size = Size(size.width * p, size.height))
+				}
+		)
 		Row(
-			Modifier.align(Alignment.Center).padding(horizontal = Space.Inset, vertical = Space.S3),
+			Modifier.align(Alignment.Center).padding(horizontal = Space.S6, vertical = Space.S2),
 			verticalAlignment = Alignment.CenterVertically,
 			horizontalArrangement = Arrangement.spacedBy(Space.S3)
 		) {
-			Icon(AppIcons.Trash, null, Modifier.size(20.dp), tint = status.bad)
+			Icon(AppIcons.Trash, null, Modifier.size(20.dp), tint = colors.onErrorContainer)
 			Column {
-				Text(label, style = MaterialTheme.typography.labelLarge, color = status.bad)
-				Text(hint, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+				Text(label, style = MaterialTheme.typography.labelLarge, color = colors.onErrorContainer)
+				Text(hint, style = MaterialTheme.typography.bodySmall, color = colors.onErrorContainer.copy(alpha = 0.85f))
 			}
 		}
 	}
@@ -120,7 +125,7 @@ fun HoldToConfirmButton(
 	HoldButtonFace(
 		label, hint, progress.value,
 		modifier
-			.semantics {
+			.semantics(mergeDescendants = true) {
 				role = Role.Button
 				onLongClick(label = label) { confirmed.value(); true }
 			}

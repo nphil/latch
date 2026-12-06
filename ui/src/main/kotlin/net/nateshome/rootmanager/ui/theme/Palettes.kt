@@ -6,6 +6,7 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 
 /*
  * The theme catalog: twenty hand-tuned palettes, each with a dark and a light
@@ -44,6 +45,23 @@ data class AppPalette(
 )
 
 private fun Color.mix(other: Color, t: Float): Color = lerp(this, other, t)
+
+private fun contrastRatio(a: Color, b: Color): Float {
+	val l1 = a.luminance()
+	val l2 = b.luminance()
+	return (maxOf(l1, l2) + 0.05f) / (minOf(l1, l2) + 0.05f)
+}
+
+/** [this] darkened toward black, as little as needed, until it reads at 4.6:1 (a margin over 4.5:1, since the surfaces are tinted by the colour itself) on every one of [on]. */
+private fun Color.readableOn(on: List<Color>): Color {
+	var c = this
+	var t = 0f
+	while (t < 1f && on.any { contrastRatio(c, it) < 4.6f }) {
+		t += 0.02f
+		c = this.mix(Color.Black, t)
+	}
+	return c
+}
 
 /**
  * Dark variant: near-black tinted background, luminous accents.
@@ -102,6 +120,12 @@ internal fun PaletteSpec.toLightScheme(): ColorScheme {
 	val bg = background
 	val onBg = Color.Black.mix(primary, 0.12f)
 	val onVariant = Color.Black.mix(bg, 0.42f)
+	val tinted = listOf(
+		bg, bg.mix(primary, 0.08f).mix(Color.Black, 0.04f), bg.mix(Color.Black, 0.015f),
+		bg.mix(Color.Black, 0.035f).mix(primary, 0.02f), bg.mix(Color.Black, 0.055f).mix(primary, 0.03f)
+	)
+	// Primary also colours text buttons and links on those surfaces.
+	val primary = primary.readableOn(tinted)
 	return lightColorScheme(
 		primary = primary,
 		onPrimary = Color.White,

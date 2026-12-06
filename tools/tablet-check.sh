@@ -68,7 +68,7 @@ fi
 IN=$1
 W=/data/local/tmp/rmcheck
 OUT=$W/out
-APPPKG=net.nateshome.rootmanager
+APPPKG=${APPPKG:-net.nateshome.rootmanager.debug}   # debug builds carry the .debug suffix
 PROBEPKG=net.nateshome.rootmanager.probe
 say() { echo "[tablet-check] $*" >&2; }
 write_note() { echo "[tablet-check] WRITE: $*" >&2; }

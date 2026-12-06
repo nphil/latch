@@ -3,6 +3,8 @@ package net.nateshome.rootmanager.ui
 import net.nateshome.rootmanager.ui.screens.AskPhase
 import net.nateshome.rootmanager.ui.screens.AskRequest
 import net.nateshome.rootmanager.ui.screens.AskWindow
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -18,7 +20,7 @@ private val askRequest = AskRequest("Probe", "com.example.probe", 10357)
 abstract class HeroScreens(device: String) : ScreenshotTest(device) {
 	private fun ask(dark: Boolean, scale: Float = 1f) = shoot("ask", "asking", dark, scale) {
 		AskStage {
-			AskWindow(askRequest, AskPhase.Asking(secondsLeft = 24), remember = false, onRememberChange = {}, onChoice = {}, onReopen = {}, onClose = {})
+			AskWindow(askRequest, AskPhase.Asking(secondsLeft = 24), remember = true, onRememberChange = {}, onChoice = {}, onReopen = {}, onClose = {})
 		}
 	}
 
@@ -32,17 +34,17 @@ abstract class HeroScreens(device: String) : ScreenshotTest(device) {
 @Config(sdk = [35], qualifiers = Devices.PHONE)
 class PhoneHeroScreens : HeroScreens("phone") {
 	/** Ask window variants that do not change with the device: remembered choice and after Allow. */
-	@Test fun ask_remembered_dark() = shoot("ask", "remembered", true) {
+	@Test fun ask_this_time_dark() = shoot("ask", "this-time", true) {
 		AskStage {
-			AskWindow(askRequest, AskPhase.Asking(secondsLeft = 9), remember = true, onRememberChange = {}, onChoice = {}, onReopen = {}, onClose = {})
+			AskWindow(askRequest, AskPhase.Asking(secondsLeft = 9), remember = false, onRememberChange = {}, onChoice = {}, onReopen = {}, onClose = {})
 		}
 	}
 
-	@Test fun ask_sharedUid_light() = shoot("ask", "shared-uid", false) {
+	@Test fun ask_sharedUid_light() = shoot("ask", "shared-uid", false, before = { compose.onNodeWithText("Details").performClick() }) {
 		AskStage {
 			AskWindow(
 				AskRequest("Files", "com.example.files, com.example.files.sync, com.example.files.ui", 10412),
-				AskPhase.Asking(secondsLeft = 24), remember = false, onRememberChange = {}, onChoice = {}, onReopen = {}, onClose = {}
+				AskPhase.Asking(secondsLeft = 24), remember = true, onRememberChange = {}, onChoice = {}, onReopen = {}, onClose = {}
 			)
 		}
 	}

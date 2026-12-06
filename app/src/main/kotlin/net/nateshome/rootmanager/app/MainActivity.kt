@@ -2,7 +2,9 @@ package net.nateshome.rootmanager.app
 
 import android.content.ComponentName
 import android.content.Intent
+import android.os.Build
 import android.os.Bundle
+import android.view.Display
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.collectAsState
@@ -27,6 +29,7 @@ class MainActivity : FragmentActivity() {
 	override fun onCreate(savedInstanceState: Bundle?) {
 		super.onCreate(savedInstanceState)
 		enableEdgeToEdge()
+		preferHighestRefreshRate()
 		pickers = Pickers(this)
 		graph.pickers = pickers
 		if (savedInstanceState == null) follow(intent)
@@ -36,6 +39,24 @@ class MainActivity : FragmentActivity() {
 			val settings by graph.settings.flow.collectAsState(AppSettings())
 			AppTheme(ThemeMode.valueOf(settings.themeMode.name), settings.dynamicColor) { AppRoot(graph) }
 		}
+	}
+
+	/**
+	 * Ask for the panel's fastest mode. Many devices hold a window at 60 Hz unless it asks; the
+	 * highest-refresh mode at the current resolution is picked, so no resolution switch happens.
+	 */
+	private fun preferHighestRefreshRate() {
+		@Suppress("DEPRECATION")
+		val display = (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) display else windowManager.defaultDisplay) ?: return
+		val current: Display.Mode = display.mode
+		val best = display.supportedModes
+			.filter { it.physicalWidth == current.physicalWidth && it.physicalHeight == current.physicalHeight }
+			.maxByOrNull { it.refreshRate } ?: return
+		if (best.modeId == current.modeId) return
+		val params = window.attributes
+		params.preferredDisplayModeId = best.modeId
+		if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) params.preferredRefreshRate = best.refreshRate
+		window.attributes = params
 	}
 
 	override fun onNewIntent(intent: Intent) {

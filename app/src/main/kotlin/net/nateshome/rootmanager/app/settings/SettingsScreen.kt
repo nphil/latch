@@ -1,6 +1,5 @@
 package net.nateshome.rootmanager.app.settings
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -10,39 +9,33 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import net.nateshome.rootmanager.core.data.AppSettings
 import net.nateshome.rootmanager.core.data.ThemeMode
 import net.nateshome.rootmanager.core.data.UpdateChannel
-import net.nateshome.rootmanager.ui.components.ScreenTitle
+import net.nateshome.rootmanager.ui.components.ActionButton
+import net.nateshome.rootmanager.ui.components.ActionStyle
+import net.nateshome.rootmanager.ui.components.Banner
+import net.nateshome.rootmanager.ui.components.ChipOption
+import net.nateshome.rootmanager.ui.components.EqualButtonRow
+import net.nateshome.rootmanager.ui.components.FilterChipRow
+import net.nateshome.rootmanager.ui.components.NavRow
+import net.nateshome.rootmanager.ui.components.ScreenHeader
 import net.nateshome.rootmanager.ui.components.SectionCard
 import net.nateshome.rootmanager.ui.components.Space
 import net.nateshome.rootmanager.ui.components.StatusKind
 import net.nateshome.rootmanager.ui.components.StatusPill
+import net.nateshome.rootmanager.ui.components.Tokens
+import net.nateshome.rootmanager.ui.components.ToggleRow
+import net.nateshome.rootmanager.ui.components.contentWidth
 import net.nateshome.rootmanager.ui.icons.AppIcons
 
 /** What Settings shows besides the settings themselves. */
@@ -73,12 +66,16 @@ data class SettingsActions(
 	val onBackup: () -> Unit = {},
 	val onRestore: () -> Unit = {},
 	val onOpenLanguage: () -> Unit = {},
-	val onOpenChangelog: () -> Unit = {}
+	val onOpenChangelog: () -> Unit = {},
+	val onOpenCredits: () -> Unit = {}
 )
 
+private val WIDE_AT = 720.dp
+private val WIDE_MAX = 1120.dp
+
 /**
- * Settings: five sections (Appearance, Root requests, Updates and sources, Data, About) that
- * sit in two columns when the screen is wide.
+ * Settings: Appearance, Root requests, Updates and sources, Backup and About, in two even
+ * columns when the screen is wide (capped so the cards never stretch).
  */
 @Composable
 fun SettingsScreen(
@@ -88,57 +85,52 @@ fun SettingsScreen(
 	actions: SettingsActions = SettingsActions()
 ) {
 	BoxWithConstraints(modifier) {
-		val wide = maxWidth >= 720.dp
-		Column(
-			Modifier
-				.verticalScroll(rememberScrollState())
-				.padding(horizontal = if (wide) Space.S6 else Space.S4, vertical = Space.S4),
-			verticalArrangement = Arrangement.spacedBy(Space.S5)
-		) {
-			ScreenTitle("Settings", summary = info.message)
-			if (wide) {
-				Row(horizontalArrangement = Arrangement.spacedBy(Space.S5)) {
-					Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.S5)) {
-						AppearanceSection(settings, info, actions)
-						RootRequestsSection(settings, info, actions)
+		val wide = maxWidth >= WIDE_AT
+		Column(Modifier.verticalScroll(rememberScrollState()).padding(vertical = Space.S4)) {
+			Column(
+				Modifier.contentWidth(if (wide) WIDE_MAX else Tokens.ContentMaxWidth).padding(horizontal = if (wide) Space.S6 else Space.S4),
+				verticalArrangement = Arrangement.spacedBy(Space.S5)
+			) {
+				ScreenHeader("Settings")
+				if (info.message != null) Banner(info.message)
+				if (wide) {
+					Row(horizontalArrangement = Arrangement.spacedBy(Space.S5)) {
+						Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.S5)) {
+							AppearanceSection(settings, info, actions)
+							RootRequestsSection(settings, info, actions)
+						}
+						Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.S5)) {
+							UpdatesSection(settings, actions)
+							DataSection(actions)
+							AboutSection(info, actions)
+						}
 					}
-					Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.S5)) {
-						UpdatesSection(settings, info, actions)
-						DataSection(actions)
-						AboutSection(info, actions)
-					}
+				} else {
+					AppearanceSection(settings, info, actions)
+					RootRequestsSection(settings, info, actions)
+					UpdatesSection(settings, actions)
+					DataSection(actions)
+					AboutSection(info, actions)
 				}
-			} else {
-				AppearanceSection(settings, info, actions)
-				RootRequestsSection(settings, info, actions)
-				UpdatesSection(settings, info, actions)
-				DataSection(actions)
-				AboutSection(info, actions)
 			}
 		}
 	}
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun AppearanceSection(settings: AppSettings, info: SettingsInfo, actions: SettingsActions) {
 	SectionCard("Appearance") {
 		val modes = listOf(ThemeMode.SYSTEM to "System", ThemeMode.LIGHT to "Light", ThemeMode.DARK to "Dark")
-		SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-			modes.forEachIndexed { index, (mode, label) ->
-				SegmentedButton(
-					selected = settings.themeMode == mode,
-					onClick = { actions.onThemeMode(mode) },
-					shape = SegmentedButtonDefaults.itemShape(index, modes.size),
-					modifier = Modifier.heightIn(min = 48.dp)
-				) { Text(label, maxLines = 1) }
-			}
-		}
+		FilterChipRow(
+			modes.map { (mode, label) -> ChipOption(mode.name, label) },
+			setOf(settings.themeMode.name),
+			onToggle = { name -> modes.firstOrNull { it.first.name == name }?.let { actions.onThemeMode(it.first) } }
+		)
 		if (info.dynamicColorSupported) {
-			SwitchRow("Material You colours", "Colours from your wallpaper", settings.dynamicColor, actions.onDynamicColor)
+			ToggleRow("Material You colours", settings.dynamicColor, actions.onDynamicColor, glyph = AppIcons.Discover)
 		}
 		if (info.languageSettingsAvailable) {
-			NavRow(AppIcons.Info, "Language", "Opens the system language page", actions.onOpenLanguage)
+			NavRow("Language", actions.onOpenLanguage, glyph = AppIcons.OpenOut)
 		}
 	}
 }
@@ -146,137 +138,77 @@ private fun AppearanceSection(settings: AppSettings, info: SettingsInfo, actions
 @Composable
 private fun RootRequestsSection(settings: AppSettings, info: SettingsInfo, actions: SettingsActions) {
 	SectionCard("Root requests") {
-		InfoRow(AppIcons.Clock, "Ask window", "Waits ${info.askTimeoutSeconds} seconds, then denies")
+		ValueRow(AppIcons.Clock, "Ask window timeout", "${info.askTimeoutSeconds} s")
 		if (info.notificationsGranted != null) {
 			Row(
 				Modifier.fillMaxWidth().heightIn(min = 56.dp),
 				verticalAlignment = Alignment.CenterVertically,
-				horizontalArrangement = Arrangement.spacedBy(Space.S3)
+				horizontalArrangement = Arrangement.spacedBy(Space.S4)
 			) {
-				Column(Modifier.weight(1f)) {
-					Text("Notifications", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
-					Text("Needed to bring the Ask window up", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-				}
+				Icon(AppIcons.Info, null, Modifier.size(24.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+				Text("Notifications", Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
 				if (info.notificationsGranted) {
 					StatusPill(StatusKind.Ok, "Allowed")
 				} else {
-					FilledTonalButton(onClick = actions.onRequestNotifications, Modifier.heightIn(min = 48.dp)) { Text("Allow") }
+					ActionButton("Allow", actions.onRequestNotifications, glyph = AppIcons.Check)
 				}
 			}
 		}
-		SwitchRow("Confirm with device lock", "Before a grant changes", settings.requireAuthForGrants, actions.onRequireAuth)
-		NavRow(AppIcons.Check, "Setup checks", "Root, helper module, permissions", actions.onOpenSetup)
-		NavRow(AppIcons.Clock, "Audit log", "What this app changed", actions.onOpenAudit)
+		ToggleRow("Confirm grants with device lock", settings.requireAuthForGrants, actions.onRequireAuth, glyph = AppIcons.Root)
+		NavRow("Setup checks", actions.onOpenSetup, glyph = AppIcons.Check)
+		NavRow("Audit log", actions.onOpenAudit, glyph = AppIcons.Clock)
 	}
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun UpdatesSection(settings: AppSettings, info: SettingsInfo, actions: SettingsActions) {
+private fun UpdatesSection(settings: AppSettings, actions: SettingsActions) {
 	SectionCard("Updates and sources") {
 		val channels = listOf(UpdateChannel.STABLE to "Stable", UpdateChannel.BETA to "Beta")
-		Text("Engine updates", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
-		SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-			channels.forEachIndexed { index, (channel, label) ->
-				SegmentedButton(
-					selected = (settings.updateChannel == UpdateChannel.BETA) == (channel == UpdateChannel.BETA),
-					onClick = { actions.onUpdateChannel(channel) },
-					shape = SegmentedButtonDefaults.itemShape(index, channels.size),
-					modifier = Modifier.heightIn(min = 48.dp)
-				) { Text(label, maxLines = 1) }
-			}
-		}
-		Text("Beta also offers pre-releases", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-		NavRow(AppIcons.Hooks, "Engines", "Root tool and Xposed framework", actions.onOpenEngines)
-		NavRow(AppIcons.Discover, "Repositories", "Where modules come from", actions.onOpenRepositories)
-		SwitchRow("DNS over HTTPS", "Looks up download servers privately", settings.dnsOverHttps, actions.onDnsOverHttps)
-		NavRow(AppIcons.Download, "Download folder", "For patched images: " + DownloadFolder.label(settings.downloadDir), actions.onPickDownloadFolder)
+		FilterChipRow(
+			channels.map { (channel, label) -> ChipOption(channel.name, label) },
+			setOf(if (settings.updateChannel == UpdateChannel.BETA) UpdateChannel.BETA.name else UpdateChannel.STABLE.name),
+			onToggle = { name -> channels.firstOrNull { it.first.name == name }?.let { actions.onUpdateChannel(it.first) } }
+		)
+		NavRow("Engines", actions.onOpenEngines, glyph = AppIcons.Hooks)
+		NavRow("Repositories", actions.onOpenRepositories, glyph = AppIcons.Discover)
+		ToggleRow("DNS over HTTPS", settings.dnsOverHttps, actions.onDnsOverHttps, glyph = AppIcons.Info)
+		NavRow("Download folder", actions.onPickDownloadFolder, glyph = AppIcons.Download, value = DownloadFolder.label(settings.downloadDir))
 		if (settings.downloadDir.isNotEmpty()) {
-			TextButton(onClick = actions.onResetDownloadFolder, Modifier.heightIn(min = 48.dp)) { Text("Use ${DownloadFolder.DEFAULT_LABEL} again") }
+			ActionButton("Use ${DownloadFolder.DEFAULT_LABEL}", actions.onResetDownloadFolder, glyph = AppIcons.Refresh)
 		}
-		SwitchRow("Random file names", "For patched images", settings.randomizeOutputNames, actions.onRandomizeNames)
+		ToggleRow("Random names for patched files", settings.randomizeOutputNames, actions.onRandomizeNames, glyph = AppIcons.Dash)
 	}
 }
 
 @Composable
 private fun DataSection(actions: SettingsActions) {
 	SectionCard("Backup") {
-		Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.S3)) {
-			FilledTonalButton(onClick = actions.onBackup, Modifier.weight(1f).heightIn(min = 52.dp)) {
-				Icon(AppIcons.Download, null, Modifier.size(20.dp))
-				Text("Back up", Modifier.padding(start = Space.S2), maxLines = 1)
-			}
-			FilledTonalButton(onClick = actions.onRestore, Modifier.weight(1f).heightIn(min = 52.dp)) {
-				Icon(AppIcons.Refresh, null, Modifier.size(20.dp))
-				Text("Restore", Modifier.padding(start = Space.S2), maxLines = 1)
-			}
-		}
-		Text("Saves this app's settings to a file you choose. Modules and root access are not included.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+		EqualButtonRow(
+			{ ActionButton("Back up", actions.onBackup, it, ActionStyle.Tonal, AppIcons.Download) },
+			{ ActionButton("Restore", actions.onRestore, it, ActionStyle.Tonal, AppIcons.Refresh) }
+		)
 	}
 }
 
 @Composable
 private fun AboutSection(info: SettingsInfo, actions: SettingsActions) {
 	SectionCard("About") {
-		InfoRow(AppIcons.Info, "Version", info.appVersion)
-		NavRow(AppIcons.OpenOut, "Changelog", "Releases on GitHub", actions.onOpenChangelog)
-		InfoRow(AppIcons.Check, "Licence", "GPL-3.0")
-		Text(
-			"Built from the open-source Magisk, KernelSU manager, MMRL and Vector projects. Updates come through Obtainium.",
-			style = MaterialTheme.typography.bodyMedium,
-			color = MaterialTheme.colorScheme.onSurfaceVariant
-		)
+		ValueRow(AppIcons.Info, "Version", info.appVersion)
+		NavRow("Changelog", actions.onOpenChangelog, glyph = AppIcons.OpenOut)
+		NavRow("Credits and licence", actions.onOpenCredits, glyph = AppIcons.OpenOut, value = "GPL-3.0")
 	}
 }
 
+/** A fact, not a control: glyph, title, short value on the right. */
 @Composable
-private fun SwitchRow(title: String, summary: String?, checked: Boolean, onChange: (Boolean) -> Unit) {
-	Row(
-		Modifier
-			.fillMaxWidth()
-			.heightIn(min = 56.dp)
-			.toggleable(checked, role = Role.Switch, onValueChange = onChange),
-		verticalAlignment = Alignment.CenterVertically,
-		horizontalArrangement = Arrangement.spacedBy(Space.S3)
-	) {
-		Column(Modifier.weight(1f)) {
-			Text(title, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
-			if (summary != null) Text(summary, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-		}
-		Switch(checked, onCheckedChange = null)
-	}
-}
-
-@Composable
-private fun NavRow(glyph: ImageVector, title: String, summary: String, onClick: () -> Unit) {
-	Row(
-		Modifier
-			.fillMaxWidth()
-			.heightIn(min = 56.dp)
-			.clickable(role = Role.Button, onClick = onClick),
-		verticalAlignment = Alignment.CenterVertically,
-		horizontalArrangement = Arrangement.spacedBy(Space.S3)
-	) {
-		Icon(glyph, null, Modifier.size(24.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-		Column(Modifier.weight(1f)) {
-			Text(title, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
-			Text(summary, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2)
-		}
-		Icon(AppIcons.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-	}
-}
-
-@Composable
-private fun InfoRow(glyph: ImageVector, title: String, value: String) {
+private fun ValueRow(glyph: ImageVector, title: String, value: String) {
 	Row(
 		Modifier.fillMaxWidth().heightIn(min = 56.dp),
 		verticalAlignment = Alignment.CenterVertically,
-		horizontalArrangement = Arrangement.spacedBy(Space.S3)
+		horizontalArrangement = Arrangement.spacedBy(Space.S4)
 	) {
 		Icon(glyph, null, Modifier.size(24.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-		Column(Modifier.weight(1f)) {
-			Text(title, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
-			Text(value, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-		}
+		Text(title, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
+		Text(value, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
 	}
 }

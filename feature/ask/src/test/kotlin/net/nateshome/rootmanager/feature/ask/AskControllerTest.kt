@@ -325,7 +325,7 @@ class AskControllerTest {
 		c.await(Stage.ASKING)
 		c.choose(AskChoice.ALLOW_10_MIN)
 		c.await(Stage.ALLOWED)
-		assertEquals(listOf(RecordingNotifier.Shown(NoticeDelivery.STATUS_BAR, mail, "Root allowed for Mail, 10 min")), notifier.shown.toList())
+		assertEquals(listOf(RecordingNotifier.Shown(NoticeDelivery.STATUS_BAR, mail, "Root allowed for Mail this time")), notifier.shown.toList())
 	}
 
 	@Test fun withoutNotificationPermissionTheStatusBarNoticeBecomesAToast() {

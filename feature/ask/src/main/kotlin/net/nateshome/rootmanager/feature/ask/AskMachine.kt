@@ -19,6 +19,7 @@ enum class Stage {
 /**
  * Everything the Ask window needs, as one immutable value. Times are milliseconds on a monotonic
  * clock (the app passes elapsed-realtime), so changing the wall clock cannot stretch or cut a countdown.
+ * A new window starts with "remember" ticked (Always allow / Always deny); unticked, allow is a short grant and deny stores nothing.
  * [queue] holds uids waiting behind [uid]; [shownAt] remembers when each uid last got a window.
  */
 data class AskState(
@@ -157,7 +158,7 @@ object AskMachine {
 		uid = uid,
 		token = s.nextToken,
 		nextToken = s.nextToken + 1,
-		remember = false,
+		remember = true,
 		decision = null,
 		deadlineMillis = now + TIMEOUT_MILLIS,
 		secondsLeft = AskRules.TIMEOUT_SECONDS,

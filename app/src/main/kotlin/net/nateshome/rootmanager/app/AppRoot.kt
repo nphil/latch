@@ -144,7 +144,8 @@ private fun SettingsPage(graph: AppGraph, modifier: Modifier) {
 					Intent(Settings.ACTION_APP_LOCALE_SETTINGS, Uri.parse("package:${context.packageName}")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
 				)
 			},
-			onOpenChangelog = { graph.openUrl("${Brand.repoUrl}/releases") }
+			onOpenChangelog = { graph.openUrl("${Brand.repoUrl}/releases") },
+			onOpenCredits = { graph.openUrl("${Brand.repoUrl}#credits") }
 		)
 	)
 }
@@ -184,7 +185,7 @@ private fun AskPreview(modifier: Modifier) {
 		Box(Modifier.fillMaxSize().padding(16.dp), contentAlignment = Alignment.Center) {
 			AskWindow(
 				AskRequest("Sample app", "com.example.sample", 10123), AskPhase.Asking(secondsLeft = 24),
-				remember = false, onRememberChange = {}, onChoice = {}, onReopen = {}, onClose = {}
+				remember = true, onRememberChange = {}, onChoice = {}, onReopen = {}, onClose = {}
 			)
 		}
 	}

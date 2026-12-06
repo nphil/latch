@@ -1,33 +1,34 @@
 package net.nateshome.rootmanager.app.setup
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import androidx.compose.foundation.layout.BoxWithConstraints
+import net.nateshome.rootmanager.ui.components.ActionButton
+import net.nateshome.rootmanager.ui.components.ActionStyle
+import net.nateshome.rootmanager.ui.components.Banner
 import net.nateshome.rootmanager.ui.components.ConsoleView
+import net.nateshome.rootmanager.ui.components.EqualButtonRow
+import net.nateshome.rootmanager.ui.components.HeaderAction
 import net.nateshome.rootmanager.ui.components.Loadable
 import net.nateshome.rootmanager.ui.components.LoadableContent
-import net.nateshome.rootmanager.ui.components.ScreenTitle
+import net.nateshome.rootmanager.ui.components.ScreenHeader
 import net.nateshome.rootmanager.ui.components.SectionCard
 import net.nateshome.rootmanager.ui.components.Space
 import net.nateshome.rootmanager.ui.components.StatusKind
 import net.nateshome.rootmanager.ui.components.StatusPill
+import net.nateshome.rootmanager.ui.components.contentWidth
 import net.nateshome.rootmanager.ui.icons.AppIcons
 
 data class SetupActions(
@@ -51,24 +52,17 @@ fun SetupScreen(
 	LoadableContent(state, modifier, onRetry = actions.onRefresh) { checks, _ ->
 		BoxWithConstraints(modifier) {
 			val wide = maxWidth >= 720.dp
-			Column(
-				Modifier
-					.verticalScroll(rememberScrollState())
-					.padding(horizontal = if (wide) Space.S6 else Space.S4, vertical = Space.S4),
-				verticalArrangement = Arrangement.spacedBy(Space.S5)
-			) {
-				val missing = checks.count { it.needsAttention }
-				ScreenTitle(
+			Column(Modifier.verticalScroll(rememberScrollState()).padding(vertical = Space.S4)) {
+				Column(
+					Modifier.contentWidth().padding(horizontal = if (wide) Space.S6 else Space.S4),
+					verticalArrangement = Arrangement.spacedBy(Space.S5)
+				) {
+				ScreenHeader(
 					"Setup checks",
-					summary = if (missing == 0) "All set" else "$missing to fix",
-					trailing = {
-						IconButton(onClick = actions.onRefresh, Modifier.size(52.dp)) { Icon(AppIcons.Refresh, "Check again") }
-						IconButton(onClick = actions.onBack, Modifier.size(52.dp)) { Icon(AppIcons.Back, "Back") }
-					}
+					onBack = actions.onBack,
+					actions = { HeaderAction(AppIcons.Refresh, "Check again", actions.onRefresh) }
 				)
-				if (extras.message != null) {
-					Text(extras.message, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
-				}
+				if (extras.message != null) Banner(extras.message)
 				val groups = listOf(
 					"Root and helper" to listOf(CheckId.ROOT, CheckId.HELPER_INSTALLED, CheckId.HELPER_RUNNING),
 					"Permissions" to listOf(CheckId.NOTIFICATIONS, CheckId.AUTOSTART, CheckId.POPUP, CheckId.OVERLAY, CheckId.BATTERY)
@@ -85,6 +79,7 @@ fun SetupScreen(
 				}
 				if (extras.console.isNotEmpty()) {
 					SectionCard("Helper install") { ConsoleView(extras.console, Modifier.heightIn(max = 220.dp)) }
+				}
 				}
 			}
 		}
@@ -107,26 +102,17 @@ private fun CheckRow(check: SetupCheck, busy: Boolean, actions: SetupActions) {
 			StatusPill(kind, check.title, labelVisible = false, description = "${check.title}: ${check.state.name.lowercase()}")
 			Column(Modifier.weight(1f)) {
 				Text(check.title, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
-				if (check.detail.isNotEmpty()) {
+				if (check.state != CheckState.OK && check.detail.isNotEmpty()) {
 					Text(check.detail, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
 				}
 			}
 		}
 		if (check.state != CheckState.OK && (check.fix != Fix.NONE || check.canOpenSettings)) {
-			Row(horizontalArrangement = Arrangement.spacedBy(Space.S2), modifier = Modifier.padding(start = 44.dp)) {
-				if (check.fix != Fix.NONE) {
-					FilledTonalButton(onClick = { actions.onFix(check) }, enabled = !busy, modifier = Modifier.heightIn(min = 48.dp)) {
-						Icon(fixGlyph(check.fix), null, Modifier.size(20.dp))
-						Text(fixLabel(check), Modifier.padding(start = Space.S2), maxLines = 1)
-					}
-				}
-				if (check.canOpenSettings) {
-					OutlinedButton(onClick = { actions.onOpenSettings(check) }, Modifier.heightIn(min = 48.dp)) {
-						Icon(AppIcons.OpenOut, null, Modifier.size(20.dp))
-						Text("Open settings", Modifier.padding(start = Space.S2), maxLines = 1)
-					}
-				}
+			val buttons = buildList<@Composable (Modifier) -> Unit> {
+				if (check.fix != Fix.NONE) add { m -> ActionButton(fixLabel(check), { actions.onFix(check) }, m, ActionStyle.Tonal, fixGlyph(check.fix), enabled = !busy) }
+				if (check.canOpenSettings) add { m -> ActionButton("Open settings", { actions.onOpenSettings(check) }, m, ActionStyle.Tonal, AppIcons.OpenOut) }
 			}
+			EqualButtonRow(*buttons.toTypedArray())
 		}
 	}
 }

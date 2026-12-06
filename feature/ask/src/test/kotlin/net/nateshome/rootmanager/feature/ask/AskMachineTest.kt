@@ -29,7 +29,7 @@ class AskMachineTest {
 		assertEquals(10357, r.state.uid)
 		assertEquals(30, r.state.secondsLeft)
 		assertEquals(t0 + 30 * sec, r.state.deadlineMillis)
-		assertEquals(false, r.state.remember)
+		assertTrue("a new window starts with Remember ticked", r.state.remember)
 		assertTrue(r.effects.isEmpty())
 	}
 
@@ -53,9 +53,9 @@ class AskMachineTest {
 	}
 
 	@Test fun rememberOnlyChangesWhileAsking() {
-		val r = asking().send(AskEvent.RememberChanged(1, true))
-		assertTrue(r.state.remember)
-		r.send(AskEvent.Chose(1, AskChoice.ALWAYS_ALLOW, t0 + sec)).send(AskEvent.RememberChanged(1, false))
+		val r = asking().send(AskEvent.RememberChanged(1, false))
+		assertEquals(false, r.state.remember)
+		r.send(AskEvent.RememberChanged(1, true)).send(AskEvent.Chose(1, AskChoice.ALWAYS_ALLOW, t0 + sec)).send(AskEvent.RememberChanged(1, false))
 		assertTrue(r.state.remember)
 		assertEquals(false, Run().send(AskEvent.RememberChanged(1, true)).state.remember)
 	}
@@ -121,7 +121,7 @@ class AskMachineTest {
 		// The next window gets its own full countdown.
 		assertEquals(t0 + 33 * sec, r.state.deadlineMillis)
 		assertEquals(30, r.state.secondsLeft)
-		assertEquals(false, r.state.remember)
+		assertTrue(r.state.remember)
 
 		r.send(AskEvent.Tick(t0 + 33 * sec)).send(AskEvent.Saved(2, true, t0 + 33 * sec))
 		assertEquals(10403, r.state.uid)

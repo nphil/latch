@@ -6,6 +6,13 @@ import androidx.compose.material3.adaptive.currentWindowAdaptiveInfo
 import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteScaffold
 import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteScaffoldDefaults
 import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteType
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -19,7 +26,7 @@ data class ShellDestination(val id: String, val label: String, val icon: ImageVe
 
 /**
  * The app frame: a bottom bar on a compact window, a navigation rail when wider, over the
- * theme's ambient backdrop. [content] fills the rest and decides its own panes.
+ * theme's ambient backdrop. It keeps every screen clear of the status bar and display cutouts. [content] fills the rest and decides its own panes.
  */
 @Composable
 fun AdaptiveShell(
@@ -47,9 +54,16 @@ fun AdaptiveShell(
 				}
 			},
 			layoutType = layoutType,
-			containerColor = Color.Transparent,
-			content = content
-		)
+			containerColor = Color.Transparent
+		) {
+			// Screens start below the status bar and clear of cutouts; the rail or bar handles its own edge.
+			val sides = if (layoutType == NavigationSuiteType.NavigationBar) {
+				WindowInsetsSides.Top + WindowInsetsSides.Horizontal
+			} else {
+				WindowInsetsSides.Top + WindowInsetsSides.End
+			}
+			Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(sides))) { content() }
+		}
 	}
 }
 

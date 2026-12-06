@@ -8,19 +8,18 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
-import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.BasicAlertDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -32,17 +31,27 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import net.nateshome.rootmanager.core.engine.Capability
 import net.nateshome.rootmanager.core.engine.RebootTarget
+import net.nateshome.rootmanager.ui.components.ActionButton
+import net.nateshome.rootmanager.ui.components.ActionStyle
+import net.nateshome.rootmanager.ui.components.Banner
+import net.nateshome.rootmanager.ui.components.BannerKind
+import net.nateshome.rootmanager.ui.components.EqualButtonRow
+import net.nateshome.rootmanager.ui.components.HeaderAction
 import net.nateshome.rootmanager.ui.components.Loadable
 import net.nateshome.rootmanager.ui.components.LoadableContent
-import net.nateshome.rootmanager.ui.components.ScreenTitle
+import net.nateshome.rootmanager.ui.components.NavRow
+import net.nateshome.rootmanager.ui.components.ScreenHeader
 import net.nateshome.rootmanager.ui.components.SectionCard
 import net.nateshome.rootmanager.ui.components.Space
 import net.nateshome.rootmanager.ui.components.StaleBanner
 import net.nateshome.rootmanager.ui.components.StatusKind
 import net.nateshome.rootmanager.ui.components.StatusPill
+import net.nateshome.rootmanager.ui.components.Tokens
+import net.nateshome.rootmanager.ui.components.contentWidth
 import net.nateshome.rootmanager.ui.icons.AppIcons
 
 data class HomeActions(
@@ -55,144 +64,126 @@ data class HomeActions(
 	val onRefresh: () -> Unit = {}
 )
 
+/** Two columns from this width; the page is capped at [WIDE_MAX] so cards never stretch. */
+private val WIDE_AT = 720.dp
+private val WIDE_MAX = 1120.dp
+
 /**
  * Home: what needs attention, then the root tool, the Xposed framework, modules and root access.
- * Two columns when wide. The power button opens the reboot panel; every target asks once more.
- * [initialRebootOpen] and [initialRebootTarget] only set how the screen starts (for screenshots).
+ * Two columns when wide. The power button opens the reboot sheet (a grid of tiles); a tile asks
+ * once more in a dialog before anything restarts.
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HomeScreen(
 	state: Loadable<HomeData>,
 	modifier: Modifier = Modifier,
 	actions: HomeActions = HomeActions(),
 	message: String? = null,
-	onDismissMessage: () -> Unit = {},
-	initialRebootOpen: Boolean = false,
-	initialRebootTarget: RebootTarget? = null
+	onDismissMessage: () -> Unit = {}
 ) {
 	LoadableContent(state, modifier, onRetry = actions.onRefresh) { data, staleAge ->
-		var rebootOpen by remember { mutableStateOf(initialRebootOpen || initialRebootTarget != null) }
-		var pending by remember { mutableStateOf(initialRebootTarget) }
+		var sheetOpen by remember { mutableStateOf(false) }
+		var pending by remember { mutableStateOf<RebootTarget?>(null) }
 		val options = RebootOptions.forEngine(data.capabilities)
 		BoxWithConstraints(modifier) {
-			val wide = maxWidth >= 720.dp
-			Column(
-				Modifier
-					.verticalScroll(rememberScrollState())
-					.padding(horizontal = if (wide) Space.S6 else Space.S4, vertical = Space.S4),
-				verticalArrangement = Arrangement.spacedBy(Space.S5)
-			) {
-				ScreenTitle(
-					"Home",
-					summary = if (data.attention.isEmpty()) null else "${data.attention.size} to look at",
-					trailing = {
-						if (data.rootGranted) {
-							FilledTonalIconButton(
-								onClick = { rebootOpen = !rebootOpen; pending = null },
-								Modifier.size(52.dp)
-							) { Icon(AppIcons.Power, "Reboot menu", Modifier.size(24.dp)) }
+			val wide = maxWidth >= WIDE_AT
+			Column(Modifier.verticalScroll(rememberScrollState()).padding(vertical = Space.S4)) {
+				Column(
+					Modifier.contentWidth(if (wide) WIDE_MAX else Tokens.ContentMaxWidth).padding(horizontal = if (wide) Space.S6 else Space.S4),
+					verticalArrangement = Arrangement.spacedBy(Space.S5)
+				) {
+					ScreenHeader(
+						"Home",
+						actions = {
+							if (data.rootGranted) HeaderAction(AppIcons.Power, "Reboot menu") { sheetOpen = true }
 						}
+					)
+					if (message != null) Banner(message, kind = BannerKind.Blocked, actionLabel = "Dismiss", onAction = onDismissMessage)
+					if (staleAge != null) StaleBanner(staleAge, onRefresh = actions.onRefresh)
+					if (data.attention.isNotEmpty()) AttentionCard(data.attention, actions) { target -> pending = target }
+					if (wide) {
+						Row(horizontalArrangement = Arrangement.spacedBy(Space.S5)) {
+							Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.S5)) {
+								EngineCard(data, actions)
+								FrameworkCard(data, actions)
+							}
+							Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.S5)) {
+								ModulesCard(data, actions)
+								RootAccessCard(data, actions)
+							}
+						}
+					} else {
+						EngineCard(data, actions)
+						FrameworkCard(data, actions)
+						ModulesCard(data, actions)
+						RootAccessCard(data, actions)
 					}
-				)
-				if (message != null) MessageBanner(message, onDismissMessage)
-				if (staleAge != null) StaleBanner(staleAge, onRefresh = actions.onRefresh)
-				if (rebootOpen) {
-					RebootPanel(
-						options, options.firstOrNull { it.target == pending },
-						onPick = { pending = it.target },
-						onConfirm = { pending?.let(actions.onReboot); pending = null; rebootOpen = false },
-						onCancel = { if (pending != null) pending = null else rebootOpen = false }
+					Text(
+						"Version ${data.appVersion}",
+						style = MaterialTheme.typography.bodySmall,
+						color = MaterialTheme.colorScheme.onSurfaceVariant
 					)
 				}
-				if (data.attention.isNotEmpty()) AttentionCard(data.attention, actions) { target -> rebootOpen = true; pending = target }
-				if (wide) {
-					Row(horizontalArrangement = Arrangement.spacedBy(Space.S5)) {
-						Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.S5)) {
-							EngineCard(data, actions)
-							FrameworkCard(data, actions)
-						}
-						Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.S5)) {
-							ModulesCard(data, actions)
-							RootAccessCard(data, actions)
-						}
-					}
-				} else {
-					EngineCard(data, actions)
-					FrameworkCard(data, actions)
-					ModulesCard(data, actions)
-					RootAccessCard(data, actions)
+			}
+		}
+		if (sheetOpen) {
+			ModalBottomSheet(onDismissRequest = { sheetOpen = false }) {
+				RebootSheetContent(options, onPick = { sheetOpen = false; pending = it.target })
+			}
+		}
+		options.firstOrNull { it.target == pending }?.let { option ->
+			BasicAlertDialog(onDismissRequest = { pending = null }) {
+				Surface(shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+					RebootConfirmContent(option, onConfirm = { pending = null; actions.onReboot(option.target) }, onCancel = { pending = null })
 				}
-				Text(
-					"Version ${data.appVersion}",
-					style = MaterialTheme.typography.bodySmall,
-					color = MaterialTheme.colorScheme.onSurfaceVariant
-				)
 			}
 		}
 	}
 }
 
-/**
- * The reboot choices, or, once one is picked ([pending]), the question to confirm it.
- * A panel in the page, not a popup, so it is part of the screen and of its screenshots.
- */
+/** The reboot choices as a 2 by 3 grid of glyph tiles. Picking one leads to [RebootConfirmContent]. */
 @Composable
-fun RebootPanel(
-	options: List<RebootOption>,
-	pending: RebootOption?,
-	onPick: (RebootOption) -> Unit,
-	onConfirm: () -> Unit,
-	onCancel: () -> Unit,
-	modifier: Modifier = Modifier
-) {
-	SectionCard(if (pending == null) "Reboot" else "${pending.label}?", modifier) {
-		if (pending == null) {
-			Column {
-				options.forEach { option ->
-					Row(
-						Modifier
-							.fillMaxWidth()
-							.heightIn(min = 56.dp)
-							.clickable(role = Role.Button) { onPick(option) },
-						verticalAlignment = Alignment.CenterVertically,
-						horizontalArrangement = Arrangement.spacedBy(Space.S3)
-					) {
-						Icon(AppIcons.Power, null, Modifier.size(24.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-						Column(Modifier.weight(1f)) {
-							Text(option.label, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
-							Text(option.effect, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-						}
-						Icon(AppIcons.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-					}
-				}
-			}
-		} else {
-			Text(pending.effect, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
+fun RebootSheetContent(options: List<RebootOption>, onPick: (RebootOption) -> Unit, modifier: Modifier = Modifier) {
+	Column(modifier.fillMaxWidth().padding(start = Space.S5, end = Space.S5, bottom = Space.S6), verticalArrangement = Arrangement.spacedBy(Space.S3)) {
+		options.chunked(2).forEach { pair ->
 			Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.S3)) {
-				OutlinedButton(onClick = onCancel, Modifier.weight(1f).heightIn(min = 52.dp)) {
-					Icon(AppIcons.Close, null, Modifier.size(20.dp))
-					Text("Cancel", Modifier.padding(start = Space.S2))
-				}
-				Button(onClick = onConfirm, Modifier.weight(1f).heightIn(min = 52.dp)) {
-					Icon(AppIcons.Power, null, Modifier.size(20.dp))
-					Text(pending.label, Modifier.padding(start = Space.S2), maxLines = 1)
-				}
+				pair.forEach { RebootTile(it, Modifier.weight(1f), onPick) }
+				if (pair.size == 1) Spacer(Modifier.weight(1f))
 			}
 		}
 	}
 }
 
 @Composable
-private fun MessageBanner(text: String, onDismiss: () -> Unit) {
-	Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.errorContainer) {
-		Row(
-			Modifier.padding(start = Space.Inset, top = Space.S1, bottom = Space.S1, end = Space.S1),
-			verticalAlignment = Alignment.CenterVertically
+private fun RebootTile(option: RebootOption, modifier: Modifier, onPick: (RebootOption) -> Unit) {
+	Surface(
+		modifier.heightIn(min = 96.dp).clickable(role = Role.Button) { onPick(option) },
+		shape = MaterialTheme.shapes.large,
+		color = MaterialTheme.colorScheme.secondaryContainer,
+		contentColor = MaterialTheme.colorScheme.onSecondaryContainer
+	) {
+		Column(
+			Modifier.fillMaxWidth().padding(Space.S3),
+			horizontalAlignment = Alignment.CenterHorizontally,
+			verticalArrangement = Arrangement.spacedBy(Space.S2, Alignment.CenterVertically)
 		) {
-			Icon(AppIcons.Warning, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onErrorContainer)
-			Text(text, Modifier.weight(1f).padding(horizontal = Space.S3), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onErrorContainer)
-			IconButton(onClick = onDismiss) { Icon(AppIcons.Close, "Dismiss", tint = MaterialTheme.colorScheme.onErrorContainer) }
+			Icon(option.glyph, null, Modifier.size(28.dp))
+			Text(option.label, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
 		}
+	}
+}
+
+/** The last question before a restart: what it does, then Cancel or go. */
+@Composable
+fun RebootConfirmContent(option: RebootOption, onConfirm: () -> Unit, onCancel: () -> Unit, modifier: Modifier = Modifier) {
+	Column(modifier.padding(Space.S5), verticalArrangement = Arrangement.spacedBy(Space.S4)) {
+		Text("${option.label}?", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface)
+		Text(option.effect, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+		EqualButtonRow(
+			{ ActionButton("Cancel", onCancel, it, ActionStyle.Tonal, AppIcons.Close) },
+			{ ActionButton(option.label, onConfirm, it, ActionStyle.Primary, option.glyph) }
+		)
 	}
 }
 
@@ -215,7 +206,7 @@ private fun AttentionCard(items: List<Attention>, actions: HomeActions, askReboo
 					verticalAlignment = Alignment.CenterVertically,
 					horizontalArrangement = Arrangement.spacedBy(Space.S3)
 				) {
-					StatusPill(item.kind, item.title, labelVisible = false)
+					StatusPill(item.kind, item.title, labelVisible = false, description = "Needs attention")
 					Text(item.title, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
 					Icon(AppIcons.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
 				}
@@ -231,25 +222,19 @@ private fun EngineCard(data: HomeData, actions: HomeActions) {
 		"Root",
 		trailing = {
 			when {
-				!data.rootGranted -> StatusPill(StatusKind.Bad, "No access")
-				data.engine.installed -> StatusPill(StatusKind.Ok, "Active")
-				else -> StatusPill(StatusKind.Off, "Not installed")
+				!data.rootGranted -> StatusPill(StatusKind.Bad, "No access", description = "Root: no access")
+				data.engine.installed -> StatusPill(StatusKind.Ok, "Active", description = "Root: active")
+				else -> StatusPill(StatusKind.Off, "Not installed", description = "Root: not installed")
 			}
 		}
 	) {
 		if (!data.rootGranted) {
 			Text("Allow this app in your root manager.", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-			FilledTonalButton(onClick = actions.onOpenSetup, Modifier.heightIn(min = 52.dp)) {
-				Icon(AppIcons.Check, null, Modifier.size(20.dp))
-				Text("Check setup", Modifier.padding(start = Space.S2))
-			}
+			ActionButton("Check setup", actions.onOpenSetup, Modifier.fillMaxWidth(), ActionStyle.Primary, AppIcons.Check)
 			return@SectionCard
 		}
 		if (!data.engine.installed) {
-			Button(onClick = actions.onOpenEngines, Modifier.heightIn(min = 52.dp)) {
-				Icon(AppIcons.Download, null, Modifier.size(20.dp))
-				Text("Install ${data.engineName}", Modifier.padding(start = Space.S2))
-			}
+			ActionButton("Install ${data.engineName}", actions.onOpenEngines, Modifier.fillMaxWidth(), ActionStyle.Primary, AppIcons.Download)
 			return@SectionCard
 		}
 		LinkRow("${data.engineName} ${data.engine.version}", actions.onOpenEngines)
@@ -259,10 +244,7 @@ private fun EngineCard(data: HomeData, actions: HomeActions) {
 			if (Capability.DENYLIST in data.capabilities) FeatureChip("DenyList", data.engine.denylistEnforced)
 		}
 		data.engineUpdate?.let { u ->
-			FilledTonalButton(onClick = actions.onOpenEngines, Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
-				Icon(AppIcons.Download, null, Modifier.size(20.dp))
-				Text("Update to ${u.latest}", Modifier.padding(start = Space.S2), maxLines = 1)
-			}
+			ActionButton("Update to ${u.latest}", actions.onOpenEngines, Modifier.fillMaxWidth(), ActionStyle.Primary, AppIcons.Download)
 		}
 	}
 }
@@ -278,7 +260,7 @@ private fun FrameworkCard(data: HomeData, actions: HomeActions) {
 	SectionCard(
 		"Xposed",
 		trailing = {
-			if (data.framework != null) StatusPill(StatusKind.Ok, "Active", labelVisible = false) else StatusPill(StatusKind.Off, "Not installed", labelVisible = false)
+			if (data.framework != null) StatusPill(StatusKind.Ok, "Active", labelVisible = false, description = "Xposed: active") else StatusPill(StatusKind.Off, "Not installed", labelVisible = false, description = "Xposed: not installed")
 		}
 	) {
 		val f = data.framework
@@ -306,9 +288,7 @@ private fun ModulesCard(data: HomeData, actions: HomeActions) {
 		if (data.modules.isEmpty()) {
 			Text("None installed", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
 		} else {
-			LinkRow("${data.modules.size} installed", actions.onOpenModules) {
-				if (off > 0) CountChip(AppIcons.Dash, off, "$off off")
-			}
+			NavRow("${data.modules.size} installed", actions.onOpenModules, value = if (off > 0) "$off off" else null)
 		}
 	}
 }

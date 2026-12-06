@@ -32,7 +32,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -54,7 +53,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import coil3.compose.AsyncImage
-import net.nateshome.rootmanager.ui.components.ScreenTitle
+import net.nateshome.rootmanager.ui.components.ScreenHeader
+import net.nateshome.rootmanager.ui.components.HeaderAction
+import net.nateshome.rootmanager.ui.components.ToggleRow
+import net.nateshome.rootmanager.ui.components.ActionButton
+import net.nateshome.rootmanager.ui.components.ActionStyle
+import net.nateshome.rootmanager.ui.components.Banner
+import net.nateshome.rootmanager.ui.components.BannerKind
 import net.nateshome.rootmanager.ui.components.SectionCard
 import net.nateshome.rootmanager.ui.components.Space
 import net.nateshome.rootmanager.ui.components.StatusKind
@@ -77,56 +82,41 @@ internal fun ModulePage(ui: ModulePageUi, actions: DiscoverActions, onBack: (() 
 		modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(Space.S4),
 		verticalArrangement = Arrangement.spacedBy(Space.S4)
 	) {
-		Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.S3)) {
-			if (onBack != null) GlyphButton(AppIcons.Back, "Back", onBack)
-			Picture(m.icon, AppIcons.Modules, size = 56.dp)
-			Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.S1)) {
-				Text(m.name, style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onBackground, maxLines = 2, overflow = TextOverflow.Ellipsis)
-				Text(
-					listOf(shortVersion(latest?.version ?: m.version), m.author).filter { it.isNotBlank() }.joinToString(" · "),
-					style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis
-				)
+		ScreenHeader(
+			m.name, onBack = onBack,
+			subtitle = listOf(shortVersion(latest?.version ?: m.version), m.author).filter { it.isNotBlank() }.joinToString(" · ").ifBlank { null },
+			actions = {
+				if (latest != null) {
+					if (ui.queued) HeaderAction(AppIcons.Check, "Queued, tap to remove", { actions.onQueueRemove(entry.id) })
+					else if (!blocked) HeaderAction(Glyphs.Queue, "Add to queue", { actions.onQueueAdd(entry, latest) })
+				}
 			}
-		}
-		FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.S2), verticalArrangement = Arrangement.spacedBy(Space.S2)) {
-			if (blocked) StatusPill(StatusKind.Bad, "Blacklisted", glyph = AppIcons.Close)
-			if (entry.hasUpdate) StatusPill(StatusKind.Info, "Update from ${shortVersion(entry.installed?.version.orEmpty())}", glyph = AppIcons.Download)
-			else if (entry.isInstalled) StatusPill(StatusKind.Ok, "Installed", glyph = AppIcons.Check)
-			if (m.isVerified) StatusPill(StatusKind.Ok, "Verified", glyph = Glyphs.Verified)
-			StatusPill(StatusKind.Off, entry.repoName, glyph = Glyphs.Repo)
+		)
+		if (blocked || entry.isInstalled || m.isVerified) {
+			Row(horizontalArrangement = Arrangement.spacedBy(Space.S2)) {
+				if (blocked) StatusPill(StatusKind.Bad, "Blacklisted", glyph = AppIcons.Close)
+				else if (entry.isInstalled && !entry.hasUpdate) StatusPill(StatusKind.Ok, "Installed", glyph = AppIcons.Check)
+				if (m.isVerified) StatusPill(StatusKind.Ok, "Verified", glyph = Glyphs.Verified, labelVisible = false)
+			}
 		}
 
 		if (blocked) {
 			val why = entry.blacklisted?.notes?.takeIf { it.isNotBlank() }
-			Banner("On the blacklist: install is off." + (why?.let { " $it" } ?: ""), StatusKind.Bad)
+			Banner("On the blacklist: install is off." + (why?.let { " $it" } ?: ""), kind = BannerKind.Blocked)
 		}
-		ui.report.issues.forEach { Banner(it.text, StatusKind.Warn) }
+		if (ui.report.issues.isNotEmpty()) Banner(ui.report.issues.joinToString("\n") { it.text }, kind = BannerKind.Caution)
 		m.note?.takeIf { !it.isEmpty && !it.isDeprecated }?.let { n ->
-			Banner(listOfNotNull(n.title, n.message).filter { it.isNotBlank() }.joinToString(": "), StatusKind.Info)
+			Banner(listOfNotNull(n.title, n.message).filter { it.isNotBlank() }.joinToString(": "), kind = BannerKind.Info)
 		}
 
-		FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.S3), verticalArrangement = Arrangement.spacedBy(Space.S3)) {
-			if (latest != null) {
-				ActionButton(
-					(if (entry.hasUpdate) "Update to " else "Install ") + shortVersion(latest.version),
-					AppIcons.Download, { actions.onRequestInstall(latest) }, enabled = !blocked, filled = true
-				)
-				if (ui.queued) ActionButton("Queued", AppIcons.Check, { actions.onQueueRemove(entry.id) })
-				else ActionButton("Queue", Glyphs.Queue, { actions.onQueueAdd(entry, latest) }, enabled = !blocked)
-			}
+		if (latest != null) {
+			ActionButton(
+				(if (entry.hasUpdate) "Update to " else "Install ") + shortVersion(latest.version),
+				{ actions.onRequestInstall(latest) }, Modifier.fillMaxWidth(), ActionStyle.Primary, AppIcons.Download, enabled = !blocked
+			)
 		}
 
-		if (entry.isInstalled) {
-			SectionCard {
-				Row(Modifier.fillMaxWidth().heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.S3)) {
-					Column(Modifier.weight(1f)) {
-						Text("Update alerts", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
-						if (ui.ignored) Text("Muted", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-					}
-					Switch(!ui.ignored, { actions.onIgnore(entry.id, !it) })
-				}
-			}
-		}
+		if (entry.isInstalled) ToggleRow("Update alerts", !ui.ignored, { actions.onIgnore(entry.id, !it) }, glyph = Glyphs.Muted)
 
 		About(ui, link)
 		Screenshots(m, onOpen = { shot = it })
@@ -173,7 +163,7 @@ private fun Screenshots(m: OnlineModule, onOpen: (Int) -> Unit) {
 	if (shots.isEmpty()) return
 	SectionCard("Screenshots") {
 		LazyRow(horizontalArrangement = Arrangement.spacedBy(Space.S3), contentPadding = PaddingValues(0.dp)) {
-			itemsIndexed(shots) { i, url ->
+			itemsIndexed(shots, key = { _, url -> url }) { i, url ->
 				AsyncImage(
 					url, "Screenshot ${i + 1}",
 					Modifier.heightIn(min = 160.dp, max = 220.dp).width(124.dp).clip(RoundedCornerShape(12.dp))
@@ -314,7 +304,7 @@ private fun ChangelogSheet(log: ChangelogUi, actions: DiscoverActions) {
 			Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = Space.S5).navigationBarsPadding(),
 			verticalArrangement = Arrangement.spacedBy(Space.S4)
 		) {
-			ScreenTitle("Changelog", summary = shortVersion(log.version.version))
+			ScreenHeader("Changelog", subtitle = shortVersion(log.version.version))
 			when (val d = log.doc) {
 				DocState.None, DocState.Loading -> LinearProgressIndicator(Modifier.fillMaxWidth())
 				is DocState.Ready -> MarkdownView(d.blocks, actions.onOpenUrl)

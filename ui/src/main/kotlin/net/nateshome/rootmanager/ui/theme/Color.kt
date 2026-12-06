@@ -20,6 +20,9 @@ data class StatusColors(
 	/** Needs attention: update ready, reboot needed, grant about to expire. */
 	val warn: Color,
 	val onWarn: Color,
+	/** Caution banners: a pale amber container with dark text (light) or a deep amber one with pale text (dark). */
+	val warnContainer: Color,
+	val onWarnContainer: Color,
 	/** Neutral facts: restricted, queued. */
 	val info: Color,
 	val onInfo: Color,
@@ -32,6 +35,7 @@ data class StatusColors(
 			ok = Color(0xFF116B3C), onOk = Color(0xFFCFF3DD),
 			bad = Color(0xFFB3261E), onBad = Color(0xFFFFE1DD),
 			warn = Color(0xFF8A5200), onWarn = Color(0xFFFFE0B2),
+			warnContainer = Color(0xFFFFE8BF), onWarnContainer = Color(0xFF3D2500),
 			info = Color(0xFF1E6091), onInfo = Color(0xFFD6EAFA),
 			off = Color(0xFF5F5F6B), onOff = Color(0xFFE3E2EA)
 		)
@@ -40,6 +44,7 @@ data class StatusColors(
 			ok = Color(0xFF6FE0A2), onOk = Color(0xFF00391D),
 			bad = Color(0xFFFF8A80), onBad = Color(0xFF4A0A06),
 			warn = Color(0xFFFFC46B), onWarn = Color(0xFF3A2400),
+			warnContainer = Color(0xFF4A3200), onWarnContainer = Color(0xFFFFE2B0),
 			info = Color(0xFF7FC4F5), onInfo = Color(0xFF062A47),
 			off = Color(0xFFAFAAB8), onOff = Color(0xFF2A2830)
 		)

@@ -27,7 +27,7 @@ class AskNoticeTest {
 
 	@Test fun theLineNamesTheAppAndTheDecision() {
 		val mail = AppIdentity(10403, listOf("com.example.mail"), listOf("Mail"))
-		assertEquals("Root allowed for Mail, 10 min", AskNotice.text(mail, 10403, Decision.ALLOWED_10_MIN))
+		assertEquals("Root allowed for Mail this time", AskNotice.text(mail, 10403, Decision.ALLOWED_10_MIN))
 		assertEquals("Root always allowed for Mail", AskNotice.text(mail, 10403, Decision.ALLOWED_ALWAYS))
 		assertEquals("Root always denied for Mail", AskNotice.text(mail, 10403, Decision.DENIED_ALWAYS))
 		for (d in listOf(Decision.DENIED, Decision.DENIED_DISMISSED, Decision.DENIED_TIMEOUT)) {

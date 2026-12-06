@@ -3,6 +3,7 @@ package net.nateshome.rootmanager.feature.ask
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
+import android.view.Display
 import android.view.MotionEvent
 import android.widget.Toast
 import androidx.activity.ComponentActivity
@@ -48,6 +49,7 @@ class AskActivity : ComponentActivity() {
 		// Overlays: drop touches another window covered; on Android 12+ hide other apps' overlays too.
 		window.decorView.filterTouchesWhenObscured = true
 		if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) window.setHideOverlayWindows(true)
+		preferHighestRefreshRate()
 
 		model = ViewModelProvider(this, viewModelFactory { initializer { AskViewModel(host, engine, applicationContext) } })[AskViewModel::class.java]
 		model.auth.launch = { deviceLock.launch(it) }
@@ -77,6 +79,24 @@ class AskActivity : ComponentActivity() {
 	override fun onDestroy() {
 		if (::model.isInitialized) model.auth.launch = null
 		super.onDestroy()
+	}
+
+	/**
+	 * Ask for the panel's fastest mode. Many devices hold a window at 60 Hz unless it asks; the
+	 * highest-refresh mode at the current resolution is picked, so no resolution switch happens.
+	 */
+	private fun preferHighestRefreshRate() {
+		@Suppress("DEPRECATION")
+		val display = (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) display else windowManager.defaultDisplay) ?: return
+		val current: Display.Mode = display.mode
+		val best = display.supportedModes
+			.filter { it.physicalWidth == current.physicalWidth && it.physicalHeight == current.physicalHeight }
+			.maxByOrNull { it.refreshRate } ?: return
+		if (best.modeId == current.modeId) return
+		val params = window.attributes
+		params.preferredDisplayModeId = best.modeId
+		if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) params.preferredRefreshRate = best.refreshRate
+		window.attributes = params
 	}
 
 	override fun onNewIntent(intent: Intent) {

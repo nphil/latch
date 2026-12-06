@@ -9,6 +9,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import net.nateshome.rootmanager.ui.components.Banner
+import net.nateshome.rootmanager.ui.components.BannerKind
 import net.nateshome.rootmanager.ui.components.EmptyState
 import net.nateshome.rootmanager.ui.components.Loadable
 import net.nateshome.rootmanager.ui.components.LoadableContent
@@ -36,12 +38,9 @@ fun XposedModulesContent(
 	LoadableContent(state, modifier, onRetry = actions.onRefresh) { s, _ ->
 		Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(Space.S4)) {
 			if (s.items.size > SEARCH_FROM || s.query.isNotEmpty()) SearchField(s.query, actions.onQuery)
-			s.message?.let { MessageBar(it, actions.onDismissMessage) }
+			s.message?.let { Banner(it, kind = BannerKind.Caution, actionLabel = "OK", onAction = actions.onDismissMessage) }
 			if (s.items.isEmpty()) {
-				EmptyState(
-					if (s.query.isEmpty()) "No Xposed modules" else "No match", "",
-					icon = AppIcons.Hooks, actionLabel = null,
-				)
+				EmptyState(if (s.query.isEmpty()) "No Xposed modules" else "No match", icon = AppIcons.Hooks)
 			} else {
 				LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.S4), contentPadding = PaddingValues(bottom = Space.S5)) {
 					items(s.items, key = { it.packageName }) { m ->
@@ -67,9 +66,9 @@ private fun hintText(m: XModuleItem) = if (m.hint == ModuleHint.LOG_ERROR) m.hin
 
 private fun badges(m: XModuleItem): List<RowBadge> = buildList {
 	when (m.hint) {
-		ModuleHint.NO_SCOPE -> add(RowBadge(StatusKind.Warn, "No scope"))
-		ModuleHint.NOT_INSTALLED -> add(RowBadge(StatusKind.Bad, "Missing"))
-		ModuleHint.LOG_ERROR -> add(RowBadge(StatusKind.Bad, "Error"))
+		ModuleHint.NO_SCOPE -> add(RowBadge(StatusKind.Warn, "No scope", glyphOnly = true))
+		ModuleHint.NOT_INSTALLED -> add(RowBadge(StatusKind.Bad, "App is not installed", glyphOnly = true))
+		ModuleHint.LOG_ERROR -> add(RowBadge(StatusKind.Bad, "Error in log", glyphOnly = true))
 		null -> {}
 	}
 	val count = m.scopeCount

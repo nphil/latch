@@ -34,9 +34,11 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import net.nateshome.rootmanager.ui.components.ActionButton
 import net.nateshome.rootmanager.ui.components.EmptyState
+import net.nateshome.rootmanager.ui.components.NavRow
+import net.nateshome.rootmanager.ui.components.ToggleRow
 import net.nateshome.rootmanager.ui.components.HoldToConfirmButton
-import net.nateshome.rootmanager.ui.components.ScreenTitle
 import net.nateshome.rootmanager.ui.components.SectionCard
 import net.nateshome.rootmanager.ui.components.Space
 import net.nateshome.rootmanager.ui.components.StatusKind
@@ -54,9 +56,6 @@ internal fun ReposScreen(ui: ReposUi, actions: DiscoverActions, modifier: Modifi
 		verticalArrangement = Arrangement.spacedBy(Space.S4)
 	) {
 		item {
-			ScreenTitle("Repositories", summary = if (ui.repos.isEmpty()) null else "${ui.repos.count { it.repo.enabled }} of ${ui.repos.size} on")
-		}
-		item {
 			AddRow(address, { address = it }, ui.adding) {
 				actions.onAddRepo(address)
 				address = ""
@@ -64,7 +63,7 @@ internal fun ReposScreen(ui: ReposUi, actions: DiscoverActions, modifier: Modifi
 		}
 		if (ui.refreshing) item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
 		if (ui.repos.isEmpty()) {
-			item { EmptyState("No repositories", "Add an address, or pick a suggestion.", icon = Glyphs.Repo) }
+			item { EmptyState("No repositories", icon = Glyphs.Repo) }
 		}
 		items(ui.repos, key = { it.repo.url }) { state ->
 			RepoCard(state, ui.nowMillis, actions, onDelete = { asking = state.repo })
@@ -72,28 +71,16 @@ internal fun ReposScreen(ui: ReposUi, actions: DiscoverActions, modifier: Modifi
 		if (ui.suggestions.isNotEmpty()) {
 			item {
 				SectionCard("Suggested") {
-					Column(verticalArrangement = Arrangement.spacedBy(Space.S2)) {
-						ui.suggestions.forEach { s ->
-							Row(Modifier.fillMaxWidth().heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.S3)) {
-								Column(Modifier.weight(1f)) {
-									Text(s.name, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
-									Text(Format.host(s.url), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
-								}
-								ActionButton("Add", AppIcons.Plus, { actions.onAddRepo(s.url) }, enabled = !ui.adding)
-							}
-						}
+					Column {
+						ui.suggestions.forEach { AddableRow(it.name, Format.host(it.url), !ui.adding) { actions.onAddRepo(it.url) } }
 					}
 				}
 			}
 		}
-		item { CatalogueCard(ui.catalogue, actions) }
+		item { CatalogueCard(ui.catalogue, ui.adding, actions) }
 		item {
 			SectionCard {
-				Row(Modifier.fillMaxWidth().heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.S3)) {
-					Icon(AppIcons.Warning, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-					Text("Blacklist alerts", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
-					Switch(ui.blacklistAlerts, actions.onBlacklistAlerts)
-				}
+				ToggleRow("Blacklist alerts", ui.blacklistAlerts, actions.onBlacklistAlerts, glyph = AppIcons.Warning)
 			}
 		}
 	}
@@ -116,16 +103,25 @@ internal fun ReposScreen(ui: ReposUi, actions: DiscoverActions, modifier: Modifi
 
 @Composable
 private fun AddRow(value: String, onChange: (String) -> Unit, busy: Boolean, onAdd: () -> Unit) {
-	Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.S3)) {
-		OutlinedTextField(
-			value, onChange, Modifier.weight(1f),
-			label = { Text("Repository address") },
-			placeholder = { Text("https://") },
-			singleLine = true,
-			leadingIcon = { Icon(Glyphs.Link, null, Modifier.size(20.dp)) },
-			keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Done)
-		)
-		ActionButton("Add", AppIcons.Plus, onAdd, enabled = value.isNotBlank() && !busy, filled = true)
+	OutlinedTextField(
+		value, onChange, Modifier.fillMaxWidth(),
+		placeholder = { Text("https://") },
+		singleLine = true,
+		leadingIcon = { Icon(Glyphs.Link, null, Modifier.size(20.dp)) },
+		trailingIcon = { GlyphButton(AppIcons.Plus, "Add repository", onAdd, enabled = value.isNotBlank() && !busy) },
+		keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Done)
+	)
+}
+
+/** The one row for anything that can be added: name, address, and a plus. */
+@Composable
+private fun AddableRow(name: String, host: String, enabled: Boolean, onAdd: () -> Unit) {
+	Row(Modifier.fillMaxWidth().heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.S3)) {
+		Column(Modifier.weight(1f)) {
+			Text(name, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+			Text(host, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+		}
+		GlyphButton(AppIcons.Plus, "Add $name", onAdd, enabled = enabled)
 	}
 }
 
@@ -171,31 +167,19 @@ private fun RepoCard(state: RepoState, nowMillis: Long, actions: DiscoverActions
 }
 
 @Composable
-private fun CatalogueCard(state: CatalogueUi, actions: DiscoverActions) {
-	SectionCard("Catalogue") {
-		Column(verticalArrangement = Arrangement.spacedBy(Space.S3)) {
-			when (state) {
-				CatalogueUi.Closed -> ActionButton("Browse repository list", AppIcons.Discover, actions.onOpenCatalogue)
-				CatalogueUi.Loading -> LinearProgressIndicator(Modifier.fillMaxWidth())
-				is CatalogueUi.Failed -> {
-					Text(state.message, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
-					ActionButton("Try again", AppIcons.Refresh, actions.onOpenCatalogue)
-				}
-				is CatalogueUi.Ready -> {
-					if (state.repos.isEmpty()) Text("Nothing new to add.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-					state.repos.forEach { r ->
-						Row(Modifier.fillMaxWidth().heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.S3)) {
-							Column(Modifier.weight(1f)) {
-								Text(r.name, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
-								Text(
-									listOfNotNull(Format.host(r.url), r.modulesCount?.let { "$it modules" }).joinToString(" · "),
-									style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis
-								)
-							}
-							ActionButton("Add", AppIcons.Plus, { actions.onAddRepo(r.url) })
-						}
-					}
-					ActionButton("Close list", AppIcons.Close, actions.onCloseCatalogue)
+private fun CatalogueCard(state: CatalogueUi, adding: Boolean, actions: DiscoverActions) {
+	SectionCard("Catalogue", trailing = if (state is CatalogueUi.Ready) ({ GlyphButton(AppIcons.Close, "Close list", actions.onCloseCatalogue) }) else null) {
+		when (state) {
+			CatalogueUi.Closed -> NavRow("Browse repository list", actions.onOpenCatalogue, glyph = AppIcons.Discover)
+			CatalogueUi.Loading -> LinearProgressIndicator(Modifier.fillMaxWidth())
+			is CatalogueUi.Failed -> Column(verticalArrangement = Arrangement.spacedBy(Space.S3)) {
+				Text(state.message, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
+				ActionButton("Try again", actions.onOpenCatalogue, glyph = AppIcons.Refresh)
+			}
+			is CatalogueUi.Ready -> Column {
+				if (state.repos.isEmpty()) Text("Nothing new to add.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+				state.repos.forEach { r ->
+					AddableRow(r.name, listOfNotNull(Format.host(r.url), r.modulesCount?.let { "$it modules" }).joinToString(" · "), !adding) { actions.onAddRepo(r.url) }
 				}
 			}
 		}

@@ -1,5 +1,6 @@
 package net.nateshome.rootmanager.ui.screens
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -11,16 +12,14 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -33,16 +32,26 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.traversalIndex
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import net.nateshome.rootmanager.ui.components.ActionButton
+import net.nateshome.rootmanager.ui.components.ActionStyle
+import net.nateshome.rootmanager.ui.components.EqualButtonRow
 import net.nateshome.rootmanager.ui.components.Space
+import net.nateshome.rootmanager.ui.components.Tokens
 import net.nateshome.rootmanager.ui.icons.AppIcons
 import net.nateshome.rootmanager.ui.theme.MonoTextStyle
 import net.nateshome.rootmanager.ui.theme.status
 
-/** What the person chose. Allow without "remember" is a 10 minute grant; with it, a permanent one. */
+/**
+ * What the person chose. [ALLOW_10_MIN] is "Allow this time" (a short grant, no minutes shown);
+ * [ALWAYS_ALLOW] and [ALWAYS_DENY] are remembered.
+ */
 enum class AskChoice { ALLOW_10_MIN, ALWAYS_ALLOW, DENY, ALWAYS_DENY }
 
 /** The app that asked. [icon] is its launcher icon; null shows a neutral glyph. */
@@ -65,7 +74,8 @@ sealed interface AskPhase {
 
 /**
  * The Ask window: an app tried to use root and was refused. Stateless; the Ask activity
- * owns the countdown and the remember flag. [brandMark] draws the app's own icon in the header.
+ * owns the countdown and the remember flag (ticked by default, so the buttons read
+ * "Always allow" / "Always deny"). [brandMark] draws this app's own mark in the header.
  */
 @Composable
 fun AskWindow(
@@ -81,80 +91,109 @@ fun AskWindow(
 ) {
 	val colors = MaterialTheme.colorScheme
 	Surface(
-		modifier.widthIn(max = 420.dp).fillMaxWidth(),
+		modifier.widthIn(max = 560.dp).fillMaxWidth(),
 		shape = MaterialTheme.shapes.extraLarge,
-		color = colors.surfaceContainerHigh,
-		tonalElevation = 3.dp
+		color = colors.surfaceContainerHighest,
+		tonalElevation = 6.dp,
+		shadowElevation = 8.dp,
+		border = BorderStroke(1.dp, colors.outlineVariant)
 	) {
-		Column(Modifier.padding(Space.S6), verticalArrangement = Arrangement.spacedBy(Space.S5)) {
-			Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.S2)) {
-				if (brandMark != null) Box(Modifier.size(28.dp)) { brandMark() }
-				Text("Root request", style = MaterialTheme.typography.labelLarge, color = colors.onSurfaceVariant)
-			}
-			Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.S4)) {
-				AppIconSlot(request.icon)
-				Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.S1)) {
-					Text(request.appLabel, style = MaterialTheme.typography.headlineSmall, color = colors.onSurface)
-					PackageLine(request.packageName)
+		Column(Modifier.padding(Space.S7), verticalArrangement = Arrangement.spacedBy(Space.S6)) {
+			// TalkBack order: who is asking, then the countdown, Remember, and the buttons.
+			Column(Modifier.traversalSlot(0f), verticalArrangement = Arrangement.spacedBy(Space.S4)) {
+				Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.S2)) {
+					if (brandMark != null) Box(Modifier.size(28.dp)) { brandMark() }
+					Text("Root request", Modifier.semantics { heading() }, style = MaterialTheme.typography.labelLarge, color = colors.onSurfaceVariant)
 				}
+				Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.S4)) {
+					AppIconSlot(request)
+					Text(
+						request.appLabel,
+						Modifier.weight(1f).semantics { heading() },
+						style = MaterialTheme.typography.headlineMedium,
+						color = colors.onSurface,
+						maxLines = 2,
+						overflow = TextOverflow.Ellipsis
+					)
+				}
+				Details(request.packageName)
 			}
 			when (phase) {
-				is AskPhase.Asking -> AskingBody(request, phase, remember, onRememberChange, onChoice)
+				is AskPhase.Asking -> AskingBody(phase, remember, onRememberChange, onChoice)
 				is AskPhase.Allowed -> AllowedBody(request, phase, onReopen, onClose)
 			}
 		}
 	}
 }
 
+/** One stop in the reading order; the slots of a window are read in ascending [index]. */
+private fun Modifier.traversalSlot(index: Float): Modifier = semantics {
+	isTraversalGroup = true
+	traversalIndex = index
+}
+
 /**
- * The first package on one line, whole where it fits. Apps sharing a uid arrive as a comma list:
- * the rest collapse into a "+N" chip that expands to every package.
+ * Secondary detail, closed by default: the package name. Apps sharing a uid arrive as a comma
+ * list; the rest sit behind a "+N" chip that lists them all.
  */
 @Composable
-private fun PackageLine(packageText: String) {
+private fun Details(packageText: String) {
 	val colors = MaterialTheme.colorScheme
 	val all = remember(packageText) { packageText.split(',').map { it.trim() }.filter { it.isNotEmpty() } }
-	var expanded by rememberSaveable { mutableStateOf(false) }
-	Column(verticalArrangement = Arrangement.spacedBy(Space.S1)) {
-		Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.S2)) {
-			Text(
-				all.firstOrNull().orEmpty(), Modifier.weight(1f, fill = false),
-				style = MonoTextStyle, color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis
-			)
-			if (all.size > 1) {
-				Surface(
-					onClick = { expanded = !expanded },
-					shape = CircleShape,
-					color = colors.secondaryContainer,
-					modifier = Modifier.minimumInteractiveComponentSize().semantics {
-						contentDescription = "${all.size - 1} more packages"
-						stateDescription = if (expanded) "Expanded" else "Collapsed"
+	var open by rememberSaveable { mutableStateOf(false) }
+	var listAll by rememberSaveable { mutableStateOf(false) }
+	Column(verticalArrangement = Arrangement.spacedBy(Space.S2)) {
+		Row(
+			Modifier
+				.heightIn(min = Tokens.ButtonHeight)
+				.clickable(role = Role.Button, onClick = { open = !open })
+				.semantics { stateDescription = if (open) "Expanded" else "Collapsed" },
+			verticalAlignment = Alignment.CenterVertically,
+			horizontalArrangement = Arrangement.spacedBy(Space.S1)
+		) {
+			Text("Details", style = MaterialTheme.typography.labelLarge, color = colors.onSurfaceVariant)
+			Icon(if (open) AppIcons.ChevronDown else AppIcons.ChevronRight, null, Modifier.size(18.dp), tint = colors.onSurfaceVariant)
+		}
+		if (open) {
+			Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.S2)) {
+				Text(
+					all.firstOrNull().orEmpty(), Modifier.weight(1f, fill = false),
+					style = MonoTextStyle, color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis
+				)
+				if (all.size > 1) {
+					Surface(
+						onClick = { listAll = !listAll },
+						shape = Tokens.ChipShape,
+						color = colors.secondaryContainer,
+						modifier = Modifier.minimumInteractiveComponentSize().semantics {
+							contentDescription = "${all.size - 1} more packages"
+							stateDescription = if (listAll) "Expanded" else "Collapsed"
+						}
+					) {
+						Text(
+							"+${all.size - 1}",
+							Modifier.heightIn(min = Tokens.ChipHeight).padding(horizontal = Space.S3, vertical = Space.S1),
+							style = MaterialTheme.typography.labelLarge,
+							color = colors.onSecondaryContainer,
+							maxLines = 1
+						)
 					}
-				) {
-					Text(
-						"+${all.size - 1}",
-						Modifier.padding(horizontal = Space.S3, vertical = Space.S1),
-						style = MaterialTheme.typography.labelLarge,
-						color = colors.onSecondaryContainer,
-						maxLines = 1
-					)
 				}
 			}
-		}
-		if (expanded) {
-			all.drop(1).forEach { Text(it, style = MonoTextStyle, color = colors.onSurfaceVariant) }
+			if (listAll) all.drop(1).forEach { Text(it, style = MonoTextStyle, color = colors.onSurfaceVariant) }
 		}
 	}
 }
 
+/** The app's own icon; without one, a neutral glyph on a tonal disc. */
 @Composable
-private fun AppIconSlot(icon: Painter?) {
-	if (icon != null) {
-		Image(icon, contentDescription = null, Modifier.size(56.dp))
+private fun AppIconSlot(request: AskRequest) {
+	if (request.icon != null) {
+		Image(request.icon, contentDescription = null, Modifier.size(64.dp))
 	} else {
-		Surface(shape = CircleShape, color = MaterialTheme.colorScheme.secondaryContainer, modifier = Modifier.size(56.dp)) {
+		Surface(shape = CircleShape, color = MaterialTheme.colorScheme.primary, modifier = Modifier.size(64.dp)) {
 			Box(contentAlignment = Alignment.Center) {
-				Icon(AppIcons.Modules, null, Modifier.size(28.dp), tint = MaterialTheme.colorScheme.onSecondaryContainer)
+				Icon(AppIcons.Modules, null, Modifier.size(32.dp), tint = MaterialTheme.colorScheme.onPrimary)
 			}
 		}
 	}
@@ -162,67 +201,73 @@ private fun AppIconSlot(icon: Painter?) {
 
 @Composable
 private fun AskingBody(
-	request: AskRequest,
 	phase: AskPhase.Asking,
 	remember: Boolean,
 	onRememberChange: (Boolean) -> Unit,
 	onChoice: (AskChoice) -> Unit
 ) {
 	val colors = MaterialTheme.colorScheme
-	Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.S3)) {
-		Icon(AppIcons.Clock, "Denies itself in ${phase.secondsLeft} seconds", Modifier.size(20.dp), tint = colors.onSurfaceVariant)
+	Column(
+		Modifier.traversalSlot(1f).semantics(mergeDescendants = true) {
+			contentDescription = "Denies itself in ${phase.secondsLeft} seconds"
+		},
+		verticalArrangement = Arrangement.spacedBy(Space.S3)
+	) {
+		Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.S2)) {
+			Icon(AppIcons.Clock, null, Modifier.size(24.dp), tint = colors.onSurfaceVariant)
+			Text("${phase.secondsLeft} s", style = MaterialTheme.typography.headlineMedium, color = colors.onSurface)
+		}
 		LinearProgressIndicator(
 			progress = { (phase.secondsLeft.coerceAtLeast(0).toFloat() / phase.totalSeconds).coerceIn(0f, 1f) },
-			modifier = Modifier.weight(1f)
+			modifier = Modifier.fillMaxWidth().heightIn(min = 8.dp),
+			trackColor = colors.outlineVariant,
+			gapSize = 0.dp,
+			drawStopIndicator = {}
 		)
-		Text("${phase.secondsLeft} s", style = MaterialTheme.typography.labelLarge, color = colors.onSurfaceVariant)
 	}
 	Row(
 		Modifier
+			.traversalSlot(2f)
 			.fillMaxWidth()
 			.heightIn(min = Space.Target)
-			.clickable(role = Role.Checkbox) { onRememberChange(!remember) },
+			.toggleable(value = remember, role = Role.Checkbox, onValueChange = onRememberChange),
 		verticalAlignment = Alignment.CenterVertically
 	) {
 		Checkbox(checked = remember, onCheckedChange = null, modifier = Modifier.padding(end = Space.S3))
 		Text("Remember", style = MaterialTheme.typography.bodyLarge, color = colors.onSurface)
 	}
-	Column(verticalArrangement = Arrangement.spacedBy(Space.S2)) {
-		Button(
-			onClick = { onChoice(if (remember) AskChoice.ALWAYS_ALLOW else AskChoice.ALLOW_10_MIN) },
-			modifier = Modifier.fillMaxWidth().heightIn(min = 60.dp)
-		) {
-			Icon(AppIcons.Check, null, Modifier.size(18.dp))
-			Text(if (remember) "Always allow" else "Allow for 10 min", Modifier.padding(start = Space.S2))
-		}
-		OutlinedButton(
-			onClick = { onChoice(if (remember) AskChoice.ALWAYS_DENY else AskChoice.DENY) },
-			modifier = Modifier.fillMaxWidth().heightIn(min = 60.dp)
-		) {
-			Icon(AppIcons.Close, null, Modifier.size(18.dp), tint = MaterialTheme.status.bad)
-			Text(if (remember) "Always deny" else "Deny", Modifier.padding(start = Space.S2), color = MaterialTheme.status.bad)
-		}
+	Column(Modifier.traversalSlot(3f), verticalArrangement = Arrangement.spacedBy(Space.S3)) {
+		ActionButton(
+			if (remember) "Always allow" else "Allow this time",
+			{ onChoice(if (remember) AskChoice.ALWAYS_ALLOW else AskChoice.ALLOW_10_MIN) },
+			Modifier.fillMaxWidth(), ActionStyle.Primary, AppIcons.Check, height = 60.dp
+		)
+		ActionButton(
+			if (remember) "Always deny" else "Deny this time",
+			{ onChoice(if (remember) AskChoice.ALWAYS_DENY else AskChoice.DENY) },
+			Modifier.fillMaxWidth(), ActionStyle.DangerTonal, AppIcons.Close, height = 60.dp
+		)
 	}
 }
 
 @Composable
 private fun AllowedBody(request: AskRequest, phase: AskPhase.Allowed, onReopen: () -> Unit, onClose: () -> Unit) {
-	val colors = MaterialTheme.colorScheme
-	Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.S2)) {
-		Icon(AppIcons.Check, null, Modifier.size(20.dp), tint = MaterialTheme.status.ok)
+	Row(Modifier.traversalSlot(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.S2)) {
+		Icon(AppIcons.Check, null, Modifier.size(24.dp), tint = MaterialTheme.status.ok)
 		Text(
-			if (phase.always) "Always allowed" else "Allowed for 10 min",
-			style = MaterialTheme.typography.titleMedium,
-			color = colors.onSurface
+			if (phase.always) "Always allowed" else "Allowed this time",
+			style = MaterialTheme.typography.titleLarge,
+			color = MaterialTheme.colorScheme.onSurface
 		)
 	}
-	Column(verticalArrangement = Arrangement.spacedBy(Space.S2)) {
+	Column(Modifier.traversalSlot(2f)) {
 		if (phase.canReopen) {
-			Button(onClick = onReopen, modifier = Modifier.fillMaxWidth().heightIn(min = 60.dp)) {
-				Icon(AppIcons.OpenOut, null, Modifier.size(18.dp))
-				Text("Reopen ${request.appLabel}", Modifier.padding(start = Space.S2))
-			}
+			EqualButtonRow(
+				{ m -> ActionButton("Reopen", onReopen, m, ActionStyle.Tonal, AppIcons.OpenOut, height = 60.dp) },
+				{ m -> ActionButton("Done", onClose, m, ActionStyle.Tonal, AppIcons.Check, height = 60.dp) }
+			)
+		} else {
+			ActionButton("Done", onClose, Modifier.fillMaxWidth(), ActionStyle.Tonal, AppIcons.Check, height = 60.dp)
 		}
-		TextButton(onClick = onClose, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("Done") }
 	}
 }

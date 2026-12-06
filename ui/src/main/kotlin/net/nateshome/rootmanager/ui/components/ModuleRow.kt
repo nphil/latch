@@ -23,6 +23,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import net.nateshome.rootmanager.ui.icons.AppIcons
@@ -61,7 +63,7 @@ fun ModuleRow(
 		modifier.fillMaxWidth(),
 		shape = MaterialTheme.shapes.large,
 		color = if (selected) colors.secondaryContainer else colors.surfaceContainer,
-		border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.5f))
+		border = if (selected) BorderStroke(2.dp, colors.primary) else BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.5f))
 	) {
 		Row(
 			Modifier
@@ -77,7 +79,7 @@ fun ModuleRow(
 				}
 			}
 			Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.S1)) {
-				Text(name, style = MaterialTheme.typography.titleMedium, color = colors.onSurface)
+				Text(name, style = MaterialTheme.typography.titleMedium, color = colors.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
 				if (subtitle.isNotBlank()) {
 					Text(subtitle, style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
 				}
@@ -96,7 +98,11 @@ fun ModuleRow(
 					}
 				}
 			}
-			Switch(checked = enabled, onCheckedChange = onEnabledChange)
+			Switch(
+				checked = enabled,
+				onCheckedChange = onEnabledChange,
+				modifier = Modifier.semantics { contentDescription = name }
+			)
 		}
 	}
 }

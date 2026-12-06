@@ -85,62 +85,6 @@ internal fun AppRow(
 	}
 }
 
-/** Title with a back arrow (when [onBack] is given) and trailing actions. */
-@Composable
-internal fun BackHeader(title: String, onBack: (() -> Unit)?, modifier: Modifier = Modifier, trailing: @Composable () -> Unit = {}) {
-	Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-		if (onBack != null) IconButton(onClick = onBack, Modifier.size(Space.Target)) { Icon(AppIcons.Back, "Back") }
-		Text(
-			title, Modifier.weight(1f).padding(start = if (onBack == null) 0.dp else Space.S1),
-			style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.onBackground
-		)
-		trailing()
-	}
-}
-
-/** A glyph-only action with a spoken label. 48dp. */
-@Composable
-internal fun GlyphButton(glyph: ImageVector, description: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
-	IconButton(onClick = onClick, modifier.size(Space.Target)) { Icon(glyph, description, Modifier.size(24.dp)) }
-}
-
-@Composable
-internal fun SwitchRow(
-	title: String,
-	checked: Boolean,
-	onCheckedChange: (Boolean) -> Unit,
-	modifier: Modifier = Modifier,
-	hint: String? = null
-) {
-	Row(modifier.fillMaxWidth().heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.S3)) {
-		Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.S1)) {
-			Text(title, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
-			if (hint != null) Text(hint, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-		}
-		Switch(checked = checked, onCheckedChange = onCheckedChange)
-	}
-}
-
-/** One-of-several choice as chips under a title. */
-@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
-@Composable
-internal fun <T> ChoiceRow(
-	title: String,
-	options: List<Pair<T, String>>,
-	selected: T?,
-	onSelect: (T) -> Unit,
-	modifier: Modifier = Modifier
-) {
-	Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Space.S2)) {
-		Text(title, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
-		FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.S2), verticalArrangement = Arrangement.spacedBy(Space.S2)) {
-			options.forEach { (value, label) ->
-				FilterChip(selected = value == selected, onClick = { onSelect(value) }, label = { Text(label) }, modifier = Modifier.heightIn(min = Space.Target))
-			}
-		}
-	}
-}
-
 @Composable
 internal fun SearchField(query: String, onQueryChange: (String) -> Unit, modifier: Modifier = Modifier) {
 	OutlinedTextField(
@@ -156,10 +100,4 @@ internal fun SearchField(query: String, onQueryChange: (String) -> Unit, modifie
 		shape = MaterialTheme.shapes.large,
 		keyboardOptions = KeyboardOptions.Default
 	)
-}
-
-/** A line of facts under a title in the cards of detail and settings. */
-@Composable
-internal fun SubtleText(text: String, modifier: Modifier = Modifier) {
-	Text(text, modifier, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }

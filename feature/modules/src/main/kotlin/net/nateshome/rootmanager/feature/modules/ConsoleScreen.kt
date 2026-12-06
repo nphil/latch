@@ -48,7 +48,14 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.flow.filter
+import net.nateshome.rootmanager.ui.components.ActionButton
+import net.nateshome.rootmanager.ui.components.ActionStyle
+import net.nateshome.rootmanager.ui.components.ChipOption
+import net.nateshome.rootmanager.ui.components.EqualButtonRow
+import net.nateshome.rootmanager.ui.components.FilterChipRow
+import net.nateshome.rootmanager.ui.components.ScreenHeader
 import net.nateshome.rootmanager.ui.components.Space
+import net.nateshome.rootmanager.ui.components.contentWidth
 import net.nateshome.rootmanager.ui.components.StatusKind
 import net.nateshome.rootmanager.ui.components.StatusPill
 import net.nateshome.rootmanager.ui.icons.AppIcons
@@ -136,58 +143,30 @@ fun ConsoleScreen(
 	BackHandler(onBack = leave)
 	val job = console.current
 	Surface(modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-		Column(Modifier.padding(Space.S4), verticalArrangement = Arrangement.spacedBy(Space.S3)) {
-			Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.S2)) {
-				IconButton(onClick = leave) { Icon(AppIcons.Back, "Back") }
-				Text(
-					job?.title.orEmpty(),
-					Modifier.weight(1f),
-					style = MaterialTheme.typography.titleLarge,
-					color = MaterialTheme.colorScheme.onBackground,
-					maxLines = 2,
-					overflow = TextOverflow.Ellipsis,
-				)
+		Column(Modifier.contentWidth().padding(Space.S4), verticalArrangement = Arrangement.spacedBy(Space.S3)) {
+			ScreenHeader(job?.title.orEmpty(), onBack = leave, actions = {
 				if (job != null) {
 					val (kind, label, glyph) = job.phase.pill()
-					StatusPill(kind, label, glyph = glyph)
+					StatusPill(kind, label, glyph = glyph, labelVisible = false)
 				}
-			}
+			})
 			if (console.jobs.size > 1) {
-				Row(
-					Modifier.horizontalScroll(rememberScrollState()),
-					horizontalArrangement = Arrangement.spacedBy(Space.S2),
-				) {
-					console.jobs.forEachIndexed { i, j ->
-						FilterChip(
-							selected = i == console.selected,
-							onClick = { onSelectJob(i) },
-							label = { Text(j.title, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 160.dp)) },
-							leadingIcon = { Icon(j.phase.pill().third, j.phase.pill().second, Modifier.size(18.dp)) },
-						)
-					}
-				}
+				FilterChipRow(
+					console.jobs.mapIndexed { i, j -> ChipOption(i.toString(), j.title, j.phase.pill().third) },
+					setOf(console.selected.toString()),
+					onToggle = { onSelectJob(it.toInt()) },
+				)
 			}
 			if (job?.phase == JobPhase.Running) LinearProgressIndicator(Modifier.fillMaxWidth())
 			AnsiConsole(job?.lines.orEmpty(), Modifier.weight(1f))
 			val finished = job?.phase?.finished == true
-			Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.S3)) {
-				FilledTonalButton(onClick = onSaveLog, Modifier.weight(1f).heightIn(min = 52.dp)) {
-					Icon(AppIcons.Download, null, Modifier.size(20.dp))
-					Text("Save log", Modifier.padding(start = Space.S2), maxLines = 1)
-				}
-				if (finished && rebootPending && !console.running) {
-					Button(onClick = onReboot, Modifier.weight(1f).heightIn(min = 52.dp)) {
-						Icon(AppIcons.Power, null, Modifier.size(20.dp))
-						Text("Reboot", Modifier.padding(start = Space.S2), maxLines = 1)
-					}
-				}
-				if (finished) {
-					FilledTonalButton(onClick = leave, Modifier.weight(1f).heightIn(min = 52.dp)) {
-						Icon(AppIcons.Check, null, Modifier.size(20.dp))
-						Text("Close", Modifier.padding(start = Space.S2), maxLines = 1)
-					}
-				}
-			}
+			EqualButtonRow(
+				*buildList<@Composable (Modifier) -> Unit> {
+					add { m -> ActionButton("Save log", onSaveLog, m, glyph = AppIcons.Download) }
+					if (finished && rebootPending && !console.running) add { m -> ActionButton("Reboot", onReboot, m, ActionStyle.Primary, AppIcons.Power) }
+					if (finished) add { m -> ActionButton("Close", leave, m, glyph = AppIcons.Check) }
+				}.toTypedArray()
+			)
 		}
 	}
 	if (warn) {

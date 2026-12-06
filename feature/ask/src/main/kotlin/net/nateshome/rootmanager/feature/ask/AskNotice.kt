@@ -32,7 +32,7 @@ object AskNotice {
 	fun text(app: AppIdentity?, uid: Int, decision: Decision): String {
 		val name = app?.label ?: "uid $uid"
 		return when (decision) {
-			Decision.ALLOWED_10_MIN -> "Root allowed for $name, 10 min"
+			Decision.ALLOWED_10_MIN -> "Root allowed for $name this time"
 			Decision.ALLOWED_ALWAYS -> "Root always allowed for $name"
 			Decision.DENIED_ALWAYS -> "Root always denied for $name"
 			Decision.DENIED, Decision.DENIED_DISMISSED, Decision.DENIED_TIMEOUT -> "Root denied for $name"

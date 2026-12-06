@@ -10,7 +10,9 @@ import net.nateshome.rootmanager.core.engine.Module
 import net.nateshome.rootmanager.core.engine.RebootTarget
 import net.nateshome.rootmanager.core.engine.Update
 import net.nateshome.rootmanager.core.xposed.FrameworkStatus
+import androidx.compose.ui.graphics.vector.ImageVector
 import net.nateshome.rootmanager.ui.components.StatusKind
+import net.nateshome.rootmanager.ui.icons.AppIcons
 
 /** Where a "needs attention" row leads. */
 enum class AttentionAction { OPEN_ENGINES, OPEN_UPDATES, OPEN_SETUP, REBOOT }
@@ -67,14 +69,14 @@ object HomeAttention {
 }
 
 /** The reboot targets Home offers, in order, with the words for each. EDL and download mode are not offered (decision D12). */
-data class RebootOption(val target: RebootTarget, val label: String, val effect: String)
+data class RebootOption(val target: RebootTarget, val label: String, val effect: String, val glyph: ImageVector)
 
 object RebootOptions {
 	fun forEngine(capabilities: Set<Capability>): List<RebootOption> = buildList {
-		add(RebootOption(RebootTarget.SYSTEM, "Reboot", "Restarts the device."))
-		if (Capability.REBOOT_SOFT in capabilities) add(RebootOption(RebootTarget.SOFT, "Soft reboot", "Restarts the system, not the whole device."))
-		add(RebootOption(RebootTarget.RECOVERY, "Recovery", "Restarts into recovery."))
-		add(RebootOption(RebootTarget.BOOTLOADER, "Bootloader", "Restarts into the bootloader."))
-		if (Capability.REBOOT_SAFE_MODE in capabilities) add(RebootOption(RebootTarget.SAFE_MODE, "Safe mode", "Restarts with modules and hooks off."))
+		add(RebootOption(RebootTarget.SYSTEM, "Reboot", "Restarts the device.", AppIcons.Power))
+		if (Capability.REBOOT_SOFT in capabilities) add(RebootOption(RebootTarget.SOFT, "Soft reboot", "Restarts the system, not the whole device.", AppIcons.Refresh))
+		add(RebootOption(RebootTarget.RECOVERY, "Recovery", "Restarts into recovery.", AppIcons.Settings))
+		add(RebootOption(RebootTarget.BOOTLOADER, "Bootloader", "Restarts into the bootloader.", AppIcons.Download))
+		if (Capability.REBOOT_SAFE_MODE in capabilities) add(RebootOption(RebootTarget.SAFE_MODE, "Safe mode", "Restarts with modules and hooks off.", AppIcons.Warning))
 	}
 }

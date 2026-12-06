@@ -69,7 +69,15 @@ import net.nateshome.rootmanager.ui.components.Loadable
 import net.nateshome.rootmanager.ui.components.LoadableContent
 import net.nateshome.rootmanager.ui.components.ModuleRow
 import net.nateshome.rootmanager.ui.components.RowBadge
-import net.nateshome.rootmanager.ui.components.ScreenTitle
+import net.nateshome.rootmanager.ui.components.ActionButton
+import net.nateshome.rootmanager.ui.components.ActionStyle
+import net.nateshome.rootmanager.ui.components.Banner
+import net.nateshome.rootmanager.ui.components.BannerKind
+import net.nateshome.rootmanager.ui.components.ChipOption
+import net.nateshome.rootmanager.ui.components.EqualButtonRow
+import net.nateshome.rootmanager.ui.components.FilterChipRow
+import net.nateshome.rootmanager.ui.components.ScreenHeader
+import net.nateshome.rootmanager.ui.components.ToggleRow
 import net.nateshome.rootmanager.ui.components.SectionCard
 import net.nateshome.rootmanager.ui.components.Space
 import net.nateshome.rootmanager.ui.components.StatusKind
@@ -156,7 +164,7 @@ fun ModulesContent(
 					AnimatedPane {
 						val item = data.items.firstOrNull { it.key == selectedKey }
 						if (item == null) {
-							EmptyState("Pick a module", "", Modifier.fillMaxWidth().padding(top = Space.S8))
+							EmptyState("Pick a module", modifier = Modifier.fillMaxWidth().padding(top = Space.S8))
 						} else {
 							val twoPane = navigator.scaffoldValue[ListDetailPaneScaffoldRole.List] != PaneAdaptedValue.Hidden
 							ModuleDetail(
@@ -194,28 +202,30 @@ private fun ModuleList(
 	) {
 		item {
 			if (data.selecting) SelectionBar(data.selection.size, actions)
-			else ScreenTitle("Modules", trailing = { SortMenu(data, actions) })
+			else ScreenHeader("Modules", actions = { SortMenu(data, actions) })
 		}
-		if (data.rebootPending) item { RebootBanner(actions.onReboot) }
-		if (data.message != null) item { MessageBanner(data.message, actions.onDismissMessage) }
-		if (console.jobs.isNotEmpty() && !console.open && console.running) item { RunningChip(actions.onOpenConsole) }
+		if (data.rebootPending) item { Banner("Reboot to apply", kind = BannerKind.Caution, glyph = AppIcons.Power, actionLabel = "Reboot", onAction = actions.onReboot) }
+		if (data.message != null) item { Banner(data.message, kind = BannerKind.Blocked, actionLabel = "Dismiss", onAction = actions.onDismissMessage) }
+		if (console.jobs.isNotEmpty() && !console.open && console.running) item { Banner("Running", glyph = AppIcons.Play, actionLabel = "Open", onAction = actions.onOpenConsole) }
 		if (data.canInstall || data.canBrowse) item {
-			Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(Space.S3)) {
-				if (data.canInstall) ListAction("Install", AppIcons.Plus, actions.onInstallFromFile, Modifier.weight(1f))
-				if (data.canBrowse) ListAction("Browse", AppIcons.Discover, actions.onBrowse, Modifier.weight(1f))
-			}
+			EqualButtonRow(
+				*listOfNotNull<@Composable (Modifier) -> Unit>(
+					if (data.canInstall) ({ m -> ActionButton("Install", actions.onInstallFromFile, m, glyph = AppIcons.Plus) }) else null,
+					if (data.canBrowse) ({ m -> ActionButton("Browse", actions.onBrowse, m, glyph = AppIcons.Discover) }) else null,
+				).toTypedArray()
+			)
 		}
 		item { FilterRow(data, actions.onFilter) }
 		if (data.visible.isEmpty()) {
 			item {
 				if (data.items.isEmpty()) {
 					EmptyState(
-						"No modules", "Install one from a zip file.",
+						"No modules",
 						actionLabel = if (data.canInstall) "Install from file" else null,
 						onAction = actions.onInstallFromFile,
 					)
 				} else {
-					EmptyState("Nothing here", "", icon = data.filter.glyph())
+					EmptyState("Nothing here", icon = data.filter.glyph())
 				}
 			}
 		}
@@ -252,18 +262,10 @@ private fun Modifier.longPress(onLong: () -> Unit): Modifier = composed {
 
 @Composable
 private fun SelectionBar(count: Int, actions: ModulesActions) {
-	Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.S2)) {
-		IconButton(onClick = actions.onClearSelection) { Icon(AppIcons.Close, "Cancel selection") }
-		Text("$count", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onBackground)
-		FilledTonalButton(onClick = { actions.onBulkEnable(true) }, Modifier.heightIn(min = 52.dp)) {
-			Icon(AppIcons.Check, null, Modifier.size(20.dp))
-			Text("Enable", Modifier.padding(start = Space.S2), maxLines = 1)
-		}
-		FilledTonalButton(onClick = { actions.onBulkEnable(false) }, Modifier.heightIn(min = 52.dp)) {
-			Icon(AppIcons.Dash, null, Modifier.size(20.dp))
-			Text("Disable", Modifier.padding(start = Space.S2), maxLines = 1)
-		}
-	}
+	ScreenHeader("$count", onBack = actions.onClearSelection, actions = {
+		ActionButton("Enable", { actions.onBulkEnable(true) }, glyph = AppIcons.Check)
+		ActionButton("Disable", { actions.onBulkEnable(false) }, glyph = AppIcons.Dash)
+	})
 }
 
 @Composable
@@ -289,65 +291,14 @@ private fun SortMenu(data: ModulesState, actions: ModulesActions) {
 @Composable
 private fun FilterRow(data: ModulesState, onFilter: (ModuleFilter) -> Unit) {
 	val filters = ModuleFilter.entries.filter { data.hasFramework || it == ModuleFilter.ALL || it == ModuleFilter.UPDATES || it == ModuleFilter.DISABLED }
-	Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(Space.S2)) {
-		for (f in filters) {
+	FilterChipRow(
+		filters.map { f ->
 			val n = data.count(f)
-			FilterChip(
-				selected = f == data.filter,
-				onClick = { onFilter(f) },
-				label = { Text(if (f == ModuleFilter.ALL || n == 0) f.label else "${f.label} $n", maxLines = 1) },
-				leadingIcon = { Icon(f.glyph(), null, Modifier.size(18.dp)) },
-			)
-		}
-	}
-}
-
-@Composable
-private fun RebootBanner(onReboot: () -> Unit) {
-	Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large, color = MaterialTheme.status.warn.copy(alpha = 0.16f)) {
-		Row(
-			Modifier.padding(start = Space.Inset, end = Space.S2).heightIn(min = 56.dp),
-			verticalAlignment = Alignment.CenterVertically,
-			horizontalArrangement = Arrangement.spacedBy(Space.S3),
-		) {
-			Icon(AppIcons.Warning, null, Modifier.size(20.dp), tint = MaterialTheme.status.warn)
-			Text("Reboot to apply", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
-			FilledTonalButton(onClick = onReboot, Modifier.heightIn(min = 48.dp)) {
-				Icon(AppIcons.Power, null, Modifier.size(20.dp))
-				Text("Reboot", Modifier.padding(start = Space.S2), maxLines = 1)
-			}
-		}
-	}
-}
-
-@Composable
-private fun MessageBanner(message: String, onDismiss: () -> Unit) {
-	Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large, color = MaterialTheme.status.bad.copy(alpha = 0.16f)) {
-		Row(
-			Modifier.padding(start = Space.Inset, end = Space.S1).heightIn(min = 56.dp),
-			verticalAlignment = Alignment.CenterVertically,
-			horizontalArrangement = Arrangement.spacedBy(Space.S3),
-		) {
-			Icon(AppIcons.Close, null, Modifier.size(20.dp), tint = MaterialTheme.status.bad)
-			Text(message, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
-			IconButton(onClick = onDismiss) { Icon(AppIcons.Close, "Dismiss") }
-		}
-	}
-}
-
-@Composable
-private fun RunningChip(onOpen: () -> Unit) {
-	Surface(Modifier.fillMaxWidth().clickable(onClick = onOpen), shape = MaterialTheme.shapes.large, color = MaterialTheme.status.info.copy(alpha = 0.16f)) {
-		Row(
-			Modifier.padding(horizontal = Space.Inset).heightIn(min = 52.dp),
-			verticalAlignment = Alignment.CenterVertically,
-			horizontalArrangement = Arrangement.spacedBy(Space.S3),
-		) {
-			Icon(AppIcons.Play, null, Modifier.size(20.dp), tint = MaterialTheme.status.info)
-			Text("Running", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
-			Icon(AppIcons.ChevronRight, "Open console")
-		}
-	}
+			ChipOption(f.name, if (f == ModuleFilter.ALL || n == 0) f.label else "${f.label} $n", f.glyph())
+		},
+		setOf(data.filter.name),
+		onToggle = { id -> onFilter(ModuleFilter.valueOf(id)) },
+	)
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -357,17 +308,10 @@ private fun ModuleDetail(item: ModuleItem, data: ModulesState, actions: ModulesA
 		Modifier.verticalScroll(rememberScrollState()).padding(Space.S4),
 		verticalArrangement = Arrangement.spacedBy(Space.S4),
 	) {
-		Row(verticalAlignment = Alignment.CenterVertically) {
-			if (onBack != null) IconButton(onClick = onBack) { Icon(AppIcons.Back, "Back") }
-			Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.S1)) {
-				Text(item.name, style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onBackground)
-				Text(
-					listOf(shortVersion(item.version), item.author).filter { it.isNotBlank() }.joinToString(" · "),
-					style = MaterialTheme.typography.bodyMedium,
-					color = MaterialTheme.colorScheme.onSurfaceVariant,
-				)
-			}
-		}
+		ScreenHeader(
+			item.name, onBack = onBack,
+			subtitle = listOfNotNull(shortVersion(item.version).ifBlank { null }, item.author.ifBlank { null }, if (item.kind == ModuleKind.XPOSED) item.id else null).joinToString(" · ").ifBlank { null },
+		)
 		val badges = item.badges()
 		if (badges.isNotEmpty()) {
 			FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.S2), verticalArrangement = Arrangement.spacedBy(Space.S2)) {
@@ -378,58 +322,27 @@ private fun ModuleDetail(item: ModuleItem, data: ModulesState, actions: ModulesA
 			Text(item.description, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 4, overflow = TextOverflow.Ellipsis)
 		}
 		SectionCard {
-			Row(Modifier.fillMaxWidth().heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
-				Text("Enabled", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
-				Switch(checked = item.enabled, onCheckedChange = { actions.onToggle(item, it) })
-			}
+			ToggleRow("Enabled", item.enabled, { actions.onToggle(item, it) })
 			val showUpdate = item.update != null && data.canUpdate
 			val showAction = item.kind == ModuleKind.ROOT && item.hasAction && data.canRunAction
 			val showWebUi = item.kind == ModuleKind.ROOT && item.hasWebUi && data.canOpenWebUi
 			val showScope = item.kind == ModuleKind.XPOSED && data.canScope
 			if (showUpdate || showAction || showWebUi || showScope) {
-				FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.S3), verticalArrangement = Arrangement.spacedBy(Space.S3)) {
-					if (showUpdate) {
-						Button(onClick = { actions.onUpdate(item) }, Modifier.heightIn(min = 52.dp)) {
-							Icon(AppIcons.Download, null, Modifier.size(20.dp))
-							Text("Update to ${shortVersion(item.update!!.latest)}", Modifier.padding(start = Space.S2))
-						}
-					}
-					if (showAction) {
-						FilledTonalButton(onClick = { actions.onRunAction(item) }, Modifier.heightIn(min = 52.dp)) {
-							Icon(AppIcons.Play, null, Modifier.size(20.dp))
-							Text("Run action", Modifier.padding(start = Space.S2))
-						}
-					}
-					if (showWebUi) {
-						FilledTonalButton(onClick = { actions.onOpenWebUi(item) }, Modifier.heightIn(min = 52.dp)) {
-							Icon(AppIcons.Settings, null, Modifier.size(20.dp))
-							Text("Settings", Modifier.padding(start = Space.S2))
-						}
-					}
-					if (showScope) {
-						FilledTonalButton(onClick = { actions.onOpenScope(item) }, Modifier.heightIn(min = 52.dp)) {
-							Icon(AppIcons.Hooks, null, Modifier.size(20.dp))
-							Text("Scope", Modifier.padding(start = Space.S2))
-						}
-					}
+				val buttons = buildList<@Composable (Modifier) -> Unit> {
+					if (showUpdate) add { m -> ActionButton("Update", { actions.onUpdate(item) }, m, ActionStyle.Primary, AppIcons.Download) }
+					if (showAction) add { m -> ActionButton("Action", { actions.onRunAction(item) }, m, glyph = AppIcons.Play) }
+					if (showWebUi) add { m -> ActionButton("Settings", { actions.onOpenWebUi(item) }, m, glyph = AppIcons.Settings) }
+					if (showScope) add { m -> ActionButton("Scope", { actions.onOpenScope(item) }, m, glyph = AppIcons.Hooks) }
 				}
+				EqualButtonRow(*buttons.toTypedArray())
 			}
 		}
 		if (item.kind == ModuleKind.ROOT && Capability.MODULES in data.capabilities) {
 			if (item.pendingRemove) {
-				OutlinedButton(onClick = { actions.onRemove(item, false) }, Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Text("Undo remove") }
+				ActionButton("Undo remove", { actions.onRemove(item, false) }, Modifier.fillMaxWidth(), glyph = AppIcons.Refresh)
 			} else {
 				HoldToConfirmButton("Remove module", onConfirmed = { actions.onRemove(item, true) })
 			}
 		}
-	}
-}
-
-/** One of the two list actions: tonal, glyph first, equal height with its neighbour. */
-@Composable
-private fun ListAction(label: String, glyph: ImageVector, onClick: () -> Unit, modifier: Modifier) {
-	FilledTonalButton(onClick = onClick, modifier.fillMaxHeight().heightIn(min = 52.dp)) {
-		Icon(glyph, null, Modifier.size(20.dp))
-		Text(label, Modifier.padding(start = Space.S2), textAlign = TextAlign.Center, maxLines = if (LocalDensity.current.fontScale > 1.3f) Int.MAX_VALUE else 1)
 	}
 }

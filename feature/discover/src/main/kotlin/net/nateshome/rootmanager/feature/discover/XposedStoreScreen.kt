@@ -40,7 +40,11 @@ import androidx.compose.ui.unit.dp
 import net.nateshome.rootmanager.ui.components.EmptyState
 import net.nateshome.rootmanager.ui.components.ErrorState
 import net.nateshome.rootmanager.ui.components.LoadingState
-import net.nateshome.rootmanager.ui.components.ScreenTitle
+import net.nateshome.rootmanager.ui.components.ScreenHeader
+import net.nateshome.rootmanager.ui.components.ActionButton
+import net.nateshome.rootmanager.ui.components.ActionStyle
+import net.nateshome.rootmanager.ui.components.Banner
+import net.nateshome.rootmanager.ui.components.BannerKind
 import net.nateshome.rootmanager.ui.components.SectionCard
 import net.nateshome.rootmanager.ui.components.Space
 import net.nateshome.rootmanager.ui.components.StatusKind
@@ -58,54 +62,54 @@ class XposedActions(
 
 /** The public Xposed module catalogue: a list, and the module page beside it or on top. */
 @Composable
-internal fun XposedStoreScreen(ui: XposedStoreUi, actions: XposedActions, modifier: Modifier = Modifier) {
+internal fun XposedStoreScreen(ui: XposedStoreUi, actions: XposedActions, header: @Composable () -> Unit, modifier: Modifier = Modifier) {
 	BoxWithConstraints(modifier.fillMaxSize()) {
 		val wide = maxWidth >= WIDE
 		val selected = ui.selected
 		BackHandler(enabled = selected != null && !wide) { actions.onSelect(null) }
 		if (wide) {
 			Row(Modifier.fillMaxSize()) {
-				XList(ui, actions, Modifier.width(this@BoxWithConstraints.maxWidth * 0.42f).fillMaxHeight())
+				Column(Modifier.width(this@BoxWithConstraints.maxWidth * 0.42f).fillMaxHeight()) {
+					header()
+					XList(ui, actions, Modifier.weight(1f).fillMaxWidth())
+				}
 				Box(Modifier.weight(1f).fillMaxHeight()) {
-					if (selected == null) EmptyState("Pick a module", "", Modifier.fillMaxWidth().padding(top = Space.S8), icon = AppIcons.Hooks)
+					if (selected == null) EmptyState("Pick a module", modifier = Modifier.fillMaxSize(), icon = AppIcons.Hooks)
 					else XDetail(selected, ui.busy[selected.entry.name], actions, onBack = null)
 				}
 			}
 		} else if (selected != null) {
 			XDetail(selected, ui.busy[selected.entry.name], actions, onBack = { actions.onSelect(null) })
 		} else {
-			XList(ui, actions, Modifier.fillMaxSize())
+			Column(Modifier.fillMaxSize()) {
+				header()
+				XList(ui, actions, Modifier.weight(1f).fillMaxWidth())
+			}
+		}
+	}
+}
+
+/** The sort choice, shown in the header while the Xposed tab is open. */
+@Composable
+internal fun XposedSortMenu(sort: XSort, actions: XposedActions) {
+	var menu by remember { mutableStateOf(false) }
+	Box {
+		GlyphButton(Glyphs.Sort, "Sort", { menu = true })
+		DropdownMenu(menu, { menu = false }) {
+			listOf(XSort.UPDATED to "Updated", XSort.NAME to "Name", XSort.STARS to "Stars").forEach { (s, label) ->
+				DropdownMenuItem(
+					text = { Text("Sort by $label") },
+					onClick = { actions.onSort(s); menu = false },
+					trailingIcon = { if (sort == s) Icon(AppIcons.Check, null, Modifier.size(20.dp)) }
+				)
+			}
 		}
 	}
 }
 
 @Composable
 private fun XList(ui: XposedStoreUi, actions: XposedActions, modifier: Modifier) {
-	var menu by remember { mutableStateOf(false) }
 	LazyColumn(modifier, contentPadding = PaddingValues(Space.S4), verticalArrangement = Arrangement.spacedBy(Space.S3)) {
-		item {
-			ScreenTitle(
-				"Xposed modules",
-				summary = if (ui.loaded) "${ui.rows.size} found" else null,
-				trailing = {
-					Row {
-						GlyphButton(AppIcons.Refresh, "Reload", actions.onReload, enabled = !ui.loading)
-						Box {
-							GlyphButton(Glyphs.Sort, "Sort", { menu = true })
-							DropdownMenu(menu, { menu = false }) {
-								listOf(XSort.UPDATED to "Updated", XSort.NAME to "Name", XSort.STARS to "Stars").forEach { (s, label) ->
-									DropdownMenuItem(
-										text = { Text("Sort by $label") },
-										onClick = { actions.onSort(s); menu = false },
-										trailingIcon = { if (ui.sort == s) Icon(AppIcons.Check, null, Modifier.size(20.dp)) }
-									)
-								}
-							}
-						}
-					}
-				}
-			)
-		}
 		if (ui.loading) item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
 		item {
 			OutlinedTextField(
@@ -120,9 +124,9 @@ private fun XList(ui: XposedStoreUi, actions: XposedActions, modifier: Modifier)
 		} else if (!ui.loaded) {
 			item { LoadingState("Loading the module list") }
 		} else if (ui.rows.isEmpty()) {
-			item { EmptyState("Nothing found", "Try another word.", icon = AppIcons.Discover) }
+			item { EmptyState("Nothing found", icon = AppIcons.Discover) }
 		}
-		if (ui.error != null && ui.loaded) item { Banner(ui.error, StatusKind.Warn) }
+		if (ui.error != null && ui.loaded) item { Banner(ui.error, kind = BannerKind.Caution) }
 		items(ui.rows, key = { it.entry.name }) { row ->
 			val e = row.entry
 			TapCard(selected = e.name == ui.selectedPackage, onClick = { actions.onSelect(e.name) }) {
@@ -149,14 +153,7 @@ private fun XList(ui: XposedStoreUi, actions: XposedActions, modifier: Modifier)
 private fun XDetail(row: XRow, busy: XInstall?, actions: XposedActions, onBack: (() -> Unit)?) {
 	val e = row.entry
 	Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(Space.S4), verticalArrangement = Arrangement.spacedBy(Space.S4)) {
-		Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.S3)) {
-			if (onBack != null) GlyphButton(AppIcons.Back, "Back", onBack)
-			Picture(null, AppIcons.Hooks, size = 56.dp)
-			Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.S1)) {
-				Text(e.title, style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onBackground, maxLines = 2, overflow = TextOverflow.Ellipsis)
-				Text(e.name, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-			}
-		}
+		ScreenHeader(e.title, onBack = onBack, subtitle = e.name)
 		if (row.installed) StatusPill(StatusKind.Ok, "Installed", glyph = AppIcons.Check)
 		when (busy) {
 			is XInstall.Downloading ->
@@ -169,14 +166,14 @@ private fun XDetail(row: XRow, busy: XInstall?, actions: XposedActions, onBack: 
 				LinearProgressIndicator(Modifier.fillMaxWidth())
 				Text("Installing", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
 			}
-			XInstall.Done -> Banner("Installed. Enable it in the module list, then restart the apps it hooks.", StatusKind.Ok)
-			is XInstall.Failed -> Banner(busy.message, StatusKind.Bad)
+			XInstall.Done -> Banner("Installed. Enable it in the module list, then restart the apps it hooks.", glyph = AppIcons.Check)
+			is XInstall.Failed -> Banner(busy.message, kind = BannerKind.Blocked)
 			null -> {}
 		}
 		val working = busy is XInstall.Downloading || busy == XInstall.Installing
 		ActionButton(
-			(if (row.installed) "Reinstall " else "Install ") + e.version, AppIcons.Download,
-			{ actions.onInstall(e.name) }, enabled = !working, filled = true
+			(if (row.installed) "Reinstall " else "Install ") + e.version,
+			{ actions.onInstall(e.name) }, Modifier.fillMaxWidth(), ActionStyle.Primary, AppIcons.Download, enabled = !working
 		)
 		if (!e.summary.isNullOrBlank()) {
 			Text(e.summary, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)

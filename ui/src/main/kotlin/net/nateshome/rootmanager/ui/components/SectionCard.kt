@@ -12,6 +12,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 
 /** A group on a container surface, titled when [title] is given. Content never touches the edge ([Space.Inset]). */
@@ -33,7 +35,7 @@ fun SectionCard(
 				Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
 					Text(
 						title.orEmpty(),
-						Modifier.weight(1f),
+						Modifier.weight(1f).semantics { if (title != null) heading() },
 						style = MaterialTheme.typography.titleMedium,
 						color = MaterialTheme.colorScheme.onSurface
 					)

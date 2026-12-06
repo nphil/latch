@@ -15,9 +15,16 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.Icon
+import androidx.compose.ui.unit.dp
+import net.nateshome.rootmanager.ui.components.ActionButton
+import net.nateshome.rootmanager.ui.components.ActionStyle
+import net.nateshome.rootmanager.ui.components.Banner
+import net.nateshome.rootmanager.ui.components.BannerKind
 import net.nateshome.rootmanager.ui.components.EmptyState
-import net.nateshome.rootmanager.ui.components.ScreenTitle
 import net.nateshome.rootmanager.ui.components.Space
 import net.nateshome.rootmanager.ui.components.StatusKind
 import net.nateshome.rootmanager.ui.components.StatusPill
@@ -32,44 +39,36 @@ internal fun QueueScreen(ui: QueueUi, actions: DiscoverActions, onOpen: (String)
 		contentPadding = PaddingValues(Space.S4),
 		verticalArrangement = Arrangement.spacedBy(Space.S3)
 	) {
-		item {
-			ScreenTitle(
-				"Updates",
-				summary = when {
-					ui.checking -> "Checking"
-					ui.lastCheckedMillis > 0 -> "Checked " + Format.ago(ui.nowMillis, ui.lastCheckedMillis)
-					else -> null
-				},
-				trailing = { GlyphButton(AppIcons.Refresh, "Check now", { actions.onRefresh(true) }, enabled = !ui.checking) }
-			)
+		if (!ui.checking && ui.lastCheckedMillis > 0) {
+			item { Text("Checked " + Format.ago(ui.nowMillis, ui.lastCheckedMillis), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
 		}
 		if (ui.checking) item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
 		items(ui.flagged, key = { "flag:" + it.id }) { f ->
-			Banner(f.name + " is on the blacklist" + if (f.reason.isNotBlank()) ": " + f.reason else "", StatusKind.Bad)
+			Banner(f.name + " is on the blacklist" + if (f.reason.isNotBlank()) ": " + f.reason else "", kind = BannerKind.Blocked)
 		}
-		if (ui.failures > 0 && !ui.checking) item { Banner("${ui.failures} update lists could not be read", StatusKind.Warn) }
+		if (ui.failures > 0 && !ui.checking) item { Banner(if (ui.failures == 1) "1 update list could not be read" else "${ui.failures} update lists could not be read", kind = BannerKind.Caution) }
 		if (ui.isEmpty && !ui.checking) {
-			item { EmptyState("Up to date", "No newer versions found.", icon = AppIcons.Check) }
+			item { EmptyState("Up to date", icon = AppIcons.Check) }
 		}
 		if (ui.updates.isNotEmpty()) {
 			item {
-				GroupHeader("Updates", ui.updates.size, "Update all", AppIcons.Download, enabled = !ui.running && ui.updates.any { !it.blacklisted }, onClick = actions.onUpdateAll)
+				GroupHeader("Updates", AppIcons.Download, ui.updates.size, "Update all", enabled = !ui.running && ui.updates.any { !it.blacklisted }, onClick = actions.onUpdateAll)
 			}
 			items(ui.updates, key = { "up:" + it.id }) { QueueItemRow(it, ui.running, actions, onOpen) }
 		}
 		if (ui.added.isNotEmpty()) {
 			item {
-				GroupHeader("Queued", ui.added.size, "Install all", Glyphs.Queue, enabled = !ui.running && ui.added.any { !it.blacklisted }, onClick = actions.onInstallAdded)
+				GroupHeader("Queued", Glyphs.Queue, ui.added.size, "Install all", enabled = !ui.running && ui.added.any { !it.blacklisted }, onClick = actions.onInstallAdded)
 			}
 			items(ui.added, key = { "add:" + it.id }) { QueueItemRow(it, ui.running, actions, onOpen) }
 		}
 		if (ui.muted.isNotEmpty()) {
-			item { Text("Muted ${ui.muted.size}", Modifier.padding(top = Space.S3), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+			item { GroupHeader("Muted", Glyphs.Muted, ui.muted.size, null, enabled = false, onClick = {}) }
 			items(ui.muted, key = { "mute:" + it.id }) { row ->
 				TapCard(onClick = { onOpen(row.id) }) {
 					Row(Modifier.heightIn(min = Space.Target).padding(start = Space.S4, top = Space.S2, bottom = Space.S2, end = Space.S2), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.S3)) {
 						RowText(row, Modifier.weight(1f))
-						ActionButton("Unmute", AppIcons.Check, { actions.onIgnore(row.id, false) })
+						ActionButton("Unmute", { actions.onIgnore(row.id, false) }, glyph = AppIcons.Check)
 					}
 				}
 			}
@@ -77,11 +76,13 @@ internal fun QueueScreen(ui: QueueUi, actions: DiscoverActions, onOpen: (String)
 	}
 }
 
+/** One section header for every group: glyph, title and count, and an optional action. */
 @Composable
-private fun GroupHeader(title: String, count: Int, action: String, glyph: androidx.compose.ui.graphics.vector.ImageVector, enabled: Boolean, onClick: () -> Unit) {
-	Row(Modifier.fillMaxWidth().padding(top = Space.S2), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.S3)) {
-		Text("$title $count", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onBackground)
-		ActionButton(action, glyph, onClick, enabled = enabled, filled = true)
+private fun GroupHeader(title: String, glyph: ImageVector, count: Int, action: String?, enabled: Boolean, onClick: () -> Unit) {
+	Row(Modifier.fillMaxWidth().heightIn(min = Space.Target).padding(top = Space.S2), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.S3)) {
+		Icon(glyph, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+		Text("$title $count", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onBackground, maxLines = 1)
+		if (action != null) ActionButton(action, onClick, glyph = glyph, enabled = enabled)
 	}
 }
 

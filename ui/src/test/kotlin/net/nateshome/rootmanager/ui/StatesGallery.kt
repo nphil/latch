@@ -12,7 +12,24 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import net.nateshome.rootmanager.ui.components.ActionButton
+import net.nateshome.rootmanager.ui.components.ActionStyle
 import net.nateshome.rootmanager.ui.components.Backdrop
+import net.nateshome.rootmanager.ui.components.Banner
+import net.nateshome.rootmanager.ui.components.BannerKind
+import net.nateshome.rootmanager.ui.components.ChipOption
+import net.nateshome.rootmanager.ui.components.EqualButtonRow
+import net.nateshome.rootmanager.ui.components.FilterChipRow
+import net.nateshome.rootmanager.ui.components.HeaderAction
+import net.nateshome.rootmanager.ui.components.NavRow
+import net.nateshome.rootmanager.ui.components.ScreenHeader
+import net.nateshome.rootmanager.ui.components.SectionTab
+import net.nateshome.rootmanager.ui.components.SectionTabs
+import net.nateshome.rootmanager.ui.components.ToggleRow
 import net.nateshome.rootmanager.ui.icons.AppIcons
 import net.nateshome.rootmanager.ui.components.ConsoleView
 import net.nateshome.rootmanager.ui.components.EmptyState
@@ -64,7 +81,7 @@ class StatesGallery : ScreenshotTest("phone") {
 				HoldButtonFace("Remove module", "Hold to remove at next boot", 0f)
 				HoldButtonFace("Remove module", "Hold to remove at next boot", 0.6f)
 				StaleBanner("14 min ago", onRefresh = {})
-				EmptyState("No modules", "Install one from a zip file.", actionLabel = "Install from file")
+				EmptyState("No modules", actionLabel = "Install from file")
 				ErrorState("Root shell was denied.", onRetry = {})
 			}
 		}
@@ -72,4 +89,43 @@ class StatesGallery : ScreenshotTest("phone") {
 
 	@Test fun gallery_light() = shoot("states", "components", false) { Gallery() }
 	@Test fun gallery_dark() = shoot("states", "components", true) { Gallery() }
+
+	@Composable
+	private fun Primitives() {
+		var tab by remember { mutableStateOf("modules") }
+		var chips by remember { mutableStateOf(setOf("all")) }
+		Backdrop {
+			Column(
+				Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+				verticalArrangement = Arrangement.spacedBy(12.dp)
+			) {
+				ScreenHeader("Modules", actions = { HeaderAction(AppIcons.More, "More", {}) })
+				ScreenHeader("Scope", onBack = {}, subtitle = "Encore Tweaks", actions = { HeaderAction(AppIcons.Refresh, "Refresh", {}, enabled = false) })
+				SectionTabs(listOf(SectionTab("modules", "Modules"), SectionTab("logs", "Logs", badge = "3"), SectionTab("settings", "Settings")), tab, { tab = it })
+				FilterChipRow(
+					listOf("all", "enabled", "disabled", "updates", "with actions", "hidden", "system").map { ChipOption(it, it.replaceFirstChar(Char::uppercase)) },
+					chips, { chips = if (it in chips) chips - it else chips + it }
+				)
+				SectionCard {
+					ToggleRow("Zygisk", true, {}, glyph = AppIcons.Hooks)
+					ToggleRow("Enforce DenyList", false, {}, glyph = AppIcons.Root, caption = "Hides root from listed apps")
+					NavRow("Language", {}, glyph = AppIcons.Settings, value = "English")
+				}
+				Banner("Reboot to apply 2 changes", kind = BannerKind.Caution, actionLabel = "Reboot")
+				Banner("Not available offline", kind = BannerKind.Info)
+				Banner("This repository is blacklisted", kind = BannerKind.Blocked, actionLabel = "Details")
+				EqualButtonRow(
+					{ m -> ActionButton("Update", {}, m, ActionStyle.Primary, AppIcons.Download) },
+					{ m -> ActionButton("Run action", {}, m, glyph = AppIcons.Play) },
+					{ m -> ActionButton("Settings", {}, m, glyph = AppIcons.Settings) }
+				)
+				HoldButtonFace("Remove module", "Hold to remove at next boot", 0.6f)
+				EmptyState("Nothing here", actionLabel = "Add one")
+			}
+		}
+	}
+
+	@Test fun primitives_light() = shoot("states", "primitives", false) { Primitives() }
+	@Test fun primitives_dark() = shoot("states", "primitives", true) { Primitives() }
+	@Test fun primitives_light_200() = shoot("states", "primitives", false, 2f) { Primitives() }
 }

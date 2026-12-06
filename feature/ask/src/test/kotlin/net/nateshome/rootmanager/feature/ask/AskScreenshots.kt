@@ -59,7 +59,7 @@ abstract class AskScreenshots(private val device: String) {
 	private val files = AppIdentity.of(10322, apps)!!
 	private val maps = AppIdentity.of(1010402, apps)!!
 
-	private fun asking(secondsLeft: Int = 24) = AskState(Stage.ASKING, secondsLeft = secondsLeft)
+	private fun asking(secondsLeft: Int = 24) = AskState(Stage.ASKING, secondsLeft = secondsLeft, remember = true)
 	private val allowed = AskState(Stage.ALLOWED, secondsLeft = 27, decision = Decision.ALLOWED_10_MIN)
 	private val allowedAlways = AskState(Stage.ALLOWED, secondsLeft = 27, decision = Decision.ALLOWED_ALWAYS)
 
@@ -69,7 +69,7 @@ abstract class AskScreenshots(private val device: String) {
 		state: AskState,
 		dark: Boolean,
 		fontScale: Float = 1f,
-		remember: Boolean = false,
+		remember: Boolean = true,
 		canReopen: Boolean = true,
 		icon: Painter? = null,
 		brand: Boolean = false,
@@ -102,9 +102,9 @@ abstract class AskScreenshots(private val device: String) {
 	@Test fun askingWithIcon_light() = shoot("asking-icon", terminal, asking(), dark = false, icon = FakeIcon, brand = true)
 	@Test fun askingWithIcon_dark() = shoot("asking-icon", terminal, asking(), dark = true, icon = FakeIcon, brand = true)
 
-	@Test fun remembered_light() = shoot("remembered", probe, asking(9), dark = false, remember = true)
-	@Test fun remembered_dark() = shoot("remembered", probe, asking(9), dark = true, remember = true)
-	@Test fun remembered_light_200() = shoot("remembered", probe, asking(9), dark = false, fontScale = 2f, remember = true)
+	@Test fun thisTime_light() = shoot("this-time", probe, asking(9), dark = false, remember = false)
+	@Test fun thisTime_dark() = shoot("this-time", probe, asking(9), dark = true, remember = false)
+	@Test fun thisTime_light_200() = shoot("this-time", probe, asking(9), dark = false, fontScale = 2f, remember = false)
 
 	@Test fun allowed_light() = shoot("allowed", probe, allowed, dark = false)
 	@Test fun allowed_dark() = shoot("allowed", probe, allowed, dark = true)
