@@ -81,10 +81,98 @@ class HelperScriptTest {
 		assertEquals(listOf(call(0, 10357)), calls())
 	}
 
-	@Test fun uidsThatAreNotAppsAreSkippedBeforeAnyWindow() {
-		for (uid in listOf(0, 1000, 2000, 9999, 20000, 90001, 100000, 99999999999)) sh("load_conf; handle_line '${line(uid)}'")
+	@Test fun rootAndUidsThatAreNeitherAppsNorTheShellAreSkippedBeforeAnyWindow() {
+		for (uid in listOf(0, 1000, 1001, 1999, 2001, 9999, 20000, 90001, 100000, 99999999999)) sh("load_conf; handle_line '${line(uid)}'")
 		assertEquals(emptyList<String>(), calls())
 		assertFalse(File(base, "asked").list().orEmpty().isNotEmpty())
+	}
+
+	@Test fun theAdbShellOfAnyUserOpensTheWindow() {
+		sh("load_conf; now() { echo 1000; }; handle_line '${line(2000)}'; handle_line '${line(1002000)}'; handle_line '${line("02000")}'")
+		assertEquals(listOf(call(0, 2000), call(10, 1002000)), calls()) // the third line is the first uid again, inside 60 s
+		assertEquals("1000", File(base, "asked/2000").readText().trim())
+	}
+
+	@Test fun theShellFollowsTheSameDenyAndModeRulesUnderItsBareAppId() {
+		File(base, "multiuser").writeText("0\n")
+		sh("load_conf; load_mode; handle_line '${line(1002000)}'")
+		assertEquals(emptyList<String>(), calls()) // owner-only: another user's shell has no policy
+		File(base, "multiuser").writeText("2\n")
+		File(base, "deny").mkdirs()
+		File(base, "deny/2000").writeText("0\n")
+		sh("load_conf; load_mode; handle_line '${line(2000)}'; handle_line '${line(1002000)}'")
+		assertEquals(emptyList<String>(), calls()) // a remembered deny of row 2000 covers the shell of every user
+		File(base, "deny/2000").delete()
+		File(base, "multiuser").writeText("1\n")
+		sh("load_conf; load_mode; handle_line '${line(1002000)}'")
+		assertEquals(listOf(call(0, 1002000)), calls())
+	}
+
+	@Test fun policyKeysOfSystemUidsAreTheBareAppId() {
+		val out = sh(
+			"""
+			load_conf; MODE=2; policy_key 2000; policy_key 1002000; policy_key 10357; policy_key 1010357
+			MODE=1; policy_key 1002000; MODE=0; policy_key 2000; policy_key 1002000 || echo none
+			""".trimIndent()
+		)
+		assertEquals(listOf("2000", "2000", "10357", "1010357", "2000", "2000", "none"), out.lines().filter { it.isNotBlank() })
+	}
+
+	private fun proc(pid: Int, name: String, uid: Int, ppid: Int, start: Long, cmdline: String? = null) {
+		val dir = File(tmp.root, "proc/$pid").apply { mkdirs() }
+		File(dir, "status").writeText("Name:\t$name\nState:\tS (sleeping)\nPid:\t$pid\nPPid:\t$ppid\nUid:\t$uid\t$uid\t$uid\t$uid\nGid:\t$uid\t$uid\t$uid\t$uid\n")
+		val fields = (listOf("S", "$ppid") + List(17) { "0" }).joinToString(" ")
+		File(dir, "stat").writeText("$pid ($name) $fields $start 0 0\n")
+		if (cmdline != null) File(dir, "cmdline").writeText(cmdline)
+	}
+
+	private fun procEnv() = mapOf("ASK_PROC" to File(tmp.root, "proc").path)
+
+	@Test fun theParentOfTheNewestSuClientIsNamedByItsCommandLine() {
+		proc(90, "sh", 2000, 1, 10, "sh\u0000-c\u0000old\u0000")
+		proc(91, "sh", 2000, 1, 20, "/system/bin/sh\u0000-c\u0000su -c id\u0000")
+		proc(100, "su", 2000, 90, 50)
+		proc(200, "su", 2000, 91, 90)
+		proc(300, "logcat", 2000, 91, 99, "logcat\u0000")
+		proc(400, "su", 10357, 90, 95)
+		assertEquals("/system/bin/sh -c su -c id", sh("requester_preview 2000", procEnv()).trim())
+		sh("load_conf; handle_line '${line(2000)}'", procEnv())
+		assertEquals(listOf(call(0, 2000) + " --es via /system/bin/sh -c su -c id"), calls())
+	}
+
+	@Test fun noSuClientOrAnUnreadableParentMeansNoExtraAtAll() {
+		proc(300, "logcat", 2000, 1, 99, "logcat\u0000")
+		proc(100, "su", 2000, 77, 70) // the newest client's parent is gone
+		proc(101, "su", 2000, 1, 60) // an older one's parent is init
+		assertEquals("", sh("requester_preview 2000", procEnv()).trim())
+		sh("load_conf; handle_line '${line(2000)}'", procEnv())
+		assertEquals(listOf(call(0, 2000)), calls())
+		assertEquals("", sh("requester_preview 2000", mapOf("ASK_PROC" to File(tmp.root, "missing").path)).trim())
+	}
+
+	@Test fun thePreviewMasksSecretsAndStopsAtSixtyCharacters() {
+		proc(91, "sh", 2000, 1, 20, "sh\u0000-c\u0000su\u0000--password\u0000hunter2\u0000API_TOKEN=abc\u0000Authorization:\u0000Bearer\u0000xyz\u0000")
+		proc(100, "su", 2000, 91, 50)
+		assertEquals("sh -c su --password *** API_TOKEN=*** Authorization: Bearer", sh("requester_preview 2000", procEnv()).trim())
+		proc(92, "sh", 2000, 1, 30, "x".repeat(200))
+		proc(101, "su", 2000, 92, 60)
+		assertEquals("x".repeat(60), sh("requester_preview 2000", procEnv()).trim())
+	}
+
+	@Test fun textFromAProcessIsPassedAsOneLiteralArgumentNeverRunByTheShell() {
+		val marker = File(tmp.root, "pwned")
+		proc(91, "sh", 2000, 1, 20, "x\u0000;touch ${marker.path};\u0000`touch ${marker.path}`\u0000\$(touch ${marker.path})\u0000*\u0000'q\u0000")
+		proc(100, "su", 2000, 91, 50)
+		sh("load_conf; handle_line '${line(2000)}'", procEnv())
+		assertFalse(marker.exists())
+		assertEquals(1, calls().size)
+		assertTrue(calls().single().startsWith(call(0, 2000) + " --es via x ;touch "))
+	}
+
+	@Test fun globsAndSubstitutionsInTheCommandLineStayLiteralText() {
+		proc(91, "sh", 2000, 1, 20, "ls\u0000*\u0000`id`\u0000\$(id)\u0000'q\u0000")
+		proc(100, "su", 2000, 91, 50)
+		assertEquals("ls * `id` \$(id) 'q", sh("requester_preview 2000", procEnv()).trim())
 	}
 
 	@Test fun linesThatAreNotARefusedAttemptAreIgnored() {

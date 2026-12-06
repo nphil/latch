@@ -1,5 +1,6 @@
 package net.nateshome.rootmanager.feature.root
 
+import net.nateshome.rootmanager.core.apps.AdbShell
 import net.nateshome.rootmanager.core.apps.AppInfo
 import net.nateshome.rootmanager.core.apps.AppSigners
 import net.nateshome.rootmanager.core.apps.InstalledApps
@@ -124,7 +125,8 @@ class RootViewModel(
 	}
 
 	private fun labelFor(uid: Int, packages: List<String> = emptyList()): String =
-		known.firstOrNull { it.uid == uid }?.label
+		AdbShell.labelOf(uid)
+			?: known.firstOrNull { it.uid == uid }?.label
 			?: packages.firstNotNullOfOrNull { p -> known.firstOrNull { it.packageName == p }?.label }
 			?: packages.firstOrNull() ?: "uid $uid"
 

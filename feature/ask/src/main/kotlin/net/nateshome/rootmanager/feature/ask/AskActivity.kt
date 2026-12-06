@@ -23,7 +23,8 @@ import net.nateshome.rootmanager.ui.theme.ThemeMode as UiThemeMode
 
 /**
  * The root request window (PLAN D3). Not exported: the helper module starts it as root with
- * `am start --user <uid/100000> -n <app>/<this class> --ei uid <uid>` after an app was refused.
+ * `am start --user <uid/100000> -n <app>/<this class> --ei uid <uid> [--es via <preview>]` after an app
+ * (or the ADB shell of a USB computer) was refused.
  * A second request while it is open arrives in [onNewIntent] and waits its turn.
  * The application must implement [AskHost]; without it the activity closes and stores nothing.
  */
@@ -113,7 +114,7 @@ class AskActivity : ComponentActivity() {
 	private fun submit(intent: Intent) {
 		val uid = intent.getIntExtra(EXTRA_UID, -1)
 		if (uid >= 0) {
-			model.controller.submit(uid)
+			model.controller.submit(uid, RequesterPreview.clean(intent.getStringExtra(EXTRA_VIA)))
 		} else if (model.controller.state.value.stage == Stage.IDLE) {
 			finish()
 		}
@@ -139,5 +140,8 @@ class AskActivity : ComponentActivity() {
 	companion object {
 		/** Int extra: the uid that was refused. */
 		const val EXTRA_UID = "uid"
+
+		/** String extra, optional: a short redacted preview of the process that asked (the helper's `--es via`). */
+		const val EXTRA_VIA = "via"
 	}
 }

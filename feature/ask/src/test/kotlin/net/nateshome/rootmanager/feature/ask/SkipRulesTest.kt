@@ -1,6 +1,7 @@
 package net.nateshome.rootmanager.feature.ask
 
 import net.nateshome.rootmanager.core.engine.Grant
+import net.nateshome.rootmanager.core.engine.MultiuserMode
 import net.nateshome.rootmanager.core.engine.Policy
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -18,7 +19,7 @@ class SkipRulesTest {
 		assertTrue(SkipRules.isAppUid(1010357)) // user 10
 		assertFalse(SkipRules.isAppUid(0))
 		assertFalse(SkipRules.isAppUid(1000)) // system
-		assertFalse(SkipRules.isAppUid(2000)) // shell
+		assertFalse(SkipRules.isAppUid(2000)) // shell is not an app uid, but it may ask:
 		assertFalse(SkipRules.isAppUid(9999))
 		assertFalse(SkipRules.isAppUid(20000)) // sdk sandbox
 		assertFalse(SkipRules.isAppUid(90001)) // isolated
@@ -63,7 +64,8 @@ class SkipRulesTest {
 
 	@Test fun rulesApplyInTheHelpersOrder() {
 		val deny = listOf(Grant(10357, policy = Policy.DENY))
-		assertEquals(SkipReason.NOT_AN_APP, SkipRules.check(2000, now, deny, mapOf(2000 to now)))
+		assertEquals(SkipReason.NOT_AN_APP, SkipRules.check(1000, now, deny, mapOf(1000 to now)))
+		assertEquals(SkipReason.NOT_AN_APP, SkipRules.check(0, now, emptyList(), emptyMap()))
 		assertEquals(SkipReason.REMEMBERED_DENY, SkipRules.check(10357, now, deny, mapOf(10357 to now)))
 	}
 
@@ -94,5 +96,22 @@ class SkipRulesTest {
 		assertNull(Decision.DENIED.grant(10357, now))
 		assertNull(Decision.DENIED_DISMISSED.grant(10357, now))
 		assertNull(Decision.DENIED_TIMEOUT.grant(10357, now))
+	}
+
+	@Test fun theAdbShellMayAskButRootAndOtherSystemUidsMayNot() {
+		assertTrue(SkipRules.isAskable(2000))
+		assertTrue(SkipRules.isAskable(1002000))
+		for (uid in listOf(0, 1000, 1001, 9999, 20000, 90001, -2000)) assertFalse("$uid", SkipRules.isAskable(uid))
+		assertNull(SkipRules.check(2000, 1_000, emptyList(), emptyMap()))
+		assertEquals(SkipReason.REMEMBERED_DENY, SkipRules.check(2000, 1_000, listOf(Grant(2000, policy = Policy.DENY)), emptyMap()))
+		assertEquals(SkipReason.ALREADY_ALLOWED, SkipRules.check(2000, 1_000, listOf(Grant(2000, policy = Policy.ALLOW)), emptyMap()))
+	}
+
+	@Test fun theShellOfAnotherUserIsKeyedByTheBareAppIdInEveryMode() {
+		assertEquals(2000, PolicyKey.of(2000, MultiuserMode.USER))
+		assertEquals(2000, PolicyKey.of(1002000, MultiuserMode.USER))
+		assertEquals(2000, PolicyKey.of(1002000, MultiuserMode.OWNER_MANAGED))
+		assertNull(PolicyKey.of(1002000, MultiuserMode.OWNER_ONLY))
+		assertEquals(1010357, PolicyKey.of(1010357, MultiuserMode.USER))
 	}
 }

@@ -3,6 +3,7 @@ package net.nateshome.rootmanager.adapter.magisk
 import android.database.sqlite.SQLiteDatabase
 import net.nateshome.rootmanager.core.OpError
 import net.nateshome.rootmanager.core.Outcome
+import net.nateshome.rootmanager.core.apps.CommandPreview
 import net.nateshome.rootmanager.core.engine.SuAction
 import net.nateshome.rootmanager.core.engine.SuLogEntry
 import net.nateshome.rootmanager.core.shell.Quote
@@ -123,27 +124,9 @@ internal class SuLogReader(private val shell: RootShell, private val workDir: Fi
             "nsenter -t 1 -m -- sh -c " + Quote.arg(body)
         }
 
-        private val SECRET_KEY = Regex("(?i)(pass|pwd|token|secret|key|auth|cookie|cred|bearer)")
-        private val SECRET_FLAG = Regex("(?i)^--?(p|pw|pass\\w*|pwd|token|secret|key|auth\\w*|cookie|bearer)$")
-
-        /**
-         * A one-line, shortened command with secret-looking values hidden: `key=value` where the key
-         * names a secret, the word after a flag like `--password`, and the word after `Bearer`.
-         */
+        /** A one-line, shortened command with secret-looking values hidden ([CommandPreview.redact]). */
         fun preview(command: String): String {
-            val words = command.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
-            val out = ArrayList<String>(words.size)
-            var hideNext = false
-            for (w in words) {
-                val eq = w.indexOf('=')
-                out += when {
-                    hideNext -> "***"
-                    eq > 0 && SECRET_KEY.containsMatchIn(w.substring(0, eq)) -> w.substring(0, eq + 1) + "***"
-                    else -> w
-                }
-                hideNext = !hideNext && (SECRET_FLAG.matches(w) || w.equals("Bearer", ignoreCase = true))
-            }
-            val text = out.joinToString(" ")
+            val text = CommandPreview.redact(command)
             return if (text.length > PREVIEW_CHARS) text.take(PREVIEW_CHARS) + "…" else text
         }
     }

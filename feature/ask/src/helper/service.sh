@@ -5,7 +5,8 @@
 # if none applies does the Ask window open (as root, in the Android user the app belongs to).
 #
 # Skip rules (PLAN D3):
-#   1. not an app uid (app ids 10000..19999 of any user)   -> skip
+#   1. not an app uid (app ids 10000..19999 of any user), and not the ADB shell (app id 2000, the USB
+#      computer's `adb shell`; root, uid 0, never asks)   -> skip
 #   2. $BASE/deny/<key> exists and has not ended           -> skip (remembered deny; the file holds the
 #      epoch second the deny ends, 0 or empty: never; an ended one is removed)
 #   3. a window opened for <uid> less than 60 s ago        -> skip ($BASE/asked/<uid> holds epoch seconds)
@@ -26,6 +27,7 @@ CONF=${ASK_CONF:-$BASE/ask.conf}
 AM=${ASK_AM:-am}
 POLL=${ASK_POLL:-2}
 WINDOW=60
+PROC=${ASK_PROC:-/proc}
 ACTIVITY=net.nateshome.rootmanager.feature.ask.AskActivity
 MODE_FILE=${ASK_MODE_FILE:-$BASE/multiuser}
 PM=${ASK_PM:-pm}
@@ -88,15 +90,20 @@ load_mode() {
 }
 
 # policy_key UID: prints the key the engine stores UID's policy under; fails when the mode has none.
+# System uids (app id below 10000, the ADB shell) are stored as the bare app id in every mode, like Magisk.
 policy_key() {
 	case $MODE in
 		0)
 			[ $(($1 / 100000)) -eq 0 ] || return 1
-			printf '%s\n' "$1"
+			_pk=$1
 			;;
-		1) printf '%s\n' $(($1 % 100000)) ;;
-		*) printf '%s\n' "$1" ;;
+		1) _pk=$(($1 % 100000)) ;;
+		*) _pk=$1 ;;
 	esac
+	if [ $((_pk % 100000)) -lt 10000 ]; then
+		_pk=$((_pk % 100000))
+	fi
+	printf '%s\n' "$_pk"
 }
 
 # deny_active KEY: a remembered deny that has not ended. An ended marker is removed.
@@ -123,8 +130,105 @@ app_uid() {
 	[ "$_id" -ge 10000 ] && [ "$_id" -le 19999 ]
 }
 
+# ask_uid UID: a uid that may get a window: an app uid, or the ADB shell (app id 2000 in any user).
+ask_uid() {
+	app_uid "$1" && return 0
+	case $1 in
+		'' | *[!0-9]*) return 1 ;;
+	esac
+	[ "${#1}" -le 9 ] || return 1
+	[ $(($1 % 100000)) -eq 2000 ]
+}
+
+# secret_word WORD: true when WORD names a secret (the words of the Kotlin CommandPreview).
+secret_word() {
+	case $1 in
+		*[Pp][Aa][Ss][Ss]* | *[Pp][Ww][Dd]* | *[Tt][Oo][Kk][Ee][Nn]* | *[Ss][Ee][Cc][Rr][Ee][Tt]* | *[Kk][Ee][Yy]* | \
+			*[Aa][Uu][Tt][Hh]* | *[Cc][Oo][Oo][Kk][Ii][Ee]* | *[Cc][Rr][Ee][Dd]* | *[Bb][Ee][Aa][Rr][Ee][Rr]*) return 0 ;;
+	esac
+	return 1
+}
+
+# redact TEXT: prints TEXT on one line with secret values hidden: `key=value` where the key names a secret,
+# and the word after a flag such as --password or after Bearer.
+redact() {
+	_ro=
+	_hide=0
+	set -f
+	for _w in $1; do
+		if [ "$_hide" = 1 ]; then
+			_o='***'
+			_hide=0
+		else
+			_o=$_w
+			case $_w in
+				?*=*)
+					_key=${_w%%=*}
+					if secret_word "$_key"; then
+						_o="$_key=***"
+					fi
+					;;
+				-*)
+					_n=${_w#-}
+					_n=${_n#-}
+					case $_n in
+						[Pp] | [Pp][Ww] | [Pp][Aa][Ss][Ss]* | [Pp][Ww][Dd] | [Tt][Oo][Kk][Ee][Nn] | [Ss][Ee][Cc][Rr][Ee][Tt] | [Kk][Ee][Yy] | \
+							[Aa][Uu][Tt][Hh]* | [Cc][Oo][Oo][Kk][Ii][Ee] | [Bb][Ee][Aa][Rr][Ee][Rr]) _hide=1 ;;
+					esac
+					;;
+				[Bb][Ee][Aa][Rr][Ee][Rr]) _hide=1 ;;
+			esac
+		fi
+		_ro="${_ro:+$_ro }$_o"
+	done
+	set +f
+	printf '%s' "$_ro"
+}
+
+# requester_preview UID: what asked for root, when it can be known: the newest live `su` client of UID and
+# the command line of its parent (the shell or program that started it), redacted and cut to 60 characters.
+# Prints nothing when there is no such process (a refused client is usually gone by the time the log is
+# read), when the parent is unreadable, or when anything fails. At most 24 candidate processes are looked at.
+requester_preview() {
+	_best=
+	_bt=-1
+	_c=0
+	for _f in $(grep -l "^Uid:[[:space:]]$1[[:space:]]" "$PROC"/[0-9]*/status 2> /dev/null < /dev/null); do
+		_c=$((_c + 1))
+		[ "$_c" -le 24 ] || break
+		_d=${_f%/status}
+		_name=
+		_pp=
+		while read -r _k _v; do
+			case $_k in
+				Name:) _name=$_v ;;
+				PPid:) _pp=$_v ;;
+			esac
+		done 2> /dev/null < "$_f"
+		[ "$_name" = su ] || continue
+		case $_pp in
+			'' | *[!0-9]*) continue ;;
+		esac
+		_s=
+		read -r _s 2> /dev/null < "$_d/stat"
+		set -- ${_s##*) }
+		[ $# -ge 20 ] || continue
+		shift 19
+		case $1 in
+			'' | *[!0-9]*) continue ;;
+		esac
+		if [ "$1" -gt "$_bt" ]; then
+			_bt=$1
+			_best=$_pp
+		fi
+	done
+	[ -n "$_best" ] && [ "$_best" -gt 1 ] || return 0
+	_cmd=$(tr '\000-\037' ' ' 2> /dev/null < "$PROC/$_best/cmdline" | head -c 200)
+	redact "$_cmd" | head -c 60
+}
+
 # start_window UID: opens the Ask activity as root for the user that owns the uid
-# (owner-managed: the owner decides, whoever asked).
+# (owner-managed: the owner decides, whoever asked). The extra `via` carries requester_preview when there is one.
 start_window() {
 	_user=$(($1 / 100000))
 	[ "$MODE" = 1 ] && _user=0
@@ -132,9 +236,14 @@ start_window() {
 	if command -v timeout > /dev/null 2>&1; then
 		_to="timeout 15"
 	fi
+	_via=$(requester_preview "$1")
 	# stdin is the log stream of read_chunk: keep am away from it.
 	# shellcheck disable=SC2086
-	_out=$($_to "$AM" start --user "$_user" -n "$APP/$ACTIVITY" --ei uid "$1" 2>&1 < /dev/null)
+	if [ -n "$_via" ]; then
+		_out=$($_to "$AM" start --user "$_user" -n "$APP/$ACTIVITY" --ei uid "$1" --es via "$_via" 2>&1 < /dev/null)
+	else
+		_out=$($_to "$AM" start --user "$_user" -n "$APP/$ACTIVITY" --ei uid "$1" 2>&1 < /dev/null)
+	fi
 	_rc=$?
 	case $_out in
 		*Error* | *Exception*) _rc=1 ;;
@@ -158,7 +267,7 @@ handle_uid() {
 			*) break ;;
 		esac
 	done
-	app_uid "$_u" || return 0
+	ask_uid "$_u" || return 0
 	_k=$(policy_key "$_u") || return 0
 	deny_active "$_k" && return 0
 	_t=$(now)

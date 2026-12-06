@@ -22,7 +22,7 @@ Updated 2026-12-06 18:25 EST. Resume point: **Phase 5 trial**. v0.1.1 (security)
 
 ## Decisions
 - 7a (root-use log): official Magisk 31.1 app reinstalled as hidden recorder (launcher activity disabled; `pm enable com.topjohnwu.magisk/com.topjohnwu.magisk.ui.MainActivity` restores icon). All policies notification=0, logging=1 (no toasts). Latch reads `/data/user_de/0/com.topjohnwu.magisk/databases/sulogs.db*` via `nsenter -t 1 -m` (app namespaces hide other apps' data). su latency unchanged (median 26 ms vs 32 ms). No su wrapper (`docs/7a-root-use-log.md`).
-- Security: full review `docs/security-review-full.md`, all High/Medium fixed in v0.1.1; root_access=1 (apps only); orphan grants auto-removed (helper 1.1 + app); KSU WebUI removed; Vector status notification off.
+- Security: full review `docs/security-review-full.md`, all High/Medium fixed in v0.1.1; root_access=3 (apps and ADB, Nitin 18:28; ADB shell uid 2000 goes through Ask); orphan grants auto-removed (helper 1.1 + app); KSU WebUI removed; Vector status notification off.
 - v0.1.0: https://github.com/nphil/latch/releases/tag/v0.1.0, signer SHA-256 96ba35fb...600d (matches release.jks). Release workflow runs debug-variant unit tests (screenshot harness is debug-only).
 - Never test or design for 200% text (Nitin never uses it).
 - Nav: Home, Root, Modules, Settings. Xposed scope from Modules; Vector logs/settings under Engines.

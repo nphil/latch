@@ -61,22 +61,28 @@ class AskController(
 	private val lock = Any()
 	private val _state = MutableStateFlow(AskState())
 	private val _events = Channel<AskUiEvent>(Channel.UNLIMITED)
-	private val incoming = Channel<Int>(Channel.UNLIMITED)
+	private class Request(val uid: Int, val via: String?)
+
+	private val incoming = Channel<Request>(Channel.UNLIMITED)
 	private val known = ConcurrentHashMap<Int, AppIdentity>()
+	private val vias = ConcurrentHashMap<Int, String>()
 
 	val state: StateFlow<AskState> = _state
 	val events: Flow<AskUiEvent> = _events.receiveAsFlow()
 
 	init {
-		scope.launch { for (uid in incoming) admit(uid) }
+		scope.launch { for (request in incoming) admit(request.uid, request.via) }
 	}
 
 	/** The app behind the request on screen. */
 	fun identity(uid: Int): AppIdentity? = known[uid]
 
-	/** A refused attempt reached the activity. */
-	fun submit(uid: Int) {
-		incoming.trySend(uid)
+	/** What started the request on screen (already cleaned), or null when that was not known. */
+	fun via(uid: Int): String? = vias[uid]
+
+	/** A refused attempt reached the activity. [via] is [RequesterPreview.clean] of what the helper found, if anything. */
+	fun submit(uid: Int, via: String? = null) {
+		incoming.trySend(Request(uid, via))
 	}
 
 	/** Taps carry the [AskState.token] of the request they were drawn for; any other request ignores them. */
@@ -96,7 +102,7 @@ class AskController(
 		}
 	}
 
-	private suspend fun admit(uid: Int) {
+	private suspend fun admit(uid: Int, via: String?) {
 		val now = clock()
 		val rows = engine.grants().getOrNull()
 		val mode = mode()
@@ -109,6 +115,8 @@ class AskController(
 			return
 		}
 		known[uid] = app
+		// A request that shows up again keeps what it had; one that opens a fresh window never shows an older request's line.
+		if (via != null) vias[uid] = via else if (_state.value.stage == Stage.IDLE) vias.remove(uid)
 		dispatch(AskEvent.Arrived(uid, elapsed()))
 		// The machine drops a repeat of a uid it asked less than 60 s ago.
 		closeIfIdle()
@@ -177,6 +185,7 @@ class AskController(
 		val mode = mode()
 		val key = PolicyKey.of(uid, mode)
 		var detail = "uid $uid"
+		vias[uid]?.let { detail += "; started by $it" }
 		if (decision.storesRow) {
 			if (error == null && key == null) error = "No policy for this app in the engine's multiuser mode"
 			if (error == null && key != null && !sameApp(app, resolve(uid, key))) error = "The app behind this request changed"
@@ -198,7 +207,7 @@ class AskController(
 				timeMillis = now,
 				source = "ask",
 				action = decision.audit,
-				target = app?.packageText ?: "uid $uid",
+				target = app?.auditTarget ?: "uid $uid",
 				detail = detail,
 				ok = error == null,
 			)

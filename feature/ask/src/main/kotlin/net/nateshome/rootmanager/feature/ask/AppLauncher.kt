@@ -23,7 +23,7 @@ internal class AppLauncher(private val pm: PackageManager) {
 
 	/** Intent that opens the app (first package with a launcher activity), or null when it has none. */
 	fun launchIntent(app: AppIdentity): Intent? =
-		app.packages.firstNotNullOfOrNull { pm.getLaunchIntentForPackage(it) }
+		if (app.isAdbShell) null else app.packages.firstNotNullOfOrNull { pm.getLaunchIntentForPackage(it) }
 }
 
 private const val ICON_PX = 192

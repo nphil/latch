@@ -38,6 +38,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.painter.Painter
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
@@ -63,12 +64,18 @@ import net.nateshome.rootmanager.ui.theme.status
  */
 enum class AskChoice { ALLOW_10_MIN, ALWAYS_ALLOW, DENY, ALWAYS_DENY }
 
-/** The app that asked. [icon] is its launcher icon; null shows a neutral glyph. */
+/**
+ * The app that asked. [icon] is its launcher icon; without one the tile shows [glyph] (a computer for
+ * the ADB shell) or a neutral glyph. [via] is a short, already redacted line naming the process that
+ * started the request, when it could be found; null shows nothing.
+ */
 data class AskRequest(
 	val appLabel: String,
 	val packageName: String,
 	val uid: Int,
-	val icon: Painter? = null
+	val icon: Painter? = null,
+	val glyph: ImageVector? = null,
+	val via: String? = null
 )
 
 sealed interface AskPhase {
@@ -131,6 +138,7 @@ fun AskWindow(
 			}
 			Column(Modifier.padding(start = Gutter)) {
 				Spacer(Modifier.height(Space.S2))
+				request.via?.let { Via(it) }
 				Details(request.packageName)
 				when (phase) {
 					is AskPhase.Asking -> AskingFields(phase, remember, onRememberChange)
@@ -205,7 +213,20 @@ private fun Details(packageText: String) {
 	}
 }
 
-/** The app's own icon at 48 dp; without one, a neutral glyph tile. */
+/** What started the request, one or two lines of plain text (never markup). */
+@Composable
+private fun Via(via: String) {
+	Text(
+		"Started by: $via",
+		Modifier.traversalSlot(0.4f),
+		style = MonoTextStyle,
+		color = MaterialTheme.colorScheme.onSurfaceVariant,
+		maxLines = 2,
+		overflow = TextOverflow.Ellipsis
+	)
+}
+
+/** The app's own icon at 48 dp; without one, a glyph tile. */
 @Composable
 private fun AppIconSlot(request: AskRequest) {
 	if (request.icon != null) {
@@ -213,7 +234,7 @@ private fun AppIconSlot(request: AskRequest) {
 	} else {
 		Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.primary, modifier = Modifier.size(48.dp)) {
 			Box(contentAlignment = Alignment.Center) {
-				Icon(AppIcons.Modules, null, Modifier.size(24.dp), tint = MaterialTheme.colorScheme.onPrimary)
+				Icon(request.glyph ?: AppIcons.Modules, null, Modifier.size(24.dp), tint = MaterialTheme.colorScheme.onPrimary)
 			}
 		}
 	}

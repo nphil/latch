@@ -10,6 +10,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import net.nateshome.rootmanager.core.OpError
+import net.nateshome.rootmanager.core.apps.AdbShell
 import net.nateshome.rootmanager.core.Outcome
 import net.nateshome.rootmanager.core.data.AuditLog
 import net.nateshome.rootmanager.core.engine.Capability
@@ -105,7 +106,7 @@ fun LogLine.format(): String = "$timestamp  $pid  $tid ${level.letter} $message"
  * other copies leave it out because a command can carry credentials.
  */
 fun SuLogEntry.format(withCommand: Boolean = false): String =
-	"${formatDateClock(timeMillis)} ${action.name} $packageName ($fromUid>$toUid pid $fromPid)" +
+	"${formatDateClock(timeMillis)} ${action.name} ${AdbShell.labelOf(fromUid) ?: packageName} ($fromUid>$toUid pid $fromPid)" +
 		(if (withCommand && command.isNotBlank()) " $command" else "") +
 		(if (seContext.isNotBlank()) " $seContext" else "") + (if (gids.isNotBlank()) " gids=$gids" else "")
 

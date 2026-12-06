@@ -31,6 +31,7 @@ internal class AskViewModel(host: AskHost, engine: RootEngine, context: Context)
 	fun ui(state: AskState): AskUi? {
 		val app = controller.identity(state.uid) ?: return null
 		val phase = state.phase(canReopen = launchIntent(app) != null) ?: return null
-		return AskUi(app.toRequest(icons.getOrPut(app.uid) { launcher.icon(app) }), phase, state.remember)
+		val icon = if (app.isAdbShell) null else icons.getOrPut(app.uid) { launcher.icon(app) }
+		return AskUi(app.toRequest(icon, controller.via(app.uid)), phase, state.remember)
 	}
 }

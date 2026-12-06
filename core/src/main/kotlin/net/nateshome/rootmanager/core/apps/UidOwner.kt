@@ -36,8 +36,15 @@ data class UidOwner(
     companion object {
         private const val USER_RANGE = 100_000
 
-        /** The owner of [uid] among [apps]; null when no normal installed app has it. */
+        /**
+         * The owner of [uid] among [apps]; null when no normal installed app has it. The ADB shell
+         * (uid 2000, platform-signed `com.android.shell`) is not a normal app but always has an owner.
+         */
         fun of(uid: Int, apps: List<AppInfo>, signers: AppSigners): UidOwner? {
+            if (AdbShell.isShell(uid)) {
+                val packages = AdbShell.packagesOf(uid, apps)
+                return UidOwner(uid, packages, listOf(AdbShell.LABEL), signers.digests(packages))
+            }
             val own = apps.filter { it.uid == uid && !it.isCore }
             if (own.isEmpty()) return null
             val packages = own.map { it.packageName }

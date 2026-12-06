@@ -632,4 +632,69 @@ class AskControllerTest {
 		assertEquals(wallet, c.state.value.uid)
 		assertTrue(engine.writes().isEmpty())
 	}
+
+	private val shellPackage = AppInfo("com.android.shell", "Shell", 2000, isSystem = true, isCore = true)
+
+	@Test fun theAdbShellAsksAndAllowWritesTheUid2000PolicyRow() {
+		installed = FakeData.apps + shellPackage
+		markerSync()
+		val engine = emptyEngine()
+		val c = controller(engine)
+		c.submit(2000, "sh -c su -c id")
+		c.await(Stage.ASKING, 2000)
+		assertEquals("ADB shell (USB computer)", c.identity(2000)?.label)
+		assertEquals("sh -c su -c id", c.via(2000))
+		c.choose(AskChoice.ALLOW_10_MIN)
+		c.await(Stage.ALLOWED)
+
+		assertEquals(Grant(2000, listOf("com.android.shell"), Policy.ALLOW, until = nowSeconds + 600), grantOf(engine, 2000))
+		val entry = entries().single()
+		assertEquals("allow 10 min", entry.action)
+		assertEquals("ADB shell (USB computer)", entry.target)
+		assertEquals("uid 2000; started by sh -c su -c id", entry.detail)
+		assertEquals(listOf(RecordingNotifier.Shown(NoticeDelivery.STATUS_BAR, 2000, "Root allowed for ADB shell (USB computer) this time")), notifier.shown.toList())
+	}
+
+	@Test fun alwaysAllowForTheShellNeverExpiresAndItsRecheckDoesNotNeedTheListedPackage() {
+		installed = FakeData.apps // the package list does not show com.android.shell at all
+		markerSync()
+		val engine = emptyEngine()
+		val c = controller(engine)
+		c.submit(2000)
+		c.await(Stage.ASKING, 2000)
+		assertNull(c.via(2000))
+		c.choose(AskChoice.ALWAYS_ALLOW)
+		c.await(Stage.ALLOWED)
+		assertEquals(Grant(2000, listOf("com.android.shell"), Policy.ALLOW, until = 0), grantOf(engine, 2000))
+		assertTrue(entries().single().ok)
+	}
+
+	@Test fun theShellSignerIsCheckedAgainBeforeTheRowIsWritten() {
+		installed = FakeData.apps + shellPackage
+		markerSync()
+		val engine = emptyEngine()
+		val c = controller(engine)
+		c.submit(2000)
+		c.await(Stage.ASKING, 2000)
+		signerOf = { "other-$it" }
+		c.choose(AskChoice.ALWAYS_ALLOW)
+		c.await(Stage.IDLE)
+		assertNull(grantOf(engine, 2000))
+		assertFalse(entries().single().ok)
+		assertTrue(entries().single().detail.contains("The app behind this request changed"))
+	}
+
+	@Test fun aPreviewBelongsToItsOwnRequestOnly() {
+		installed = FakeData.apps + shellPackage
+		markerSync()
+		val c = controller(emptyEngine())
+		c.submit(2000, "sh")
+		c.await(Stage.ASKING, 2000)
+		c.choose(AskChoice.DENY)
+		c.await(Stage.IDLE)
+		now = t0 + 61_000
+		c.submit(2000)
+		c.await(Stage.ASKING, 2000)
+		assertNull(c.via(2000))
+	}
 }

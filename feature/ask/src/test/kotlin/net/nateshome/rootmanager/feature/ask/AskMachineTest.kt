@@ -162,9 +162,15 @@ class AskMachineTest {
 		assertEquals(10, SkipRules.userOf(r.state.queue[0]))
 	}
 
-	@Test fun nonAppUidsNeverOpenAWindow() {
-		val r = Run().send(AskEvent.Arrived(2000, t0)).send(AskEvent.Arrived(1000, t0)).send(AskEvent.Arrived(90001, t0))
+	@Test fun uidsThatCannotAskNeverOpenAWindow() {
+		val r = Run().send(AskEvent.Arrived(0, t0)).send(AskEvent.Arrived(1000, t0)).send(AskEvent.Arrived(90001, t0))
 		assertEquals(AskState(), r.state)
+	}
+
+	@Test fun theAdbShellOpensAWindowLikeAnApp() {
+		val r = Run().send(AskEvent.Arrived(2000, t0))
+		assertEquals(Stage.ASKING, r.state.stage)
+		assertEquals(2000, r.state.uid)
 	}
 
 	@Test fun reopenAfterAllowOpensTheAppAndFinishes() {

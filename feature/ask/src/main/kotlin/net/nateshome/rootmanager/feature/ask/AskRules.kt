@@ -1,5 +1,6 @@
 package net.nateshome.rootmanager.feature.ask
 
+import net.nateshome.rootmanager.core.apps.AdbShell
 import net.nateshome.rootmanager.core.data.AppSettings
 import net.nateshome.rootmanager.core.engine.Grant
 import net.nateshome.rootmanager.core.engine.MultiuserMode
@@ -24,7 +25,7 @@ object AskRules {
 
 /** Why a refused attempt does not open a window. */
 enum class SkipReason {
-	/** System, shell, isolated or otherwise not a normal app uid. */
+	/** Root, system, isolated or otherwise neither a normal app uid nor the ADB shell. */
 	NOT_AN_APP,
 
 	/** A remembered deny (a policy row that has not expired). */
@@ -45,6 +46,9 @@ object SkipRules {
 	/** App ids 10000..19999 in any Android user. */
 	fun isAppUid(uid: Int): Boolean = uid >= 0 && uid % AskRules.USER_RANGE in AskRules.FIRST_APP_ID..AskRules.LAST_APP_ID
 
+	/** A uid that may get a window: an app uid, or the ADB shell of a USB computer (app id 2000). Root (0) never asks. */
+	fun isAskable(uid: Int): Boolean = isAppUid(uid) || AdbShell.isShell(uid)
+
 	/** The Android user a uid belongs to (`am start --user`). */
 	fun userOf(uid: Int): Int = uid / AskRules.USER_RANGE
 
@@ -53,7 +57,7 @@ object SkipRules {
 	 * open. [askedAt] maps uid to epoch seconds of its last window; [grants] are the engine's rows.
 	 */
 	fun check(uid: Int, nowSeconds: Long, grants: List<Grant>, askedAt: Map<Int, Long>): SkipReason? {
-		if (!isAppUid(uid)) return SkipReason.NOT_AN_APP
+		if (!isAskable(uid)) return SkipReason.NOT_AN_APP
 		val row = grants.firstOrNull { it.uid == uid && !it.isExpired(nowSeconds) }
 		if (row?.policy == Policy.DENY) return SkipReason.REMEMBERED_DENY
 		val last = askedAt[uid]
@@ -78,10 +82,14 @@ object SkipRules {
  */
 object PolicyKey {
 	/** The key for [uid], or null when this mode never gives that uid a policy (a non-owner app, owner-only). */
-	fun of(uid: Int, mode: MultiuserMode): Int? = when (mode) {
-		MultiuserMode.OWNER_ONLY -> if (uid / AskRules.USER_RANGE == 0) uid else null
-		MultiuserMode.OWNER_MANAGED -> uid % AskRules.USER_RANGE
-		MultiuserMode.USER -> uid
+	fun of(uid: Int, mode: MultiuserMode): Int? {
+		val key = when (mode) {
+			MultiuserMode.OWNER_ONLY -> if (uid / AskRules.USER_RANGE == 0) uid else return null
+			MultiuserMode.OWNER_MANAGED -> uid % AskRules.USER_RANGE
+			MultiuserMode.USER -> uid
+		}
+		// System uids (the ADB shell) are stored as the bare app id in every mode, like Magisk.
+		return if (key % AskRules.USER_RANGE < AskRules.FIRST_APP_ID) key % AskRules.USER_RANGE else key
 	}
 
 	/**

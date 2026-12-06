@@ -1,5 +1,6 @@
 package net.nateshome.rootmanager.feature.ask
 
+import net.nateshome.rootmanager.core.apps.AdbShell
 import net.nateshome.rootmanager.core.apps.AppInfo
 import net.nateshome.rootmanager.core.apps.InstalledApps
 import net.nateshome.rootmanager.core.data.AuditLog
@@ -36,10 +37,18 @@ data class AppIdentity(
 	val label: String get() = labels.joinToString(", ")
 	val packageText: String get() = packages.joinToString(", ")
 	val isShared: Boolean get() = packages.size > 1
+	val isAdbShell: Boolean get() = AdbShell.isShell(uid)
+
+	/** What history entries name: the shell by its label, an app by its package names. */
+	val auditTarget: String get() = if (isAdbShell) label else packageText
 
 	companion object {
-		/** The apps sharing [uid] among [apps]; null when none is a normal installed app. */
+		/**
+		 * The apps sharing [uid] among [apps]; null when none is a normal installed app. The ADB shell
+		 * (a USB computer's `adb shell`, uid 2000) is named [AdbShell.LABEL] and always has an identity.
+		 */
 		fun of(uid: Int, apps: List<AppInfo>): AppIdentity? {
+			if (AdbShell.isShell(uid)) return AppIdentity(uid, AdbShell.packagesOf(uid, apps), listOf(AdbShell.LABEL))
 			val own = apps.filter { it.uid == uid && !it.isCore }
 			return if (own.isEmpty()) null else AppIdentity(uid, own.map { it.packageName }, own.map { it.label })
 		}

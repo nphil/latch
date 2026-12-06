@@ -425,4 +425,25 @@ class ViewModelTests {
 		assertEquals("2 d", formatRemaining(2 * 86_400L + 5))
 		assertEquals("Expired", formatRemaining(0))
 	}
+
+	@Test fun theAdbShellRowAndRefusedAttemptAreNamedAsAUsbComputer() {
+		installed = installed + net.nateshome.rootmanager.core.apps.AppInfo("com.android.shell", "Shell", 2000, isSystem = true, isCore = true)
+		val engine = FakeEngine(grants = listOf(Grant(2000, listOf("com.android.shell"), Policy.ALLOW)))
+		val vm = root(engine)
+		assertEquals("ADB shell (USB computer)", vm.data().rows.single().label)
+		engine.emitRefused(2000)
+		assertEquals("ADB shell (USB computer)", vm.data().refused.single().label)
+		vm.requestAllowRefused(2000); vm.sync()
+		assertEquals(listOf("ADB shell (USB computer)"), vm.confirm.value!!.owner.labels)
+		assertEquals(listOf("com.android.shell"), vm.confirm.value!!.owner.packages)
+	}
+
+	@Test fun historyNamesTheAdbShellByItsLabelAndAppsByPackage() {
+		val shell = net.nateshome.rootmanager.core.engine.SuLogEntry(
+			NOW_MILLIS, 2000, 5100, 0, "com.android.shell", "Shell", "id", net.nateshome.rootmanager.core.engine.SuAction.ALLOW,
+		)
+		assertTrue(shell.format().contains(" ALLOW ADB shell (USB computer) (2000>0 pid 5100)"))
+		assertFalse(shell.format().contains("com.android.shell"))
+		assertTrue(shell.copy(fromUid = 10350, packageName = "com.termux").format().contains(" com.termux (10350>0"))
+	}
 }

@@ -34,6 +34,7 @@ object AppIcons {
 	val Hooks by lazy { glyph("Hooks", "M9 7a5 5 0 1 0 0 10a5 5 0 1 0 0 -10Z", "M15 7a5 5 0 1 0 0 10a5 5 0 1 0 0 -10Z") }
 	val Discover by lazy { glyph("Discover", "M11 4a7 7 0 1 0 0 14a7 7 0 1 0 0 -14Z", "M16 16l4.5 4.5") }
 	val Settings by lazy { glyph("Settings", "M4 7h9", "M17 7h3", "M4 17h3", "M11 17h9", "M15 4v6", "M9 14v6") }
+	val Computer by lazy { glyph("Computer", "M4 5h16a1 1 0 0 1 1 1v9a1 1 0 0 1 -1 1H4a1 1 0 0 1 -1 -1V6a1 1 0 0 1 1 -1Z", "M12 16v4", "M8 20h8") }
 	val Check by lazy { glyph("Check", "M5 12.5l4.5 4.5L19 7") }
 	val Close by lazy { glyph("Close", "M6 6l12 12", "M18 6L6 18") }
 	val SelectAll by lazy { glyph("SelectAll", "M5 5h14v14H5Z", "M8.5 12.5l2.5 2.5l4.5 -5") }

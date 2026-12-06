@@ -105,7 +105,7 @@ object AskMachine {
 
 	private fun arrived(s: AskState, e: AskEvent.Arrived): AskStep {
 		val uid = e.uid
-		if (!SkipRules.isAppUid(uid)) return AskStep(s)
+		if (!SkipRules.isAskable(uid)) return AskStep(s)
 		if ((s.stage != Stage.IDLE && s.uid == uid) || uid in s.queue) return AskStep(s)
 		val last = s.shownAt[uid]
 		if (last != null && e.nowMillis - last in 0 until REPEAT_MILLIS) return AskStep(s)
