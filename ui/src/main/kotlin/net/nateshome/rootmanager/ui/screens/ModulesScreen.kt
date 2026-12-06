@@ -1,6 +1,9 @@
 package net.nateshome.rootmanager.ui.screens
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -33,6 +36,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import net.nateshome.rootmanager.core.engine.Capability
@@ -45,6 +51,7 @@ import net.nateshome.rootmanager.ui.components.Loadable
 import net.nateshome.rootmanager.ui.components.LoadableContent
 import net.nateshome.rootmanager.ui.components.ModuleRow
 import net.nateshome.rootmanager.ui.components.RowBadge
+import net.nateshome.rootmanager.ui.components.shortVersion
 import net.nateshome.rootmanager.ui.components.ScreenTitle
 import net.nateshome.rootmanager.ui.components.SectionCard
 import net.nateshome.rootmanager.ui.components.Space
@@ -74,9 +81,9 @@ data class ModulesActions(
 )
 
 private fun Module.badges(update: Update?): List<RowBadge> = buildList {
-	if (pendingRemove) add(RowBadge(StatusKind.Bad, "Removed at next boot"))
-	else if (pendingUpdate) add(RowBadge(StatusKind.Warn, "Updates at next boot"))
-	if (update != null) add(RowBadge(StatusKind.Info, "${update.latest} ready"))
+	if (pendingRemove) add(RowBadge(StatusKind.Bad, "Removed at next boot", AppIcons.Trash, glyphOnly = true))
+	else if (pendingUpdate) add(RowBadge(StatusKind.Warn, "Updates at next boot", AppIcons.Refresh, glyphOnly = true))
+	if (update != null) add(RowBadge(StatusKind.Info, shortVersion(update.latest), AppIcons.Download))
 }
 
 /**
@@ -115,7 +122,7 @@ fun ModulesScreen(
 				AnimatedPane {
 					val module = data.modules.firstOrNull { it.id == selectedId }
 					if (module == null) {
-						EmptyState("Pick a module", "Its details and actions show here.", Modifier.fillMaxWidth().padding(top = Space.S8))
+						EmptyState("Pick a module", "", Modifier.fillMaxWidth().padding(top = Space.S8))
 					} else {
 						val twoPane = navigator.scaffoldValue[ListDetailPaneScaffoldRole.List] != PaneAdaptedValue.Hidden
 						ModuleDetail(
@@ -138,36 +145,25 @@ private fun ModuleList(
 	actions: ModulesActions,
 	onOpen: (String) -> Unit
 ) {
-	val off = data.modules.count { !it.enabled }
-	val summary = if (data.modules.isEmpty()) null else buildString {
-		append("${data.modules.size} installed")
-		if (off > 0) append(", $off off")
-	}
 	LazyColumn(
 		Modifier.fillMaxWidth(),
 		contentPadding = androidx.compose.foundation.layout.PaddingValues(Space.S4),
-		verticalArrangement = Arrangement.spacedBy(Space.S3)
+		verticalArrangement = Arrangement.spacedBy(Space.S4)
 	) {
-		item { ScreenTitle("Modules", summary = summary) }
+		item { ScreenTitle("Modules") }
 		item {
-			FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.S2), verticalArrangement = Arrangement.spacedBy(Space.S2)) {
+			Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(Space.S3)) {
 				if (Capability.MODULE_INSTALL in data.capabilities) {
-					FilledTonalButton(onClick = actions.onInstallFromFile) {
-						Icon(AppIcons.Plus, null, Modifier.size(18.dp))
-						Text("Install from file", Modifier.padding(start = Space.S2))
-					}
+					ListAction("Install", AppIcons.Plus, actions.onInstallFromFile, Modifier.weight(1f))
 				}
-				OutlinedButton(onClick = actions.onBrowse) {
-					Icon(AppIcons.Discover, null, Modifier.size(18.dp))
-					Text("Browse online", Modifier.padding(start = Space.S2))
-				}
+				ListAction("Browse", AppIcons.Discover, actions.onBrowse, Modifier.weight(1f))
 			}
 		}
 		if (staleAge != null) item { StaleBanner(staleAge, onRefresh = actions.onRefresh) }
 		if (data.modules.isEmpty()) {
 			item {
 				EmptyState(
-					"No modules installed", "Install a module from a zip file.",
+					"No modules", "Install one from a zip file.",
 					actionLabel = if (Capability.MODULE_INSTALL in data.capabilities) "Install from file" else null,
 					onAction = actions.onInstallFromFile
 				)
@@ -176,7 +172,7 @@ private fun ModuleList(
 		items(data.modules, key = { it.id }) { m ->
 			ModuleRow(
 				name = m.name,
-				subtitle = listOf(m.version, m.author).filter { it.isNotBlank() }.joinToString(" · "),
+				subtitle = shortVersion(m.version),
 				description = m.description,
 				enabled = m.enabled,
 				onEnabledChange = { actions.onToggle(m.id, it) },
@@ -207,46 +203,66 @@ private fun ModuleDetail(
 			Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.S1)) {
 				Text(module.name, style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onBackground)
 				Text(
-					listOf(module.version, module.author).filter { it.isNotBlank() }.joinToString(" · "),
+					listOf(shortVersion(module.version), module.author).filter { it.isNotBlank() }.joinToString(" · "),
 					style = MaterialTheme.typography.bodyMedium,
 					color = MaterialTheme.colorScheme.onSurfaceVariant
 				)
 			}
 		}
-		FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.S2), verticalArrangement = Arrangement.spacedBy(Space.S2)) {
-			StatusPill(if (module.enabled) StatusKind.Ok else StatusKind.Off, if (module.enabled) "On" else "Off")
-			module.badges(update).forEach { StatusPill(it.kind, it.label) }
+		val badges = module.badges(update)
+		if (badges.isNotEmpty()) {
+			FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.S2), verticalArrangement = Arrangement.spacedBy(Space.S2)) {
+				badges.forEach { StatusPill(it.kind, it.label, glyph = it.glyph ?: it.kind.glyph, labelVisible = !it.glyphOnly) }
+			}
 		}
 		if (module.description.isNotBlank()) {
-			Text(module.description, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
+			Text(module.description, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 4, overflow = TextOverflow.Ellipsis)
 		}
-		SectionCard("Module") {
-			Row(Modifier.fillMaxWidth().heightIn(min = Space.Target), verticalAlignment = Alignment.CenterVertically) {
-				Text("Enabled", Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
+		SectionCard {
+			Row(Modifier.fillMaxWidth().heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
+				Text("Enabled", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
 				Switch(checked = module.enabled, onCheckedChange = { actions.onToggle(module.id, it) })
 			}
-			FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.S2), verticalArrangement = Arrangement.spacedBy(Space.S2)) {
-				if (update != null) {
-					Button(onClick = { actions.onUpdate(module.id) }) { Text("Update to ${update.latest}") }
-				}
-				if (module.hasAction && Capability.MODULE_ACTION in capabilities) {
-					FilledTonalButton(onClick = { actions.onRunAction(module.id) }) {
-						Icon(AppIcons.Play, null, Modifier.size(18.dp))
-						Text("Run action", Modifier.padding(start = Space.S2))
+			val hasButtons = update != null || (module.hasAction && Capability.MODULE_ACTION in capabilities) || module.hasWebUi
+			if (hasButtons) {
+				FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.S3), verticalArrangement = Arrangement.spacedBy(Space.S3)) {
+					if (update != null) {
+						Button(onClick = { actions.onUpdate(module.id) }, Modifier.heightIn(min = 52.dp)) {
+							Icon(AppIcons.Download, null, Modifier.size(20.dp))
+							Text("Update to ${shortVersion(update.latest)}", Modifier.padding(start = Space.S2))
+						}
 					}
-				}
-				if (module.hasWebUi) {
-					OutlinedButton(onClick = { actions.onOpenSettings(module.id) }) { Text("Settings") }
+					if (module.hasAction && Capability.MODULE_ACTION in capabilities) {
+						FilledTonalButton(onClick = { actions.onRunAction(module.id) }, Modifier.heightIn(min = 52.dp)) {
+							Icon(AppIcons.Play, null, Modifier.size(20.dp))
+							Text("Run action", Modifier.padding(start = Space.S2))
+						}
+					}
+					if (module.hasWebUi) {
+						FilledTonalButton(onClick = { actions.onOpenSettings(module.id) }, Modifier.heightIn(min = 52.dp)) {
+							Icon(AppIcons.Settings, null, Modifier.size(20.dp))
+							Text("Settings", Modifier.padding(start = Space.S2))
+						}
+					}
 				}
 			}
 		}
 		if (console.isNotEmpty()) {
-			SectionCard("Last output") { ConsoleView(console, Modifier.heightIn(max = 180.dp)) }
+			SectionCard("Output") { ConsoleView(console, Modifier.heightIn(max = 180.dp)) }
 		}
 		if (module.pendingRemove) {
-			OutlinedButton(onClick = { actions.onRemove(module.id, false) }, Modifier.fillMaxWidth()) { Text("Undo remove") }
+			OutlinedButton(onClick = { actions.onRemove(module.id, false) }, Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Text("Undo remove") }
 		} else {
-			HoldToConfirmButton("Remove module", onConfirmed = { actions.onRemove(module.id, true) }, hint = "Hold to remove at next boot")
+			HoldToConfirmButton("Remove module", onConfirmed = { actions.onRemove(module.id, true) })
 		}
+	}
+}
+
+/** One of the two list actions: tonal, glyph first, equal height with its neighbour. */
+@Composable
+private fun ListAction(label: String, glyph: androidx.compose.ui.graphics.vector.ImageVector, onClick: () -> Unit, modifier: Modifier) {
+	FilledTonalButton(onClick = onClick, modifier.fillMaxHeight().heightIn(min = 52.dp)) {
+		Icon(glyph, null, Modifier.size(20.dp))
+		Text(label, Modifier.padding(start = Space.S2), textAlign = TextAlign.Center, maxLines = if (LocalDensity.current.fontScale > 1.3f) Int.MAX_VALUE else 1)
 	}
 }

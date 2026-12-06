@@ -14,10 +14,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 
-/** A titled group on a container surface. Content never touches the edge ([Space.Inset]). */
+/** A group on a container surface, titled when [title] is given. Content never touches the edge ([Space.Inset]). */
 @Composable
 fun SectionCard(
-	title: String,
+	title: String? = null,
 	modifier: Modifier = Modifier,
 	trailing: (@Composable () -> Unit)? = null,
 	content: @Composable () -> Unit
@@ -28,15 +28,17 @@ fun SectionCard(
 		color = MaterialTheme.colorScheme.surfaceContainer,
 		border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
 	) {
-		Column(Modifier.padding(Space.Inset), verticalArrangement = Arrangement.spacedBy(Space.S3)) {
-			Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-				Text(
-					title,
-					Modifier.weight(1f),
-					style = MaterialTheme.typography.titleMedium,
-					color = MaterialTheme.colorScheme.onSurface
-				)
-				trailing?.invoke()
+		Column(Modifier.padding(Space.S5), verticalArrangement = Arrangement.spacedBy(Space.S4)) {
+			if (title != null || trailing != null) {
+				Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+					Text(
+						title.orEmpty(),
+						Modifier.weight(1f),
+						style = MaterialTheme.typography.titleMedium,
+						color = MaterialTheme.colorScheme.onSurface
+					)
+					trailing?.invoke()
+				}
 			}
 			content()
 		}

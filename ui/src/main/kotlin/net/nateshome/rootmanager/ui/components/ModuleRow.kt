@@ -21,17 +21,27 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import net.nateshome.rootmanager.ui.icons.AppIcons
 
 /** One pill shown under a module row. */
-data class RowBadge(val kind: StatusKind, val label: String)
+data class RowBadge(
+	val kind: StatusKind,
+	/** Spoken label; shown too unless [glyphOnly]. */
+	val label: String,
+	val glyph: ImageVector? = null,
+	val glyphOnly: Boolean = false
+)
+
+/** "5.2.2 (1571-47cdb70-main)" -> "5.2.2". Build noise in brackets never belongs in a list. */
+fun shortVersion(version: String): String = version.substringBefore(" (").trim()
 
 /**
  * A module in a list. Stateless and model-free so Magisk and Xposed modules share it.
- * [subtitle] is "version, author"; [badges] are short facts (Update ready, Needs reboot).
+ * [subtitle] is the short version; [description] shows on one line; [badges] are glyph facts.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -57,27 +67,33 @@ fun ModuleRow(
 			Modifier
 				.clickable(role = Role.Button, onClick = onClick)
 				.heightIn(min = Space.Target)
-				.padding(Space.Inset),
-			horizontalArrangement = Arrangement.spacedBy(Space.S3),
-			verticalAlignment = Alignment.Top
+				.padding(Space.S4),
+			horizontalArrangement = Arrangement.spacedBy(Space.S4),
+			verticalAlignment = Alignment.CenterVertically
 		) {
-			Surface(shape = CircleShape, color = colors.primaryContainer, modifier = Modifier.size(40.dp)) {
+			Surface(shape = CircleShape, color = colors.primaryContainer, modifier = Modifier.size(44.dp)) {
 				Box(contentAlignment = Alignment.Center) {
 					Icon(AppIcons.Modules, null, Modifier.size(22.dp), tint = colors.onPrimaryContainer)
 				}
 			}
 			Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.S1)) {
-				Text(name, style = MaterialTheme.typography.titleMedium, color = colors.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis)
-				Text(subtitle, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+				Text(name, style = MaterialTheme.typography.titleMedium, color = colors.onSurface)
+				if (subtitle.isNotBlank()) {
+					Text(subtitle, style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+				}
 				if (description.isNotBlank()) {
-					Text(description, style = MaterialTheme.typography.bodyMedium, color = colors.onSurface, maxLines = 3, overflow = TextOverflow.Ellipsis)
+					Text(description, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
 				}
 				if (badges.isNotEmpty()) {
 					FlowRow(
 						Modifier.fillMaxWidth().padding(top = Space.S1),
 						horizontalArrangement = Arrangement.spacedBy(Space.S2),
 						verticalArrangement = Arrangement.spacedBy(Space.S2)
-					) { badges.forEach { StatusPill(it.kind, it.label) } }
+					) {
+						badges.forEach {
+							StatusPill(it.kind, it.label, glyph = it.glyph ?: it.kind.glyph, labelVisible = !it.glyphOnly)
+						}
+					}
 				}
 			}
 			Switch(checked = enabled, onCheckedChange = onEnabledChange)

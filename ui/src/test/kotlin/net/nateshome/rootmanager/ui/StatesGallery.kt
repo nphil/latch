@@ -13,6 +13,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import net.nateshome.rootmanager.ui.components.Backdrop
+import net.nateshome.rootmanager.ui.icons.AppIcons
 import net.nateshome.rootmanager.ui.components.ConsoleView
 import net.nateshome.rootmanager.ui.components.EmptyState
 import net.nateshome.rootmanager.ui.components.ErrorState
@@ -53,9 +54,9 @@ class StatesGallery : ScreenshotTest("phone") {
 					StatusPill(StatusKind.Off, "Off")
 				}
 				ModuleRow(
-					"Encore Tweaks", "5.2.2 · Rem01Gaming", "Special performance module for your device.",
+					"Encore Tweaks", "5.2.2", "Special performance module for your device.",
 					enabled = true, onEnabledChange = {},
-					badges = listOf(RowBadge(StatusKind.Info, "v5.3 ready"), RowBadge(StatusKind.Warn, "Updates at next boot"))
+					badges = listOf(RowBadge(StatusKind.Info, "5.3", AppIcons.Download), RowBadge(StatusKind.Warn, "Updates at next boot", AppIcons.Refresh, glyphOnly = true))
 				)
 				ModuleRow("QS Icon Fix", "1.0", "", enabled = false, onEnabledChange = {}, selected = true)
 				SectionCard("Console") {
@@ -64,7 +65,7 @@ class StatesGallery : ScreenshotTest("phone") {
 				HoldButtonFace("Remove module", "Hold to remove at next boot", 0f)
 				HoldButtonFace("Remove module", "Hold to remove at next boot", 0.6f)
 				StaleBanner("14 min ago", onRefresh = {})
-				EmptyState("No modules installed", "Install a module from a zip file.", actionLabel = "Install from file")
+				EmptyState("No modules", "Install one from a zip file.", actionLabel = "Install from file")
 				ErrorState("Root shell was denied.", onRetry = {})
 			}
 		}

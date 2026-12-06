@@ -26,6 +26,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import net.nateshome.rootmanager.ui.components.Space
 import net.nateshome.rootmanager.ui.icons.AppIcons
@@ -76,7 +77,7 @@ fun AskWindow(
 		color = colors.surfaceContainerHigh,
 		tonalElevation = 3.dp
 	) {
-		Column(Modifier.padding(Space.S6), verticalArrangement = Arrangement.spacedBy(Space.S4)) {
+		Column(Modifier.padding(Space.S6), verticalArrangement = Arrangement.spacedBy(Space.S5)) {
 			Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.S2)) {
 				if (brandMark != null) Box(Modifier.size(28.dp)) { brandMark() }
 				Text("Root request", style = MaterialTheme.typography.labelLarge, color = colors.onSurfaceVariant)
@@ -84,9 +85,8 @@ fun AskWindow(
 			Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.S4)) {
 				AppIconSlot(request.icon)
 				Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.S1)) {
-					Text(request.appLabel, style = MaterialTheme.typography.titleLarge, color = colors.onSurface)
-					Text(request.packageName, style = MonoTextStyle, color = colors.onSurfaceVariant)
-					Text("uid ${request.uid}", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+					Text(request.appLabel, style = MaterialTheme.typography.headlineSmall, color = colors.onSurface)
+					Text(request.packageName, style = MonoTextStyle, color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
 				}
 			}
 			when (phase) {
@@ -119,13 +119,13 @@ private fun AskingBody(
 	onChoice: (AskChoice) -> Unit
 ) {
 	val colors = MaterialTheme.colorScheme
-	Text("${request.appLabel} wants to run commands as root.", style = MaterialTheme.typography.bodyLarge, color = colors.onSurface)
-	Column(verticalArrangement = Arrangement.spacedBy(Space.S2)) {
+	Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.S3)) {
+		Icon(AppIcons.Clock, "Denies itself in ${phase.secondsLeft} seconds", Modifier.size(20.dp), tint = colors.onSurfaceVariant)
 		LinearProgressIndicator(
 			progress = { (phase.secondsLeft.coerceAtLeast(0).toFloat() / phase.totalSeconds).coerceIn(0f, 1f) },
-			modifier = Modifier.fillMaxWidth()
+			modifier = Modifier.weight(1f)
 		)
-		Text("Denies itself in ${phase.secondsLeft} s", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+		Text("${phase.secondsLeft} s", style = MaterialTheme.typography.labelLarge, color = colors.onSurfaceVariant)
 	}
 	Row(
 		Modifier
@@ -135,19 +135,19 @@ private fun AskingBody(
 		verticalAlignment = Alignment.CenterVertically
 	) {
 		Checkbox(checked = remember, onCheckedChange = null, modifier = Modifier.padding(end = Space.S3))
-		Text("Remember my choice", style = MaterialTheme.typography.bodyLarge, color = colors.onSurface)
+		Text("Remember", style = MaterialTheme.typography.bodyLarge, color = colors.onSurface)
 	}
 	Column(verticalArrangement = Arrangement.spacedBy(Space.S2)) {
 		Button(
 			onClick = { onChoice(if (remember) AskChoice.ALWAYS_ALLOW else AskChoice.ALLOW_10_MIN) },
-			modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)
+			modifier = Modifier.fillMaxWidth().heightIn(min = 60.dp)
 		) {
 			Icon(AppIcons.Check, null, Modifier.size(18.dp))
 			Text(if (remember) "Always allow" else "Allow for 10 min", Modifier.padding(start = Space.S2))
 		}
 		OutlinedButton(
 			onClick = { onChoice(if (remember) AskChoice.ALWAYS_DENY else AskChoice.DENY) },
-			modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)
+			modifier = Modifier.fillMaxWidth().heightIn(min = 60.dp)
 		) {
 			Icon(AppIcons.Close, null, Modifier.size(18.dp), tint = MaterialTheme.status.bad)
 			Text(if (remember) "Always deny" else "Deny", Modifier.padding(start = Space.S2), color = MaterialTheme.status.bad)
@@ -166,16 +166,9 @@ private fun AllowedBody(request: AskRequest, phase: AskPhase.Allowed, onReopen: 
 			color = colors.onSurface
 		)
 	}
-	if (phase.canReopen) {
-		Text(
-			"${request.appLabel}'s first try was refused. Open it again to retry.",
-			style = MaterialTheme.typography.bodyLarge,
-			color = colors.onSurface
-		)
-	}
 	Column(verticalArrangement = Arrangement.spacedBy(Space.S2)) {
 		if (phase.canReopen) {
-			Button(onClick = onReopen, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) {
+			Button(onClick = onReopen, modifier = Modifier.fillMaxWidth().heightIn(min = 60.dp)) {
 				Icon(AppIcons.OpenOut, null, Modifier.size(18.dp))
 				Text("Reopen ${request.appLabel}", Modifier.padding(start = Space.S2))
 			}

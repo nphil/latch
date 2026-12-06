@@ -14,6 +14,11 @@ sealed interface OpError {
         override val message get() = "$what is not installed"
     }
 
+    /** The engine or framework is installed but its service is not running. */
+    data class NotRunning(val what: String) : OpError {
+        override val message get() = "$what is not running"
+    }
+
     /** An argument failed validation before any command was built. */
     data class InvalidInput(override val message: String) : OpError
 

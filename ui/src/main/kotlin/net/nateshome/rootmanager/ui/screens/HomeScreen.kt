@@ -7,19 +7,21 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -88,17 +90,17 @@ fun HomeScreen(
 				Modifier
 					.verticalScroll(rememberScrollState())
 					.padding(horizontal = if (wide) Space.S6 else Space.S4, vertical = Space.S4),
-				verticalArrangement = Arrangement.spacedBy(Space.S4)
+				verticalArrangement = Arrangement.spacedBy(Space.S5)
 			) {
-				ScreenTitle("Home", summary = data.summaryLine(), trailing = { RebootMenu(data.capabilities, actions.onReboot) })
+				ScreenTitle("Home", summary = data.attentionLine(), trailing = { RebootMenu(data.capabilities, actions.onReboot) })
 				if (staleAge != null) StaleBanner(staleAge, onRefresh = actions.onRefresh)
 				if (wide) {
-					Row(horizontalArrangement = Arrangement.spacedBy(Space.S4)) {
-						Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.S4)) {
+					Row(horizontalArrangement = Arrangement.spacedBy(Space.S5)) {
+						Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.S5)) {
 							EngineCard(data, actions)
 							FrameworkCard(data, actions)
 						}
-						Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.S4)) {
+						Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.S5)) {
 							ModulesCard(data, actions)
 							RootAccessCard(data, actions)
 						}
@@ -120,10 +122,11 @@ fun HomeScreen(
 	}
 }
 
-private fun HomeData.summaryLine(): String = when {
+/** Said only when something needs doing; a healthy Home stays quiet. */
+private fun HomeData.attentionLine(): String? = when {
 	!engine.installed -> "No root tool installed"
 	needsReboot() -> "Reboot to apply changes"
-	else -> "Everything is running"
+	else -> null
 }
 
 private fun HomeData.needsReboot(): Boolean = modules.any { it.pendingRemove || it.pendingUpdate }
@@ -138,8 +141,7 @@ private fun EngineCard(data: HomeData, actions: HomeActions) {
 		}
 	) {
 		if (!data.engine.installed) {
-			Text("${data.engineName} is not installed.", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
-			Button(onClick = actions.onInstallEngine) { Text("Install ${data.engineName}") }
+			Button(onClick = actions.onInstallEngine, Modifier.heightIn(min = 52.dp)) { Text("Install ${data.engineName}") }
 			return@SectionCard
 		}
 		Text(
@@ -148,33 +150,30 @@ private fun EngineCard(data: HomeData, actions: HomeActions) {
 			color = MaterialTheme.colorScheme.onSurface
 		)
 		FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.S2), verticalArrangement = Arrangement.spacedBy(Space.S2)) {
-			if (Capability.ZYGISK in data.capabilities) {
-				StatusPill(if (data.engine.zygisk) StatusKind.Ok else StatusKind.Off, if (data.engine.zygisk) "Zygisk on" else "Zygisk off")
-			}
-			StatusPill(if (data.engine.ramdisk) StatusKind.Ok else StatusKind.Info, if (data.engine.ramdisk) "Ramdisk" else "No ramdisk")
-			if (Capability.DENYLIST in data.capabilities) {
-				StatusPill(if (data.engine.denylistEnforced) StatusKind.Ok else StatusKind.Off, if (data.engine.denylistEnforced) "DenyList on" else "DenyList off")
-			}
+			if (Capability.ZYGISK in data.capabilities) FeatureChip("Zygisk", data.engine.zygisk)
+			FeatureChip("Ramdisk", data.engine.ramdisk)
+			if (Capability.DENYLIST in data.capabilities) FeatureChip("DenyList", data.engine.denylistEnforced)
 		}
 		data.engineUpdate?.let { u ->
-			Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.secondaryContainer) {
-				Row(
-					Modifier.padding(start = Space.Inset, top = Space.S2, bottom = Space.S2, end = Space.S2),
-					verticalAlignment = Alignment.CenterVertically,
-					horizontalArrangement = Arrangement.spacedBy(Space.S3)
-				) {
-					Icon(AppIcons.Download, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSecondaryContainer)
-					Text(
-						"${u.latest} is ready",
-						Modifier.weight(1f),
-						style = MaterialTheme.typography.bodyLarge,
-						color = MaterialTheme.colorScheme.onSecondaryContainer
-					)
-					FilledTonalButton(onClick = actions.onUpdateEngine) { Text("Update") }
-				}
+			Button(
+				onClick = actions.onUpdateEngine,
+				modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
+				colors = ButtonDefaults.filledTonalButtonColors()
+			) {
+				Icon(AppIcons.Download, null, Modifier.size(20.dp))
+				Text("Update to ${u.latest}", Modifier.padding(start = Space.S2), maxLines = 1)
 			}
 		}
 	}
+}
+
+/** A feature that is on (check) or off (dash). The state glyph and the spoken words carry it, not colour alone. */
+@Composable
+private fun FeatureChip(name: String, on: Boolean) {
+	StatusPill(
+		if (on) StatusKind.Ok else StatusKind.Off, name,
+		description = if (on) "$name on" else "$name off"
+	)
 }
 
 @Composable
@@ -182,14 +181,16 @@ private fun FrameworkCard(data: HomeData, actions: HomeActions) {
 	SectionCard(
 		"Xposed",
 		trailing = {
-			if (data.framework != null) StatusPill(StatusKind.Ok, "Active") else StatusPill(StatusKind.Off, "Not installed")
+			if (data.framework != null) StatusPill(StatusKind.Ok, "Active", labelVisible = false) else StatusPill(StatusKind.Off, "Not installed", labelVisible = false)
 		}
 	) {
 		val f = data.framework
 		if (f == null) {
-			Text("No Xposed framework is running.", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
+			Text("No framework running", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
 		} else {
-			LinkRow("${data.frameworkName} ${f.version}", "${f.enabledModules} modules on", actions.onOpenFramework)
+			LinkRow("${data.frameworkName} ${f.version}", actions.onOpenFramework) {
+				CountChip(AppIcons.Modules, f.enabledModules, "${f.enabledModules} modules on")
+			}
 		}
 	}
 }
@@ -201,16 +202,21 @@ private fun ModulesCard(data: HomeData, actions: HomeActions) {
 		"Modules",
 		trailing = {
 			when {
-				data.moduleUpdateCount > 0 -> StatusPill(StatusKind.Warn, "${data.moduleUpdateCount} to update")
-				data.needsReboot() -> StatusPill(StatusKind.Warn, "Reboot to apply")
+				data.moduleUpdateCount > 0 -> StatusPill(
+					StatusKind.Warn, "${data.moduleUpdateCount}",
+					glyph = AppIcons.Download, description = "${data.moduleUpdateCount} updates"
+				)
+				data.needsReboot() -> StatusPill(StatusKind.Warn, "Reboot to apply", labelVisible = false)
 			}
 		}
 	) {
-		val line = if (data.modules.isEmpty()) "No modules installed" else buildString {
-			append("${data.modules.size} installed")
-			if (off > 0) append(", $off off")
+		if (data.modules.isEmpty()) {
+			Text("None installed", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+		} else {
+			LinkRow("${data.modules.size} installed", actions.onOpenModules) {
+				if (off > 0) CountChip(AppIcons.Dash, off, "$off off")
+			}
 		}
-		LinkRow(line, "Enable, update or remove", actions.onOpenModules)
 	}
 }
 
@@ -220,27 +226,37 @@ private fun RootAccessCard(data: HomeData, actions: HomeActions) {
 	val restricted = data.grants.count { it.isRestricted }
 	val denied = data.grants.count { !it.isAllowed }
 	SectionCard("Root access") {
-		val line = if (data.grants.isEmpty()) "No app has asked yet" else buildString {
-			append("$allowed allowed")
-			if (restricted > 0) append(", $restricted restricted")
-			append(", $denied denied")
+		if (data.grants.isEmpty()) {
+			Text("No app has asked yet", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+		} else {
+			LinkRow("${data.grants.size} apps", actions.onOpenRoot) {
+				CountChip(AppIcons.Check, allowed, "$allowed allowed", StatusKind.Ok)
+				if (restricted > 0) CountChip(AppIcons.Info, restricted, "$restricted restricted", StatusKind.Info)
+				CountChip(AppIcons.Close, denied, "$denied denied", StatusKind.Bad)
+			}
 		}
-		LinkRow(line, "Grants, DenyList and logs", actions.onOpenRoot)
 	}
 }
 
+/** A number with its glyph. The spoken [description] says what it counts. */
 @Composable
-private fun LinkRow(title: String, caption: String, onClick: () -> Unit) {
+private fun CountChip(glyph: androidx.compose.ui.graphics.vector.ImageVector, count: Int, description: String, kind: StatusKind = StatusKind.Off) {
+	StatusPill(kind, "$count", glyph = glyph, description = description)
+}
+
+/** A whole row that opens a screen: one title line, optional glyph chips, a chevron. Never shorter than 56dp. */
+@Composable
+private fun LinkRow(title: String, onClick: () -> Unit, chips: @Composable RowScope.() -> Unit = {}) {
 	Row(
 		Modifier
 			.fillMaxWidth()
+			.heightIn(min = 56.dp)
 			.clickable(role = Role.Button, onClick = onClick),
-		verticalAlignment = Alignment.CenterVertically
+		verticalAlignment = Alignment.CenterVertically,
+		horizontalArrangement = Arrangement.spacedBy(Space.S2)
 	) {
-		Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.S1)) {
-			Text(title, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
-			Text(caption, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-		}
+		Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+		chips()
 		Icon(AppIcons.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
 	}
 }
@@ -254,7 +270,7 @@ private fun SourceNotice(onDismiss: () -> Unit) {
 		) {
 			Icon(AppIcons.Info, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
 			Text(
-				"Get root tools only from their official GitHub releases.",
+				"Use official releases only.",
 				Modifier.weight(1f).padding(horizontal = Space.S3),
 				style = MaterialTheme.typography.bodyMedium,
 				color = MaterialTheme.colorScheme.onSurface
@@ -269,9 +285,8 @@ private fun SourceNotice(onDismiss: () -> Unit) {
 private fun RebootMenu(capabilities: Set<Capability>, onReboot: (RebootTarget) -> Unit) {
 	var open by remember { mutableStateOf(false) }
 	Column {
-		OutlinedButton(onClick = { open = true }) {
-			Icon(AppIcons.Power, null, Modifier.size(18.dp))
-			Text("Reboot", Modifier.padding(start = Space.S2))
+		FilledTonalIconButton(onClick = { open = true }, Modifier.size(52.dp)) {
+			Icon(AppIcons.Power, "Reboot", Modifier.size(24.dp))
 		}
 		DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
 			val items = buildList {

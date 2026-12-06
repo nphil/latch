@@ -14,6 +14,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import net.nateshome.rootmanager.ui.icons.AppIcons
 import net.nateshome.rootmanager.ui.theme.StatusColors
@@ -44,23 +46,38 @@ private fun StatusColors.onContainer(kind: StatusKind): Color = when (kind) {
 	StatusKind.Off -> onOff
 }
 
-/** Glyph, then a short word. Grows with its text (never a fixed height). */
+/**
+ * Glyph, then a short word. Grows with its text (never a fixed height). Pass [glyph] for a
+ * more specific symbol, [labelVisible] = false for a glyph-only pill; [description] is what a
+ * screen reader says (defaults to the label).
+ */
 @Composable
-fun StatusPill(kind: StatusKind, label: String, modifier: Modifier = Modifier) {
+fun StatusPill(
+	kind: StatusKind,
+	label: String,
+	modifier: Modifier = Modifier,
+	glyph: ImageVector = kind.glyph,
+	labelVisible: Boolean = true,
+	description: String = label
+) {
 	val colors = MaterialTheme.status
 	Row(
 		modifier
-			.heightIn(min = 28.dp)
+			.heightIn(min = 32.dp)
 			.background(colors.container(kind), CircleShape)
-			.padding(horizontal = Space.S3, vertical = Space.S1),
+			.padding(horizontal = if (labelVisible) Space.S3 else Space.S2, vertical = Space.S1)
+			.semantics(mergeDescendants = true) { contentDescription = description },
 		verticalAlignment = Alignment.CenterVertically
 	) {
-		Icon(kind.glyph, contentDescription = null, Modifier.size(16.dp), tint = colors.onContainer(kind))
-		Text(
-			label,
-			Modifier.padding(start = Space.S1),
-			style = MaterialTheme.typography.labelLarge,
-			color = colors.onContainer(kind)
-		)
+		Icon(glyph, contentDescription = null, Modifier.size(18.dp), tint = colors.onContainer(kind))
+		if (labelVisible) {
+			Text(
+				label,
+				Modifier.padding(start = Space.S1),
+				style = MaterialTheme.typography.labelLarge,
+				color = colors.onContainer(kind),
+				maxLines = 1
+			)
+		}
 	}
 }

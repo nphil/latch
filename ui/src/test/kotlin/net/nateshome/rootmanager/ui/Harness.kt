@@ -71,7 +71,7 @@ object Fixtures {
 abstract class ScreenshotTest(private val device: String) {
 	@get:Rule val compose = createComposeRule()
 
-	protected fun shoot(group: String, name: String, dark: Boolean, fontScale: Float = 1f, before: () -> Unit = {}, content: @Composable () -> Unit) {
+	protected fun shoot(group: String, name: String, dark: Boolean, fontScale: Float = 1f, before: () -> Unit = {}, path: String? = null, content: @Composable () -> Unit) {
 		compose.setContent {
 			val d = LocalDensity.current
 			CompositionLocalProvider(LocalDensity provides Density(d.density, fontScale)) {
@@ -80,7 +80,7 @@ abstract class ScreenshotTest(private val device: String) {
 		}
 		before()
 		val suffix = (if (dark) "dark" else "light") + (if (fontScale > 1f) "-${(fontScale * 100).toInt()}" else "")
-		compose.onRoot().captureRoboImage("src/test/snapshots/$group/$device-$name-$suffix.png")
+		compose.onRoot().captureRoboImage(path ?: "src/test/snapshots/$group/$device-$name-$suffix.png")
 	}
 }
 

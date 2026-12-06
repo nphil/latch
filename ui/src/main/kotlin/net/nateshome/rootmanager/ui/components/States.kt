@@ -16,6 +16,8 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -35,7 +37,7 @@ fun EmptyState(
 	onAction: () -> Unit = {}
 ) {
 	CenteredMessage(modifier, icon, MaterialTheme.colorScheme.onSurfaceVariant, title, body) {
-		if (actionLabel != null) OutlinedButton(onClick = onAction) { Text(actionLabel) }
+		if (actionLabel != null) FilledTonalButton(onClick = onAction, Modifier.heightIn(min = 52.dp)) { Text(actionLabel) }
 	}
 }
 
@@ -48,7 +50,7 @@ fun ErrorState(
 	onRetry: (() -> Unit)? = null
 ) {
 	CenteredMessage(modifier, AppIcons.Warning, MaterialTheme.status.bad, title, message) {
-		if (onRetry != null) Button(onClick = onRetry) { Text("Retry") }
+		if (onRetry != null) FilledTonalButton(onClick = onRetry, Modifier.heightIn(min = 52.dp)) { Icon(AppIcons.Refresh, null, Modifier.size(20.dp)); Text("Retry", Modifier.padding(start = Space.S2)) }
 	}
 }
 
@@ -77,9 +79,9 @@ fun StaleBanner(ageText: String, modifier: Modifier = Modifier, onRefresh: (() -
 			verticalAlignment = Alignment.CenterVertically,
 			horizontalArrangement = Arrangement.spacedBy(Space.S3)
 		) {
-			Icon(AppIcons.Clock, null, Modifier.size(18.dp), tint = MaterialTheme.status.warn)
+			Icon(AppIcons.Clock, "Last checked", Modifier.size(18.dp), tint = MaterialTheme.status.warn)
 			Text(
-				"Last checked $ageText",
+				"$ageText",
 				Modifier.weight(1f),
 				style = MaterialTheme.typography.bodyMedium,
 				color = MaterialTheme.colorScheme.onSurface
@@ -102,7 +104,9 @@ private fun CenteredMessage(
 		Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(Space.S2)) {
 			Icon(icon, null, Modifier.size(40.dp), tint = tint)
 			Text(title, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface, textAlign = TextAlign.Center)
-			Text(body, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
+			if (body.isNotBlank()) {
+				Text(body, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
+			}
 			action()
 		}
 	}

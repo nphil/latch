@@ -157,6 +157,7 @@ data class InstallOptions(
 /** Setting keys and value meanings used by [RootEngine.settings]. Values are the engine's own ints. */
 object SettingKey {
     const val ZYGISK = "zygisk"
+    const val ROOT_ACCESS = "root_access"
     const val MULTIUSER_MODE = "multiuser_mode"
     const val MOUNT_NAMESPACE = "mnt_ns"
     const val SU_RESTRICT = "su_restrict"

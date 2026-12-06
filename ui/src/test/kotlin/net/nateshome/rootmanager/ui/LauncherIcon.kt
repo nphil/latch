@@ -41,30 +41,23 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
-/** One icon concept: its three layers from `brand/res`. */
-enum class Concept(val slug: String, val backdrop: Color, val bg: Int, val fg: Int, val mono: Int) {
-	A("concept-a", Color(0xFF3D6A8A), R.drawable.concept_a_background, R.drawable.concept_a_foreground, R.drawable.concept_a_monochrome),
-	B("concept-b", Color(0xFF17222B), R.drawable.concept_b_background, R.drawable.concept_b_foreground, R.drawable.concept_b_monochrome),
-	C("concept-c", Color(0xFFEAF0F4), R.drawable.concept_c_background, R.drawable.concept_c_foreground, R.drawable.concept_c_monochrome)
-}
-
 /**
  * Draws an adaptive icon the way a launcher does: layers are 108dp canvases, the mask shows the
  * middle 72dp. [themed] shows the monochrome layer on the theme's container, as themed icons do.
  */
 @Composable
-fun AdaptiveIcon(concept: Concept, size: Dp, mask: Shape, themed: Boolean = false) {
+fun AdaptiveIcon(size: Dp, mask: Shape, themed: Boolean = false) {
 	val layer = size * 1.5f
 	Box(Modifier.size(size).clip(mask), contentAlignment = Alignment.Center) {
 		if (themed) {
 			Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.primaryContainer))
 			Image(
-				painterResource(concept.mono), null, Modifier.requiredSize(layer),
+				painterResource(R.drawable.ic_launcher_monochrome), null, Modifier.requiredSize(layer),
 				colorFilter = ColorFilter.tint(MaterialTheme.colorScheme.onPrimaryContainer)
 			)
 		} else {
-			Image(painterResource(concept.bg), null, Modifier.requiredSize(layer))
-			Image(painterResource(concept.fg), null, Modifier.requiredSize(layer))
+			Image(painterResource(R.drawable.ic_launcher_background), null, Modifier.requiredSize(layer))
+			Image(painterResource(R.drawable.ic_launcher_foreground), null, Modifier.requiredSize(layer))
 		}
 	}
 }
@@ -86,7 +79,7 @@ private fun PlainApp(tint: Color) {
 
 /** A launcher screen: wallpaper, a row of neutral apps, the concept in colour and themed, and a dock. */
 @Composable
-fun MockHomeScreen(concept: Concept) {
+fun MockHomeScreen() {
 	val neutral = listOf(Color(0xFF8E9AAF), Color(0xFFB8A9C9), Color(0xFF9DB4A0), Color(0xFFD4A5A5), Color(0xFF9CB4CC), Color(0xFFC9B79C), Color(0xFFA0A0B8))
 	Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF1B2A41), Color(0xFF324A5F), Color(0xFF5C4B73))))) {
 		Column(Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 48.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -94,17 +87,17 @@ fun MockHomeScreen(concept: Concept) {
 			Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
 				HomeTile("Phone") { PlainApp(neutral[0]) }
 				HomeTile("Camera") { PlainApp(neutral[1]) }
-				HomeTile(Brand.name) { AdaptiveIcon(concept, 58.dp, squircle) }
+				HomeTile(Brand.name) { AdaptiveIcon(58.dp, squircle) }
 				HomeTile("Notes") { PlainApp(neutral[2]) }
 			}
 			Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
 				HomeTile("Maps") { PlainApp(neutral[3]) }
 				HomeTile("Photos") { PlainApp(neutral[4]) }
-				HomeTile("Themed") { AdaptiveIcon(concept, 58.dp, squircle, themed = true) }
+				HomeTile("Themed") { AdaptiveIcon(58.dp, squircle, themed = true) }
 				HomeTile("Files") { PlainApp(neutral[5]) }
 			}
 			Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-				HomeTile("Circle") { AdaptiveIcon(concept, 58.dp, CircleShape) }
+				HomeTile("Circle") { AdaptiveIcon(58.dp, CircleShape) }
 				HomeTile("Clock") { PlainApp(neutral[6]) }
 			}
 		}
@@ -112,20 +105,20 @@ fun MockHomeScreen(concept: Concept) {
 			Modifier.align(Alignment.BottomCenter).padding(16.dp).fillMaxWidth().clip(RoundedCornerShape(32.dp)).background(Color.White.copy(alpha = 0.18f)).padding(14.dp),
 			horizontalArrangement = Arrangement.SpaceEvenly
 		) {
-			PlainApp(neutral[0]); PlainApp(neutral[1]); AdaptiveIcon(concept, 58.dp, squircle); PlainApp(neutral[4])
+			PlainApp(neutral[0]); PlainApp(neutral[1]); AdaptiveIcon(58.dp, squircle); PlainApp(neutral[4])
 		}
 	}
 }
 
-/** The 1280x640 social banner: the icon, the name and the tagline from brand.properties. */
+/** The 1280x640 GitHub banner: the icon, the name and the tagline from brand.properties. */
 @Composable
-fun GithubBanner(concept: Concept) {
+fun GithubBanner() {
 	Box(
-		Modifier.fillMaxSize().background(Brush.linearGradient(listOf(lerp(concept.backdrop, Color.Black, 0.7f), MaterialTheme.colorScheme.background, MaterialTheme.colorScheme.background))),
+		Modifier.fillMaxSize().background(Brush.linearGradient(listOf(lerp(Color(0xFF3D6A8A), Color.Black, 0.7f), MaterialTheme.colorScheme.background, MaterialTheme.colorScheme.background))),
 		contentAlignment = Alignment.Center
 	) {
 		Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(56.dp)) {
-			Box(Modifier.shadow(24.dp, squircle)) { AdaptiveIcon(concept, 280.dp, squircle) }
+			Box(Modifier.shadow(24.dp, squircle)) { AdaptiveIcon(280.dp, squircle) }
 			Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
 				Text(Brand.name, fontSize = 124.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onBackground)
 				Text(Brand.tagline, fontSize = 34.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -139,33 +132,23 @@ private val iconAsk = AskRequest("Probe", "com.example.probe", 10357)
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [35], qualifiers = Devices.PHONE)
-class IconConceptsOnPhone : ScreenshotTest("phone") {
-	private fun home(c: Concept) = shoot("icons", "${c.slug}-home", dark = true) { MockHomeScreen(c) }
+class LauncherIconOnPhone : ScreenshotTest("phone") {
+	@Test fun home() = shoot("icons", "launcher-home", dark = true) { MockHomeScreen() }
 
-	private fun ask(c: Concept) = shoot("icons", "${c.slug}-ask", dark = false) {
+	@Test fun ask() = shoot("icons", "launcher-ask", dark = false) {
 		AskStage {
 			AskWindow(
 				iconAsk, AskPhase.Asking(secondsLeft = 24), remember = false, onRememberChange = {}, onChoice = {}, onReopen = {}, onClose = {},
-				brandMark = { AdaptiveIcon(c, 28.dp, squircle) }
+				brandMark = { AdaptiveIcon(28.dp, squircle) }
 			)
 		}
 	}
-
-	@Test fun a_home() = home(Concept.A)
-	@Test fun b_home() = home(Concept.B)
-	@Test fun c_home() = home(Concept.C)
-	@Test fun a_ask() = ask(Concept.A)
-	@Test fun b_ask() = ask(Concept.B)
-	@Test fun c_ask() = ask(Concept.C)
 }
 
+/** The 1280x640 GitHub banner is written straight to `brand/github-banner.png`. */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [35], qualifiers = "w1280dp-h640dp-mdpi")
-class IconConceptsOnBanner : ScreenshotTest("banner") {
-	private fun banner(c: Concept) = shoot("icons", "${c.slug}-github-banner", dark = true) { GithubBanner(c) }
-
-	@Test fun a() = banner(Concept.A)
-	@Test fun b() = banner(Concept.B)
-	@Test fun c() = banner(Concept.C)
+class GithubBannerAsset : ScreenshotTest("banner") {
+	@Test fun banner() = shoot("icons", "github-banner", dark = true, path = "../brand/github-banner.png") { GithubBanner() }
 }
