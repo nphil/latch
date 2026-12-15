@@ -26,6 +26,9 @@ import androidx.compose.ui.unit.dp
 object AppMotion {
 	fun <T> spatial(): FiniteAnimationSpec<T> = spring(dampingRatio = 1f, stiffness = 580f)
 	fun <T> effects(): FiniteAnimationSpec<T> = spring(dampingRatio = 1f, stiffness = 1600f)
+
+	/** A selection marker fading in or out: a short tween that ends exactly at 150 ms (a spring's tail would leave a ghost on the old item). */
+	fun <T> indicator(): FiniteAnimationSpec<T> = tween(150, easing = LinearOutSlowInEasing)
 }
 
 /**

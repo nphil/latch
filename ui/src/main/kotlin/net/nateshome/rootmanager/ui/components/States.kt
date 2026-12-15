@@ -28,7 +28,7 @@ import androidx.compose.ui.unit.dp
 import net.nateshome.rootmanager.ui.icons.AppIcons
 
 /**
- * Nothing here yet: a 48 dp glyph on a soft 96 dp tile, one line, one optional action. [body] only when it carries
+ * Nothing here yet: a 24 dp glyph on a quiet 48 dp tile, one line, one optional action. [body] only when it carries
  * information the title does not.
  */
 @Composable
@@ -40,7 +40,7 @@ fun EmptyState(
 	actionLabel: String? = null,
 	onAction: () -> Unit = {}
 ) {
-	CenteredMessage(modifier, icon, TileTone.Secondary, title, body) {
+	CenteredMessage(modifier, icon, TileTone.Neutral, title, body) {
 		if (actionLabel != null) ActionButton(actionLabel, onAction)
 	}
 }

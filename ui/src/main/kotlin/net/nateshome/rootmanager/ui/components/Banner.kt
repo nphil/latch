@@ -51,7 +51,7 @@ fun Banner(
 		BannerKind.Blocked -> colors.errorContainer to colors.onErrorContainer
 	}
 	val tint = if (kind == BannerKind.Info) MaterialTheme.status.info.soft() else content
-	Surface(modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large, color = container, contentColor = content, shadowElevation = if (kind == BannerKind.Info) tones.lift else 0.dp) {
+	Surface(modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large, color = container, contentColor = content) {
 		Row(
 			Modifier.padding(horizontal = Space.Inset, vertical = Space.S3),
 			verticalAlignment = Alignment.CenterVertically,

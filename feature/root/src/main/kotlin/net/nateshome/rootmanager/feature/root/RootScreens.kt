@@ -80,12 +80,11 @@ data class RootActions(
 
 internal fun RootRow.isLive(now: Long): Boolean = grant.isAllowed && !grant.isExpired(now)
 
+/** Only what the switch does not already say: expired, restricted, time left, shared. Allowed and denied are the switch. */
 private fun RootRow.badges(now: Long): List<RowBadge> = buildList {
 	when {
 		grant.isExpired(now) -> add(RowBadge(StatusKind.Warn, "Expired", AppIcons.Clock))
-		grant.policy == Policy.ALLOW -> add(RowBadge(StatusKind.Ok, "Allowed", glyphOnly = true))
 		grant.policy == Policy.RESTRICT -> add(RowBadge(StatusKind.Warn, "Restricted", AppIcons.Root))
-		else -> add(RowBadge(StatusKind.Bad, "Denied", glyphOnly = true))
 	}
 	if (grant.until > 0 && !grant.isExpired(now)) {
 		add(RowBadge(StatusKind.Info, formatRemaining(grant.until - now), AppIcons.Clock))
@@ -175,6 +174,7 @@ private fun RootList(data: RootData, selected: Int?, actions: RootActions, onOpe
 		items(data.rows, key = { it.uid }) { row ->
 			AppRow(
 				title = row.label,
+				packageName = row.packageName,
 				subtitle = data.lastUsed[row.uid]
 					?.let { "${row.packageName} · Last used ${formatAgo(data.nowSeconds - it / 1000)}" } ?: row.packageName,
 				badges = row.badges(data.nowSeconds),

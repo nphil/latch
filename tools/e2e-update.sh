@@ -126,7 +126,7 @@ tap_node() { # label seconds
 }
 shot() { timeout 20 screencap -p "$OUT/screens/$1.png" || true; dump_ui; cp "$W/ui.xml" "$OUT/ui/$1.xml" 2>/dev/null || true; }
 open_link() { am start -W -a android.intent.action.VIEW -d "rootmanager://$1" "$APPPKG" >/dev/null 2>&1 || am start -W -a android.intent.action.VIEW -d "rootmanager://$1" >/dev/null 2>&1 || true; sleep 2; }
-texts_of_ui() { sed 's/<node/\n<node/g' "$W/ui.xml" | sed -n 's/.*\(text\|content-desc\)="\([^"]\+\)".*/\2/p'; }
+texts_of_ui() { sed 's/<node/\n<node/g' "$W/ui.xml" | grep -oE '(text|content-desc)="[^"]+"' | sed 's/^[a-z-]*="//; s/"$//'; }
 
 # ---- module helpers ----
 vcode() { sed -n 's/^versionCode=//p' "$1/module.prop" 2>/dev/null | head -n1; }
@@ -215,7 +215,7 @@ else
 fi
 shot d-updates-after
 present "Update $N1" && g=1 || g=0
-check "D3 probe1 row gone from Updates (no manual refresh)" $((1 - g)) "stayed on Updates after Close: $([ $onupd = 0 ] && echo yes || echo no, reopened link)"
+check "D3 probe1 row gone from Updates (no manual refresh)" "$g" "stayed on Updates after Close: $([ $onupd = 0 ] && echo yes || echo no, reopened link)"
 present "Update $N2" && check "D3b probe2 row still offered" 0 || check "D3b probe2 row still offered" 1
 if present "Reboot to apply: $N1" || present_re "Reboot to apply"; then pass "D4 Updates shows Reboot to apply banner"; else fail "D4 Updates shows Reboot to apply banner"; fi
 open_link modules; sleep 3; shot d-modules
@@ -226,7 +226,7 @@ cf=$(cache_files rm_update_probe-); n=$(printf '%s' "$cf" | grep -c . || true)
 m1=$(rd stat -c %Y "$CACHE/$(printf '%s' "$cf" | head -n1)" 2>/dev/null || echo none)
 open_link discover/updates; tap_node "Check now" 10 || true; sleep 8; shot d-updates-reopened
 present "Update $N1" && g=1 || g=0
-check "D8 reopen + Check now does not offer probe1 again" $((1 - g))
+check "D8 reopen + Check now does not offer probe1 again" "$g"
 c=$(audit_count rm_update_probe); [ "$c" -eq $((A1_0 + 1)) ]; check "D9 audit still ONE install after reopen" $? "entries=$c"
 m2=$(rd stat -c %Y "$CACHE/$(printf '%s' "$cf" | head -n1)" 2>/dev/null || echo none)
 [ "$m1" = "$m2" ]; check "D10 cached zip not re-downloaded (mtime unchanged)" $? "$m1 / $m2"
@@ -237,6 +237,8 @@ open_link discover/updates; tap_node "Check now" 10 || true
 wait_node "Update $N1" 60 && e1=0 || e1=1; wait_node "Update $N2" 10 && e2=0 || e2=1
 shot e-before-update-all
 check "E1 both probes offered again" $((e1 + e2))
+NUPD=$(texts_of_ui | grep -E '^Update ' | grep -vx 'Update all' | sort -u | grep -c . || true)
+say "NOTE: Update all installs every offered update ($NUPD rows), also real modules, as reboot pending"
 P1_0=$(audit_count rm_update_probe); P2_0=$(audit_count rm_update_probe2)
 tap_node "Update all" 10; check "E2 tapped Update all" $?
 if tap_node "View" 15; then
@@ -252,7 +254,7 @@ if tap_node "View" 15; then
   s=$(texts_of_ui | grep -cE '^[0-9]+ updated' || true)
   check "E3 console summary line shown" $got "$(texts_of_ui | grep -E '^[0-9]+ updated' | head -n1)"
   [ "$s" -eq 1 ]; check "E4 exactly one summary line" $? "count=$s"
-  texts_of_ui | grep -qx '2 updated, reboot to apply'; check "E5 summary reads '2 updated, reboot to apply'" $?
+  texts_of_ui | grep -qx "$NUPD updated, reboot to apply"; check "E5 summary reads '$NUPD updated, reboot to apply' (one per offered row)" $?
   tap_node "Close" 8 || input keyevent KEYCODE_BACK
   sleep 2
 else
@@ -282,12 +284,12 @@ if [ "$f1" = 0 ]; then
   shot f-failed
   check "F2 'Try again $N3' button shown" $f2
   texts_of_ui > "$OUT/f-failed-texts.txt"
-  if grep -qiE 'fail|404|not found|could not|download|http|error|reach' "$OUT/f-failed-texts.txt"; then
-    pass "F3 failure reason text shown" "$(grep -iE 'fail|404|not found|could not|download|http|error|reach' "$OUT/f-failed-texts.txt" | head -n1)"
+  if grep -qiE 'fail|404|not found|could not|http|error|reach' "$OUT/f-failed-texts.txt"; then
+    pass "F3 failure reason text shown" "$(grep -iE 'fail|404|not found|could not|http|error|reach' "$OUT/f-failed-texts.txt" | head -n1)"
   else fail "F3 failure reason text shown" "see f-failed-texts.txt"; fi
   [ "$(vcode /data/adb/modules_update/rm_update_probe3)" = 1 ]; check "F4 nothing half-installed (probe3 still versionCode=1)" $? "now $(vcode /data/adb/modules_update/rm_update_probe3)"
   c=$(audit_count rm_update_probe3); [ "$c" -eq "$A3_0" ]; check "F5 no install recorded in audit for probe3" $? "entries $A3_0 -> $c"
-  [ ! -e /data/adb/modules/rm_update_probe3 ]; check "F6 no live /data/adb/modules/rm_update_probe3" $?
+  [ "$(vcode /data/adb/modules/rm_update_probe3)" != 2 ]; check "F6 no v2 in live /data/adb/modules/rm_update_probe3 (Magisk keeps the v1 dir with an update flag)" $? "live=$(vcode /data/adb/modules/rm_update_probe3)"
   n=$(cache_files rm_update_probe3- | grep -c . || true); echo "cached probe3 files: $n" >> "$OUT/final-state.txt"
   [ "$n" -eq 0 ]; check "F7 no leftover download for probe3" $? "files=$n"
 fi

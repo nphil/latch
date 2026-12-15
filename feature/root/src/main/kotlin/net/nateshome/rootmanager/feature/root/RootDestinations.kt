@@ -8,6 +8,8 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -38,7 +40,9 @@ class RootEnvironment(
 	val noticeOff: Flow<Set<Int>> = emptyFlow(),
 	val setNotice: suspend (uid: Int, on: Boolean) -> Unit = { _, _ -> },
 	/** Opens the Hide root screens; null hides the entry on the Root list. */
-	val onOpenHide: (() -> Unit)? = null
+	val onOpenHide: (() -> Unit)? = null,
+	/** An app's launcher icon by package; null shows the neutral glyph tile. */
+	val icon: suspend (packageName: String) -> ImageBitmap? = { null }
 )
 
 /** A screen of the Root tab, for deep links. */
@@ -60,6 +64,11 @@ object RootDestinations {
 		initialUid: Int? = null,
 		initialScreen: RootSection = RootSection.ROOT
 	) {
+		CompositionLocalProvider(LocalAppIcon provides env.icon) { Sections(env, modifier, initialUid, initialScreen) }
+	}
+
+	@Composable
+	private fun Sections(env: RootEnvironment, modifier: Modifier, initialUid: Int?, initialScreen: RootSection) {
 		var section by rememberSaveable { mutableStateOf(initialScreen) }
 		var openUid by rememberSaveable { mutableStateOf(initialUid) }
 		LaunchedEffect(section) { if (section != RootSection.ROOT) openUid = null }

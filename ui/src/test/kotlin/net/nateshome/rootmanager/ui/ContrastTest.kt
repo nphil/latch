@@ -107,7 +107,7 @@ class ContrastTest {
 					if (r < min) failures += "$where: $what = ${"%.2f".format(r)} < $min"
 				}
 				val inks = listOf("ok" to st.ok, "warn" to st.warn, "info" to st.info, "bad" to st.bad, "off" to st.off)
-				val tiers = listOf("canvas" to cs.surface, "card" to t.card, "raised" to t.raised, "well" to t.well)
+				val tiers = listOf("canvas" to cs.surface, "card" to t.card, "raised" to t.raised, "well" to t.well, "track" to t.track, "open row" to t.selected)
 				for ((n, bg) in tiers) {
 					check("onSurface on $n", cs.onSurface, bg)
 					check("onSurfaceVariant on $n", cs.onSurfaceVariant, bg)
@@ -128,7 +128,8 @@ class ContrastTest {
 					check("tertiary tile glyph on $n", cs.onTertiaryContainer, cs.tertiaryContainer.copy(alpha = 0.6f).compositeOver(bg))
 					check("error tile glyph on $n", cs.onErrorContainer, cs.errorContainer.copy(alpha = 0.6f).compositeOver(bg))
 				}
-				check("neutral tile glyph", cs.onSurfaceVariant, t.well)
+				check("neutral tile glyph", cs.onSurfaceVariant, cs.surfaceContainerHighest)
+				check("header action glyph", cs.onSurfaceVariant, cs.surfaceContainerHigh, 3.0)
 				// Home status pills: a faint container wash over the card.
 				for ((n, c) in listOf("primary" to cs.primaryContainer, "tertiary" to cs.tertiaryContainer)) {
 					val wash = c.copy(alpha = 0.4f).compositeOver(t.card)

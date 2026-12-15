@@ -42,7 +42,7 @@ fun shortVersion(version: String): String = version.substringBefore(" (").trim()
  * A module in a list. Stateless and model-free so Magisk and Xposed modules share it.
  * [subtitle] is the short version; [description] follows it on the same single line; [badges] are
  * compact glyph facts between the two. A resting row has no container (it sits on the canvas); the
- * open row is raised by tone with a soft lift and its tile turns primary.
+ * open row is raised by tone and its tile turns primary.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -74,7 +74,7 @@ fun ModuleRow(
 			if (checked != null) {
 				Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) { Checkbox(checked = checked, onCheckedChange = null) }
 			} else {
-				IconTile(AppIcons.Modules, tone = if (selected) TileTone.Primary else TileTone.Secondary)
+				IconTile(AppIcons.Modules, tone = if (selected) TileTone.Primary else TileTone.Neutral)
 			}
 			Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.S1)) {
 				Text(name, style = MaterialTheme.typography.titleMedium, color = colors.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)

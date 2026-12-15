@@ -23,7 +23,7 @@ import androidx.compose.ui.unit.dp
 
 /**
  * A group on the card tone, titled when [title] is given. Content never touches the edge ([Space.S5] inset).
- * No outline: the tone (plus a soft light-mode lift) is the only depth. [glyph] puts a small coloured glyph
+ * No outline or shadow: the tone is the only depth. [glyph] puts a small coloured glyph
  * before the title; [glyphTint] defaults to the accent.
  */
 @Composable
@@ -39,8 +39,7 @@ fun SectionCard(
 	Surface(
 		modifier.fillMaxWidth(),
 		shape = Tokens.CardShape,
-		color = tones.card,
-		shadowElevation = tones.lift
+		color = tones.card
 	) {
 		Column(Modifier.padding(Space.S5), verticalArrangement = Arrangement.spacedBy(Space.S4)) {
 			if (title != null || trailing != null) {

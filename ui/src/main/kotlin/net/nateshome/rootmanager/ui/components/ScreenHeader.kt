@@ -7,11 +7,8 @@ import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material3.Icon
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
-import androidx.compose.ui.draw.shadow
-import net.nateshome.rootmanager.ui.theme.tones
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
@@ -66,15 +63,17 @@ fun ScreenHeader(
 	}
 }
 
-/** One trailing icon action of a [ScreenHeader]: a quiet 48 dp tonal circle, named for screen readers. */
+/** One trailing icon action of a [ScreenHeader]: a flat 48 dp tonal circle (no shadow), named for screen readers. */
 @Composable
 fun HeaderAction(glyph: androidx.compose.ui.graphics.vector.ImageVector, description: String, onClick: () -> Unit, enabled: Boolean = true) {
-	val tones = MaterialTheme.tones
+	val colors = MaterialTheme.colorScheme
 	IconButton(
 		onClick = onClick,
-		modifier = Modifier.shadow(tones.lift, CircleShape),
 		enabled = enabled,
-		colors = IconButtonDefaults.iconButtonColors(containerColor = tones.card, contentColor = MaterialTheme.colorScheme.onSurfaceVariant)
+		colors = IconButtonDefaults.iconButtonColors(
+			containerColor = colors.surfaceContainerHigh, contentColor = colors.onSurfaceVariant,
+			disabledContainerColor = colors.surfaceContainerHigh.copy(alpha = 0.5f), disabledContentColor = colors.onSurface.copy(alpha = 0.38f)
+		)
 	) { Icon(glyph, contentDescription = description) }
 }
 

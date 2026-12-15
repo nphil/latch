@@ -246,8 +246,7 @@ private fun Pill(p: EnginePill, glyph: ImageVector, wash: Color, modifier: Modif
 		onClick = p.onClick,
 		modifier = modifier.fillMaxWidth().heightIn(min = 56.dp).semantics { contentDescription = "${p.label}. ${p.description}" },
 		shape = CircleShape,
-		color = tones.card,
-		shadowElevation = tones.lift
+		color = tones.card
 	) {
 		Row(
 			Modifier.background(wash.copy(alpha = 0.4f)).padding(horizontal = Space.S5, vertical = Space.S2),
@@ -313,7 +312,7 @@ private fun CountsRow(data: HomeData, actions: HomeActions, modifier: Modifier =
 @Composable
 private fun CountTile(title: String, glyph: ImageVector, tone: TileTone, onClick: () -> Unit, modifier: Modifier, content: @Composable ColumnScope.() -> Unit) {
 	val tones = MaterialTheme.tones
-	Surface(onClick = onClick, modifier = modifier, shape = Tokens.CardShape, color = tones.card, shadowElevation = tones.lift) {
+	Surface(onClick = onClick, modifier = modifier, shape = Tokens.CardShape, color = tones.card) {
 		Column(Modifier.fillMaxWidth().padding(Space.S5), verticalArrangement = Arrangement.spacedBy(Space.S3)) {
 			Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.S3)) {
 				IconTile(glyph, tone = tone, size = 36.dp, glyphSize = 20.dp)

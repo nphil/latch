@@ -12,7 +12,7 @@ Material 3 with Material You colour on by default (`AppTheme`); only public M3 A
 |---|---|
 | Title bar | `ScreenHeader` (large title on top level; `onBack` makes it back arrow + title; trailing `HeaderAction`s). The shell handles status-bar and cutout insets. `ScreenTitle` is the old name. |
 | Sections in a screen | `SectionTabs(tabs, selectedId, onSelect)` |
-| Nothing to show | `EmptyState(title, icon = ..., actionLabel)`: 48dp glyph on a soft 96dp tile, one line, one action |
+| Nothing to show | `EmptyState(title, icon = ..., actionLabel)`: 24dp glyph on a quiet neutral 48dp tile, one line, one action |
 | Setting rows | `ToggleRow` (60dp, optional glyph, caption only if informative); `NavRow` (chevron, optional value) |
 | Notices | `Banner(message, kind = Info / Caution / Blocked, actionLabel)`; `StaleBanner` is a Caution banner |
 | Buttons | `ActionButton(label, onClick, style = Primary / Tonal / Danger / DangerTonal, glyph)`; side by side in `EqualButtonRow` |
@@ -23,12 +23,12 @@ Material 3 with Material You colour on by default (`AppTheme`); only public M3 A
 
 ## Look: Calm Lucent
 Chosen 2026-12-14 (calm Lucent with Expressive's colour kept subtle, plus tinted status pills). Feature screens inherit it from the primitives; do not restyle them.
-- **Depth is tone, once.** Canvas `surface`; groups on `tones.card`; the focused row, dialog and open segment on `tones.raised`; recesses on `tones.well`. A soft light-mode lift only. No borders, outlines, underlines or side bars, ever. Selected = raised (`LiftSurface`, `SelectableCard`), never outlined.
+- **Depth is tone, never a shadow (a shadow under a translucent or same-tone surface draws a jagged halo; `NoShadowTest` fails the build on any `shadow(`/`shadowElevation` outside AskWindow and the reboot dialog). Selected segments, tabs and open rows share one role, `tones.selected`. Nav markers fade 150 ms on both old and new item (`NavMarkerTest`); ripples are clipped to the item's own shape.** Canvas `surface`; groups on `tones.card`; the focused row, dialog and open segment on `tones.raised`; recesses on `tones.well`. No shadows, borders, outlines, underlines or side bars, ever. Selected = raised (`LiftSurface`, `SelectableCard`), never outlined.
 - **Roles only.** Colour comes from `colorScheme` roles and `StatusColors`, never a hex, so Material You and the fallback palettes both hold. `ContrastTest` checks every pair (text 4.5:1, glyph 3:1) in every palette.
 - **Colour is quiet.** Tinted icon tiles (`IconTile`: primary, secondary or tertiary container at 60%), status pills as the ink at 18% with `softInk` text, section glyphs in accent, a faint `primaryContainer` wash on the open rail item and the Home pills. No colour blocks, no gradients.
 - **One filled primary per surface** (`ActionStyle.Primary`); every other action is tonal or text. Shapes: cards 32, rows 28, tiles and buttons pills.
 - **Type:** page title `headlineLarge` 34, card title `titleMedium` in `onSurfaceVariant`, body 17/15, numerals `displayMedium` Normal. Rhythm: cards pad `Space.S5`, 16 between cards, rows 60 to 80 dp tall.
-- **Motion:** `AppMotion.spatial()` lifts and resizes (about 260 ms, no overshoot), `effects()` recolours. Open rows lift, swell 1% and recolour together.
+- **Motion:** `AppMotion.spatial()` lifts and resizes (about 260 ms, no overshoot), `effects()` recolours. Open rows swell 1% and recolour together.
 - Home shows two slim engine pills (each opens Engines), one "Needs attention" card, then count tiles.
 
 ## Motion

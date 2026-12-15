@@ -2,6 +2,15 @@ package net.nateshome.rootmanager.ui.shell
 
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.indication
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.runtime.remember
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.SemanticsPropertyKey
+import androidx.compose.ui.semantics.SemanticsPropertyReceiver
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -32,7 +41,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
@@ -47,7 +55,8 @@ data class ShellDestination(val id: String, val label: String, val icon: ImageVe
 /**
  * The app frame over the flat canvas: a floating icon pill (the rail) beside the content when the window is
  * wider than a phone, a bar along the bottom when it is not. The open place is raised by tone with a faint
- * primary wash and a primary-family glyph; no indicator pill outline. It keeps every screen clear of the
+ * primary wash (no shadow anywhere) and a primary-family glyph; no indicator pill outline. The marker
+ * fades 150 ms on both the old and new item; presses ripple inside the item's own circle. It keeps every screen clear of the
  * status bar and display cutouts. [content] fills the rest and decides its own panes.
  */
 @Composable
@@ -76,10 +85,17 @@ fun AdaptiveShell(
 	}
 }
 
-/** The rise of the open item: 0 resting, 1 open. Colour, wash and shadow all follow it. */
+/**
+ * The strength of the open item's marker: 0 resting, 1 open. The old item fades out while the new one
+ * fades in, both within [AppMotion.indicator]'s 150 ms, so nothing lingers on the item you left.
+ */
 @Composable
 private fun rise(on: Boolean): Float =
-	animateFloatAsState(if (on) 1f else 0f, AppMotion.spatial(), label = "nav rise").value
+	animateFloatAsState(if (on) 1f else 0f, AppMotion.indicator(), label = "nav marker").value
+
+/** The marker strength an item currently draws, for tests: 0 once the item is no longer open. */
+internal val NavMarkerAlpha = SemanticsPropertyKey<Float>("NavMarkerAlpha")
+private var SemanticsPropertyReceiver.navMarkerAlpha by NavMarkerAlpha
 
 @Composable
 private fun Rail(destinations: List<ShellDestination>, selectedId: String, onSelect: (String) -> Unit) {
@@ -94,7 +110,6 @@ private fun Rail(destinations: List<ShellDestination>, selectedId: String, onSel
 		Column(
 			Modifier
 				.width(64.dp)
-				.shadow(tones.lift, RoundedCornerShape(36.dp))
 				.background(tones.card, RoundedCornerShape(36.dp))
 				.padding(8.dp),
 			verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -110,13 +125,16 @@ private fun RailItem(d: ShellDestination, on: Boolean, onClick: () -> Unit) {
 	val colors = MaterialTheme.colorScheme
 	val tones = MaterialTheme.tones
 	val up = rise(on)
+	val source = remember { MutableInteractionSource() }
 	Box(
 		Modifier
 			.size(48.dp)
-			.shadow(tones.raisedLift * up, CircleShape)
-			.background(tones.raised.copy(alpha = up), CircleShape)
-			.background(colors.primaryContainer.copy(alpha = 0.55f * up), CircleShape)
-			.selectable(selected = on, role = Role.Tab, onClick = onClick),
+			.testTag("nav-${d.id}")
+			.semantics { navMarkerAlpha = up }
+			.clip(CircleShape)
+			.background(tones.raised.copy(alpha = up))
+			.background(colors.primaryContainer.copy(alpha = 0.55f * up))
+			.selectable(selected = on, interactionSource = source, indication = LocalIndication.current, role = Role.Tab, onClick = onClick),
 		contentAlignment = Alignment.Center
 	) {
 		// The destination is named for screen readers; the rail is glyphs only.
@@ -130,7 +148,7 @@ private fun BottomBar(destinations: List<ShellDestination>, selectedId: String, 
 	// Five labels only fit on one line up to about 130% text; past that the bar shows glyphs.
 	val showLabels = LocalDensity.current.fontScale <= 1.3f
 	val shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
-	Surface(Modifier.fillMaxWidth(), shape = shape, color = tones.card, shadowElevation = tones.lift) {
+	Surface(Modifier.fillMaxWidth(), shape = shape, color = tones.card) {
 		Row(
 			Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)).padding(horizontal = 8.dp, vertical = 8.dp),
 			horizontalArrangement = Arrangement.spacedBy(4.dp)
@@ -145,17 +163,21 @@ private fun BarItem(d: ShellDestination, on: Boolean, showLabel: Boolean, modifi
 	val colors = MaterialTheme.colorScheme
 	val tones = MaterialTheme.tones
 	val up = rise(on)
+	val source = remember { MutableInteractionSource() }
 	Column(
-		modifier.heightIn(min = 56.dp).selectable(selected = on, role = Role.Tab, onClick = onClick).padding(vertical = 4.dp),
+		modifier.heightIn(min = 56.dp).selectable(selected = on, interactionSource = source, indication = null, role = Role.Tab, onClick = onClick).padding(vertical = 4.dp),
 		horizontalAlignment = Alignment.CenterHorizontally,
 		verticalArrangement = Arrangement.Center
 	) {
 		Box(
 			Modifier
 				.size(width = 64.dp, height = 32.dp)
-				.shadow(tones.raisedLift * up, CircleShape)
-				.background(tones.raised.copy(alpha = up), CircleShape)
-				.background(colors.primaryContainer.copy(alpha = 0.55f * up), CircleShape),
+				.testTag("nav-${d.id}")
+				.semantics { navMarkerAlpha = up }
+				.clip(CircleShape)
+				.background(tones.raised.copy(alpha = up))
+				.background(colors.primaryContainer.copy(alpha = 0.55f * up))
+				.indication(source, LocalIndication.current),
 			contentAlignment = Alignment.Center
 		) {
 			Icon(d.icon, if (showLabel) null else d.label, Modifier.size(24.dp), tint = if (on) colors.onPrimaryContainer else colors.onSurfaceVariant)

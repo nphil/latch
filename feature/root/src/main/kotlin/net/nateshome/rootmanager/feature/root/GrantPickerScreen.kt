@@ -54,7 +54,7 @@ fun GrantPickerScreen(
 			}
 			if (s.apps.isEmpty()) item { EmptyState("No apps found", icon = AppIcons.Discover) }
 			items(s.apps, key = { "${it.uid}:${it.packageName}" }) { app ->
-				AppRow(app.label, app.packageName, onClick = { actions.onPick(app) }, trailing = {
+				AppRow(app.label, app.packageName, packageName = app.packageName, onClick = { actions.onPick(app) }, trailing = {
 					androidx.compose.material3.Icon(AppIcons.ChevronRight, null)
 				})
 			}

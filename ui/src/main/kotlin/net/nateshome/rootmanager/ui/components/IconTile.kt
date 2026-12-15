@@ -14,7 +14,6 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import net.nateshome.rootmanager.ui.theme.tones
 
 /** Which role family tints a tile. All are container roles, so Material You recolours them. */
 enum class TileTone { Primary, Secondary, Tertiary, Neutral }
@@ -30,12 +29,11 @@ fun IconTile(
 	glyphSize: Dp = size / 2
 ) {
 	val c = MaterialTheme.colorScheme
-	val tones = MaterialTheme.tones
 	val (fill, ink) = when (tone) {
 		TileTone.Primary -> c.primaryContainer.copy(alpha = TILE_WASH) to c.onPrimaryContainer
 		TileTone.Secondary -> c.secondaryContainer.copy(alpha = TILE_WASH) to c.onSecondaryContainer
 		TileTone.Tertiary -> c.tertiaryContainer.copy(alpha = TILE_WASH) to c.onTertiaryContainer
-		TileTone.Neutral -> tones.well to c.onSurfaceVariant
+		TileTone.Neutral -> c.surfaceContainerHighest to c.onSurfaceVariant
 	}
 	Tile(glyph, modifier, fill, ink, size, shape, glyphSize)
 }

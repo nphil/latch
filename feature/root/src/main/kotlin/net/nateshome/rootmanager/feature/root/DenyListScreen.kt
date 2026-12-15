@@ -94,6 +94,7 @@ fun DenyListScreen(
 					AppRow(
 						title = row.app.label,
 						subtitle = row.app.packageName,
+						packageName = row.app.packageName,
 						glyph = AppIcons.Hooks,
 						badges = buildList {
 							if (row.processes.size > 1 && row.checkedCount > 0 && !row.allChecked) {

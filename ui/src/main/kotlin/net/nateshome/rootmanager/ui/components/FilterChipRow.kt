@@ -1,8 +1,12 @@
 package net.nateshome.rootmanager.ui.components
 
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
+import androidx.compose.foundation.indication
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.runtime.remember
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
@@ -21,7 +25,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -38,7 +41,7 @@ data class ChipOption(val id: String, val label: String, val glyph: ImageVector?
 
 /**
  * Filters as ONE quiet pill on a single line that scrolls sideways, with a fade at the end while more is off
- * screen. Never wraps. An on segment is raised by tone with a soft lift and a primary glyph; off segments have
+ * screen. Never wraps. An on segment is raised by tone (no shadow) with a primary glyph; off segments have
  * no container. Several can be on ([selectedIds]); for a single choice, keep one id.
  */
 @Composable
@@ -71,7 +74,7 @@ fun FilterChipRow(
 			.padding(end = fade)
 	) {
 		Row(
-			Modifier.background(tones.card, CircleShape).padding(horizontal = Space.S1),
+			Modifier.background(tones.track, CircleShape).padding(horizontal = Space.S1),
 			horizontalArrangement = Arrangement.spacedBy(Space.S1),
 			verticalAlignment = Alignment.CenterVertically
 		) {
@@ -84,21 +87,22 @@ fun FilterChipRow(
 private fun Segment(option: ChipOption, on: Boolean, onToggle: () -> Unit) {
 	val colors = MaterialTheme.colorScheme
 	val tones = MaterialTheme.tones
-	val fill by animateColorAsState(if (on) tones.raised else tones.raised.copy(alpha = 0f), AppMotion.effects(), label = "chip fill")
-	val lift by animateDpAsState(if (on) tones.raisedLift else 0.dp, AppMotion.spatial(), label = "chip lift")
+	val fill by animateColorAsState(if (on) tones.selected else tones.selected.copy(alpha = 0f), AppMotion.effects(), label = "chip fill")
 	// A 48 dp touch box around a 40 dp segment.
+	val source = remember { MutableInteractionSource() }
 	Row(
 		Modifier
 			.heightIn(min = Space.Target)
-			.toggleable(value = on, role = Role.Checkbox, onValueChange = { onToggle() })
+			.toggleable(value = on, interactionSource = source, indication = null, role = Role.Checkbox, onValueChange = { onToggle() })
 			.padding(vertical = Space.S1),
 		verticalAlignment = Alignment.CenterVertically
 	) {
 		Row(
 			Modifier
 				.heightIn(min = 40.dp)
-				.shadow(lift, CircleShape)
-				.background(fill, CircleShape)
+				.clip(CircleShape)
+				.background(fill)
+				.indication(source, LocalIndication.current)
 				.padding(horizontal = Space.S3 + 2.dp),
 			verticalAlignment = Alignment.CenterVertically
 		) {

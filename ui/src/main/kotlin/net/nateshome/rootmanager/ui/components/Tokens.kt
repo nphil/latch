@@ -29,7 +29,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import net.nateshome.rootmanager.ui.theme.SOFT_TINT
 import net.nateshome.rootmanager.ui.theme.soft
-import net.nateshome.rootmanager.ui.theme.tones
 
 /** The shared sizes and shapes. One chip height, one button height, one shape each. */
 object Tokens {
@@ -47,9 +46,9 @@ object Tokens {
 	/** Single-column content stops growing here and is centred. */
 	val ContentMaxWidth = 840.dp
 
-	/** The glyph of an empty state, on a [EmptyTile] disc. */
-	val EmptyGlyph = 48.dp
-	val EmptyTile = 96.dp
+	/** The glyph of an empty state, on a quiet [EmptyTile] tile. */
+	val EmptyGlyph = 24.dp
+	val EmptyTile = 48.dp
 
 	/** Every tile, card and group on the canvas. */
 	val CardShape = RoundedCornerShape(32.dp)
@@ -61,7 +60,7 @@ fun Modifier.contentWidth(maxWidth: Dp = Tokens.ContentMaxWidth): Modifier =
 
 /**
  * How an [ActionButton] looks. [Primary] is the one filled accent button of a surface (56 dp); [Tonal] is a
- * quiet raised pill (48 dp); [Danger] is an error container (56 dp); [DangerTonal] is error ink on a faint
+ * quiet flat pill (48 dp); [Danger] is an error container (56 dp); [DangerTonal] is error ink on a faint
  * error tint (48 dp). Role shows in ink and glyph, never in a second bright fill.
  */
 enum class ActionStyle(val height: Dp) {
@@ -86,7 +85,6 @@ fun ActionButton(
 	height: Dp = style.height
 ) {
 	val colors = MaterialTheme.colorScheme
-	val tones = MaterialTheme.tones
 	val m = modifier.heightIn(min = height)
 	val pad = PaddingValues(horizontal = Space.S4)
 	val content: @Composable RowScope.() -> Unit = {
@@ -98,8 +96,8 @@ fun ActionButton(
 		ActionStyle.Primary -> Button(onClick, m, enabled, shape = Tokens.ButtonShape, elevation = flat, contentPadding = pad, content = content)
 		ActionStyle.Tonal -> Button(
 			onClick, m, enabled, shape = Tokens.ButtonShape,
-			colors = ButtonDefaults.buttonColors(containerColor = tones.raised, contentColor = colors.onSurface),
-			elevation = ButtonDefaults.buttonElevation(tones.lift, tones.lift, tones.lift, tones.lift, 0.dp),
+			colors = ButtonDefaults.buttonColors(containerColor = colors.surfaceContainerHighest, contentColor = colors.onSurface),
+			elevation = flat,
 			contentPadding = pad, content = content
 		)
 		ActionStyle.Danger -> Button(

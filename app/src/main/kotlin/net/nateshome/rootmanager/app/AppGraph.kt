@@ -231,7 +231,8 @@ class AppGraph(private val app: Application, val demo: Boolean = false) : AskHos
 			setNotice = { uid, on ->
 				settings.update { s -> s.copy(rootUseNoticeOffUids = if (on) s.rootUseNoticeOffUids - uid else s.rootUseNoticeOffUids + uid) }
 			},
-			onOpenHide = { navigator.open(Dest.HIDE) }
+			onOpenHide = { navigator.open(Dest.HIDE) },
+			icon = { pkg -> xposedEnv.hints.icon(pkg) }
 		)
 	}
 
