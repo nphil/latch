@@ -48,39 +48,6 @@ internal class SuLogReader(private val shell: RootShell, private val workDir: Fi
 
     private fun unreadable() = Outcome.Err(OpError.CommandFailed(1, "History could not be read"))
 
-    private fun query(db: File): List<SuLogEntry> {
-        val out = ArrayList<SuLogEntry>()
-        SQLiteDatabase.openDatabase(db.path, null, SQLiteDatabase.OPEN_READONLY).use { d ->
-            d.rawQuery(
-                "SELECT time,fromUid,fromPid,toUid,action,packageName,appName,context,gids," +
-                    "substr(command,1,$COMMAND_READ_CHARS),id FROM logs ORDER BY time DESC, id DESC LIMIT $MAX_ROWS",
-                null,
-            ).use { c ->
-                while (c.moveToNext()) {
-                    out += SuLogEntry(
-                        timeMillis = c.getLong(0),
-                        fromUid = c.getInt(1),
-                        fromPid = c.getInt(2),
-                        toUid = c.getInt(3),
-                        action = when (c.getInt(4)) {
-                            1 -> SuAction.DENY
-                            2 -> SuAction.ALLOW
-                            3 -> SuAction.RESTRICT
-                            else -> SuAction.ASK
-                        },
-                        packageName = c.getString(5).orEmpty(),
-                        appName = c.getString(6).orEmpty(),
-                        command = preview(c.getString(9).orEmpty()),
-                        seContext = c.getString(7).orEmpty(),
-                        gids = c.getString(8).orEmpty(),
-                        id = c.getLong(10),
-                    )
-                }
-            }
-        }
-        return out
-    }
-
     /** Splits the marker-separated base64 output into file bytes keyed by suffix ("", "-wal", "-shm"). */
     private fun decode(lines: List<String>): Map<String, ByteArray>? {
         val parts = LinkedHashMap<String, StringBuilder>()
@@ -102,6 +69,39 @@ internal class SuLogReader(private val shell: RootShell, private val workDir: Fi
     }
 
     companion object {
+        internal fun query(db: File): List<SuLogEntry> {
+            val out = ArrayList<SuLogEntry>()
+            SQLiteDatabase.openDatabase(db.path, null, SQLiteDatabase.OPEN_READONLY).use { d ->
+                d.rawQuery(
+                    "SELECT time,fromUid,fromPid,toUid,action,packageName,appName,context,gids," +
+                        "substr(command,1,$COMMAND_READ_CHARS),id FROM logs ORDER BY time DESC, id DESC LIMIT $MAX_ROWS",
+                    null,
+                ).use { c ->
+                    while (c.moveToNext()) {
+                        out += SuLogEntry(
+                            timeMillis = c.getLong(0),
+                            fromUid = c.getInt(1),
+                            fromPid = c.getInt(2),
+                            toUid = c.getInt(3),
+                            action = when (c.getInt(4)) {
+                                1 -> SuAction.DENY
+                                2 -> SuAction.ALLOW
+                                3 -> SuAction.RESTRICT
+                                else -> SuAction.ASK
+                            },
+                            packageName = c.getString(5).orEmpty(),
+                            appName = c.getString(6).orEmpty(),
+                            command = preview(c.getString(9).orEmpty()),
+                            seContext = c.getString(7).orEmpty(),
+                            gids = c.getString(8).orEmpty(),
+                            id = c.getLong(10),
+                        )
+                    }
+                }
+            }
+            return out
+        }
+
         const val MAX_ROWS = 500
         private const val COMMAND_READ_CHARS = 400
         private const val PREVIEW_CHARS = 80

@@ -1,8 +1,9 @@
 package net.nateshome.rootmanager.app
 
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import net.nateshome.rootmanager.core.data.AppSettings
 import net.nateshome.rootmanager.core.data.RootUseNotice
 import net.nateshome.rootmanager.core.data.Settings
@@ -60,21 +61,44 @@ class RootUseNotices(private val ownAppId: Int, private val clockMillis: () -> L
 	}
 }
 
-/** Reads the recorder's new rows and shows them as the setting says. One run at a time. */
+/**
+ * Shows the new rows of the helper's copy of the recorder's history as the setting says. No root: a root
+ * request of our own would be recorded and wake the helper again. One run at a time; a broadcast that
+ * arrives meanwhile is dropped (the running pass reads everything the helper copied). Nothing is read
+ * while notices are off.
+ */
 class RootUseHandler(
-	private val engine: RootEngine,
+	private val read: () -> List<SuLogEntry>?,
 	private val settings: Settings,
 	private val notices: RootUseNotices,
 	private val show: (RootUseNotice, List<RootUseLine>) -> Unit
 ) {
 	private val lock = Mutex()
 
-	suspend fun handle() = lock.withLock {
-		if (!engine.supports(Capability.SU_LOG)) return
-		val s = settings.flow.first()
-		val log = engine.suLog().getOrNull() ?: return
-		val plan = notices.plan(log, s.rootUseLastRowId, s.rootUseNoticeOffUids)
-		if (plan.lastRowId != s.rootUseLastRowId) settings.update { it.copy(rootUseLastRowId = plan.lastRowId) }
-		if (s.rootUseNotice != RootUseNotice.OFF && plan.lines.isNotEmpty()) show(s.rootUseNotice, plan.lines)
+	suspend fun handle() {
+		if (!lock.tryLock()) return
+		try {
+			val s = settings.flow.first()
+			if (s.rootUseNotice == RootUseNotice.OFF) return
+			val log = withContext(Dispatchers.IO) { read() } ?: return
+			val plan = notices.plan(log, s.rootUseLastRowId, s.rootUseNoticeOffUids)
+			if (plan.lastRowId != s.rootUseLastRowId) settings.update { it.copy(rootUseLastRowId = plan.lastRowId) }
+			if (plan.lines.isNotEmpty()) show(s.rootUseNotice, plan.lines)
+		} finally {
+			lock.unlock()
+		}
 	}
+}
+
+/**
+ * Turns off the engine's own history and alert for this app's grant: every routine root shell of ours would
+ * otherwise add a row to the recorder, and the helper would see a use that is only us. Compare-and-set, so a
+ * row changed meanwhile is left alone. Does nothing when there is no such row or nothing to turn off.
+ */
+suspend fun quietOwnGrant(engine: RootEngine, ownUid: Int) {
+	if (!engine.supports(Capability.GRANTS)) return
+	val rows = engine.grants().getOrNull() ?: return
+	val row = rows.firstOrNull { it.uid == ownUid } ?: rows.firstOrNull { it.uid == ownUid % 100_000 } ?: return
+	if (!row.logging && !row.notify) return
+	engine.updateGrant(row, row.copy(logging = false, notify = false))
 }

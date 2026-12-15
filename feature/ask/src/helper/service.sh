@@ -18,6 +18,7 @@
 #   log=/cache/magisk.log                    log file to follow (absolute path)
 #   pattern=su: request rejected (<uid>)     text of a refused line; <uid> marks the digits of the uid
 #   app=net.nateshome.rootmanager            application id that owns the Ask activity
+#   rootuse=0                                notices off: the root-use watcher stays idle (anything else: on)
 #
 # The log is polled (cheap stat, sleep between polls) instead of `tail -F`, so it behaves the same on
 # every busybox/toybox build and survives rotation (new inode) and truncation (smaller size).
@@ -35,8 +36,9 @@ MAGISK=${ASK_MAGISK:-magisk}
 SWEEP_EVERY=${ASK_SWEEP_EVERY:-300}
 
 # Root-use signal (per-use notices). The official Magisk app records every root request in a private
-# database; a write to it means "an app just used root". The helper only tells the app (an explicit,
-# non-exported broadcast); the app reads the rows. Idle cost is zero: inotifyd blocks in the kernel.
+# database; a write to it means "an app just used root". The helper copies the history into the app's
+# own cache folder and tells the app (an explicit, non-exported broadcast); the app reads the copy with no
+# root request of its own, so it can never feed this watcher. Idle cost is zero: inotifyd blocks in the kernel.
 RU_DIR=${ASK_RU_DIR:-/data/user_de/0/com.topjohnwu.magisk/databases}
 RU_WAL=sulogs.db-wal
 RU_RECEIVER=net.nateshome.rootmanager.app.RootUseReceiver
@@ -47,6 +49,11 @@ RU_INOTIFYD=${ASK_INOTIFYD:-inotifyd}
 RU_TIMEOUT=${ASK_RU_TIMEOUT:-600}
 MAIN_PID=$$
 RU_NS=
+RU_ON=1
+RU_QUIET=${ASK_RU_QUIET:-3}
+RU_CAP=${ASK_RU_CAP:-12}
+RU_BACKOFF=${ASK_RU_BACKOFF:-60}
+RU_MAX=${ASK_RU_MAX:-16777216}
 
 DEF_LOG=/cache/magisk.log
 DEF_PATTERN='su: request rejected (<uid>)'
@@ -72,11 +79,13 @@ load_conf() {
 	LOG=$DEF_LOG
 	PATTERN=$DEF_PATTERN
 	APP=$DEF_APP
+	RU_ON=1
 	if [ -r "$CONF" ]; then
 		while IFS= read -r l || [ -n "$l" ]; do
 			case $l in
 				log=/*) LOG=${l#log=} ;;
 				pattern=*'<uid>'*) PATTERN=${l#pattern=} ;;
+				rootuse=0) RU_ON=0 ;;
 				app=*)
 					a=${l#app=}
 					case $a in
@@ -462,7 +471,7 @@ main() {
 		: > "$BASE/helper.log"
 	fi
 	wait_boot
-	rm -f "$BASE/ru.pending" 2> /dev/null
+	rm -f "$BASE/ru.pending" "$BASE/ru.quiet" "$BASE/ru.rate" "$BASE/ru.stamp" 2> /dev/null
 	root_use_watch &
 	_next=0
 	while :; do
@@ -478,9 +487,9 @@ main() {
 	done
 }
 
-# root_use_signal: tells the app a root use was recorded (explicit component, no stdin, bounded time).
+# root_use_signal: tells the app a fresh copy of the recorder's history is waiting (explicit component,
+# no stdin, bounded time).
 root_use_signal() {
-	load_conf
 	_to=
 	if command -v timeout > /dev/null 2>&1; then
 		_to="timeout 15"
@@ -489,38 +498,137 @@ root_use_signal() {
 	$_to "$AM" broadcast --user 0 -n "$APP/$RU_RECEIVER" -f 0x20 > /dev/null 2>&1 < /dev/null
 }
 
-# root_use_events: one watcher event per input line. A burst becomes ONE signal: the first event arms a
-# timer of $RU_DEBOUNCE seconds, events that arrive while it is armed are dropped, and the signal is sent
-# when it fires (so at most one signal per $RU_DEBOUNCE, and the rows written by the burst are all in).
+# root_use_quiet NOW: true while the 3 s after the last broadcast (or a rate-cap backoff) have not passed.
+# Whatever the app does right after a broadcast can never start another round.
+root_use_quiet() {
+	_q=
+	[ -r "$BASE/ru.quiet" ] && read -r _q < "$BASE/ru.quiet"
+	case $_q in
+		'' | *[!0-9]*) return 1 ;;
+	esac
+	[ "$1" -lt "$_q" ]
+}
+
+# root_use_rate NOW: counts a broadcast in the current minute; false once $RU_CAP were sent in it.
+root_use_rate() {
+	_s=0
+	_c=0
+	[ -r "$BASE/ru.rate" ] && read -r _s _c < "$BASE/ru.rate"
+	case "$_s$_c" in
+		'' | *[!0-9]*)
+			_s=0
+			_c=0
+			;;
+	esac
+	if [ $(($1 - _s)) -ge 60 ]; then
+		_s=$1
+		_c=0
+	fi
+	[ "$_c" -lt "$RU_CAP" ] || return 1
+	printf '%s %s\n' "$_s" $((_c + 1)) > "$BASE/ru.rate"
+}
+
+# root_use_stamp: size and time of the recorder's database and log; changes with every recorded row.
+root_use_stamp() {
+	_o=
+	for _f in sulogs.db "$RU_WAL"; do
+		_o="$_o $($RU_NS stat -c '%Y %s' "$RU_DIR/$_f" 2> /dev/null)"
+	done
+	printf '%s' "$_o"
+}
+
+# root_use_drop STAMP: as root, in init's namespace, copies the recorder's database, log and index (each at
+# most $RU_MAX bytes) into the app's own cache folder, so the app can read them WITHOUT asking for root
+# (an app's own root request is itself recorded, which would feed back into this watcher). Files are copied
+# to temporary names, moved into place, and the `seq` marker (epoch seconds, stamp) is written last.
+root_use_drop() {
+	_app=${ASK_APPDIR:-/data/user_de/0/$APP}
+	_dst=${ASK_DROP:-$_app/cache/sulog}
+	_own=$($RU_NS stat -c '%u:%g' "$_app" 2> /dev/null) || return 1
+	$RU_NS sh -c '
+		src=$1 dst=$2 own=$3 max=$4 stamp=$5
+		[ -f "$src/sulogs.db" ] || exit 1
+		mkdir -p "$dst" || exit 1
+		rm -f "$dst"/.t.*
+		for s in "" -wal -shm; do
+			p=$src/sulogs.db$s
+			if [ -f "$p" ]; then
+				[ "$(stat -c %s "$p")" -le "$max" ] || exit 2
+				cp "$p" "$dst/.t.sulogs.db$s" || exit 3
+			fi
+		done
+		printf "%s %s\n" "$(date +%s)" "$stamp" > "$dst/.t.seq"
+		chown "$own" "$dst" "$dst"/.t.* 2> /dev/null
+		chmod 700 "$dst"
+		chmod 600 "$dst"/.t.*
+		for s in "" -wal -shm; do
+			if [ -f "$dst/.t.sulogs.db$s" ]; then mv -f "$dst/.t.sulogs.db$s" "$dst/sulogs.db$s"; else rm -f "$dst/sulogs.db$s"; fi
+		done
+		mv -f "$dst/.t.seq" "$dst/seq"
+		if command -v restorecon > /dev/null 2>&1; then restorecon -R "$dst" > /dev/null 2>&1; fi
+		exit 0
+	' sh "$RU_DIR" "$_dst" "$_own" "$RU_MAX" "$1" 2> /dev/null
+}
+
+# root_use_fire: the one place a signal is decided. Nothing happens when notices are off, inside the quiet
+# time, when the recorder's files did not change since the last copy, or past $RU_CAP broadcasts a minute
+# (then it stays quiet for $RU_BACKOFF s). Otherwise: copy, then broadcast, then 3 s of quiet.
+root_use_fire() {
+	load_conf
+	[ "$RU_ON" = 1 ] || return 0
+	_n=$(now)
+	root_use_quiet "$_n" && return 0
+	_st=$(root_use_stamp)
+	[ -n "$_st" ] || return 0
+	[ "$_st" = "$(cat "$BASE/ru.stamp" 2> /dev/null)" ] && return 0
+	if ! root_use_rate "$_n"; then
+		printf '%s\n' $((_n + RU_BACKOFF)) > "$BASE/ru.quiet"
+		note "root-use broadcasts capped; quiet for ${RU_BACKOFF}s"
+		return 0
+	fi
+	if ! root_use_drop "$_st"; then
+		note "root-use copy failed"
+		return 0
+	fi
+	printf '%s\n' "$_st" > "$BASE/ru.stamp"
+	printf '%s\n' $((_n + RU_QUIET)) > "$BASE/ru.quiet"
+	root_use_signal
+}
+
+# root_use_events: one watcher event per input line. Events inside the quiet time are dropped (they are the
+# echo of our own broadcast). A burst becomes ONE round: the first event arms a timer of $RU_DEBOUNCE
+# seconds, events that arrive while it is armed are dropped, and root_use_fire runs when it ends.
 root_use_events() {
 	while IFS= read -r _l; do
 		[ -e "$BASE/ru.pending" ] && continue
+		root_use_quiet "$(now)" && continue
 		: > "$BASE/ru.pending"
 		(
 			sleep "$RU_DEBOUNCE"
 			rm -f "$BASE/ru.pending"
-			root_use_signal
+			root_use_fire
 		) > /dev/null 2>&1 < /dev/null &
 	done
 }
 
-# root_use_poll: fallback without inotifyd: signals when the log's size or time changes (checked every
-# $RU_POLL seconds). The first look sets the baseline. Returns when the folder is gone or the helper died.
+# root_use_poll: fallback without inotifyd: runs root_use_fire when the log's size or time changes (checked
+# every $RU_POLL seconds). Returns when the folder is gone or the helper died.
 root_use_poll() {
-	_last=$($RU_NS stat -c '%Y %s' "$RU_DIR/$RU_WAL" 2> /dev/null)
+	_last=$(root_use_stamp)
 	while $RU_NS test -d "$RU_DIR" && [ -d "$PROC/$MAIN_PID" ]; do
 		sleep "$RU_POLL"
-		_cur=$($RU_NS stat -c '%Y %s' "$RU_DIR/$RU_WAL" 2> /dev/null)
+		_cur=$(root_use_stamp)
 		if [ "$_cur" != "$_last" ]; then
 			_last=$_cur
-			root_use_signal
+			root_use_fire
 		fi
 	done
 }
 
 # root_use_watch: runs for the life of the helper. Waits (every $RU_RETRY s) for the recorder's folder to
-# exist; then watches it for modifications (`c`: SQLite keeps the log open, so close events never come).
-# inotifyd is restarted every $RU_TIMEOUT s so a recorder that was removed and reinstalled is watched again.
+# exist and for notices to be on (`rootuse=` in ask.conf); then watches the folder for modifications (`c`:
+# SQLite keeps the log open, so close events never come). inotifyd is restarted every $RU_TIMEOUT s so a
+# recorder that was removed and reinstalled is watched again.
 root_use_watch() {
 	# Other apps' /data/user_de folders exist only in init's mount namespace. Magisk starts service.sh from
 	# magiskd (already there); if this copy was started from anywhere else, enter init's namespace per command.
@@ -532,7 +640,8 @@ root_use_watch() {
 	fi
 	while [ -d "$PROC/$MAIN_PID" ]; do
 		_t0=$(now)
-		if $RU_NS test -d "$RU_DIR"; then
+		load_conf
+		if [ "$RU_ON" = 1 ] && $RU_NS test -d "$RU_DIR"; then
 			if $RU_NS sh -c 'command -v "$1"' sh "$RU_INOTIFYD" > /dev/null 2>&1; then
 				_to=
 				if command -v timeout > /dev/null 2>&1; then
@@ -544,7 +653,7 @@ root_use_watch() {
 				root_use_poll
 			fi
 		fi
-		# A watcher that ended at once (folder gone, no kernel support) is retried slowly.
+		# A watcher that ended at once (folder gone, notices off, no kernel support) is retried slowly.
 		if [ $(($(now) - _t0)) -lt 5 ]; then
 			sleep "$RU_RETRY"
 		fi

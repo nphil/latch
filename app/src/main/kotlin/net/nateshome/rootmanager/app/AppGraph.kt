@@ -18,6 +18,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import net.nateshome.rootmanager.adapter.magisk.MagiskEngine
 import net.nateshome.rootmanager.adapter.magisk.MagiskScripts
+import net.nateshome.rootmanager.adapter.magisk.SuLogDrop
 import net.nateshome.rootmanager.adapter.vector.VectorFramework
 import net.nateshome.rootmanager.app.setup.AndroidDeviceFacts
 import net.nateshome.rootmanager.app.setup.SetupChecker
@@ -27,6 +28,7 @@ import net.nateshome.rootmanager.core.apps.InstalledApps
 import net.nateshome.rootmanager.core.data.AppSettings
 import net.nateshome.rootmanager.core.data.AuditEntry
 import net.nateshome.rootmanager.core.data.AuditLog
+import net.nateshome.rootmanager.core.data.RootUseNotice
 import net.nateshome.rootmanager.core.data.Settings
 import net.nateshome.rootmanager.core.engine.Capability
 import net.nateshome.rootmanager.core.engine.RebootTarget
@@ -112,6 +114,9 @@ class AppGraph(private val app: Application, val demo: Boolean = false) : AskHos
 	@Volatile
 	private var updateChannel = startup.updateChannel
 
+	@Volatile
+	private var rootUseOn = startup.rootUseNotice != RootUseNotice.OFF
+
 	private val dns = DohDns().also { it.enabled = startup.dnsOverHttps }
 	private val plainClient: OkHttpClient = OkHttpClient.Builder()
 		.dns(dns)
@@ -150,7 +155,11 @@ class AppGraph(private val app: Application, val demo: Boolean = false) : AskHos
 	val framework: XposedFramework = registry.frameworks.first()
 
 	val orphanSweeper = OrphanSweeper(engine, shell, audit)
-	val rootUse = RootUseHandler(engine, settings, RootUseNotices(app.applicationInfo.uid % 100_000), RootUseNotifier(app)::show)
+	/** The helper's copy of the recorder's history, in this app's device-protected cache: no root needed to read it. */
+	val rootUse = RootUseHandler(
+		SuLogDrop(File(app.createDeviceProtectedStorageContext().cacheDir, "sulog"), File(app.cacheDir, "sulog-read").apply { mkdirs() })::read,
+		settings, RootUseNotices(app.applicationInfo.uid % 100_000), RootUseNotifier(app)::show
+	)
 	val helper = HelperModule(engine, shell, { app.assets.open(HelperState.ASSET_NAME) }, File(app.cacheDir, "helper"))
 
 	val setup = SetupChecker(shell, AndroidDeviceFacts(app), helper::status, askForRoot = ::retryRoot)
@@ -177,6 +186,11 @@ class AppGraph(private val app: Application, val demo: Boolean = false) : AskHos
 				randomizeNames = it.randomizeOutputNames
 				updateChannel = it.updateChannel
 				downloadDir = it.downloadDir
+				val on = it.rootUseNotice != RootUseNotice.OFF
+				if (on != rootUseOn) {
+					rootUseOn = on
+					launch { syncHelper() }
+				}
 			}
 		}
 		WebUi.shellProvider = { shell }
@@ -333,12 +347,13 @@ class AppGraph(private val app: Application, val demo: Boolean = false) : AskHos
 		if (!shell.isRootAvailable()) return
 		if (helper.status().getOrNull() == HelperStatus.NOT_INSTALLED) return
 		val conf = engine.refusedLogSpec?.toAskConf(app.packageName) ?: return
-		helper.writeConf(conf)
+		helper.writeConf(conf.copy(rootUse = rootUseOn))
 		denySync.sync()
+		quietOwnGrant(engine, app.applicationInfo.uid)
 	}
 
 	/** The helper's settings for [HelperModule.install]; null when the engine has no refused-attempt log. */
-	fun helperConf() = engine.refusedLogSpec?.toAskConf(app.packageName)
+	fun helperConf() = engine.refusedLogSpec?.toAskConf(app.packageName)?.copy(rootUse = rootUseOn)
 
 	/** Update checks while the app is open: the saved result first, then a refresh every half hour. */
 	suspend fun refreshUpdatesWhileOpen() {

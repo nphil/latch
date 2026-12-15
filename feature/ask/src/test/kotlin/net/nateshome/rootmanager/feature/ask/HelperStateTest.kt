@@ -39,7 +39,7 @@ class HelperStateTest {
 	}
 
 	@Test fun theConfigDefaultsToMagisksLogAndLine() {
-		assertEquals("log=/cache/magisk.log\npattern=su: request rejected (<uid>)\napp=net.nateshome.rootmanager\n", AskConf().render())
+		assertEquals("log=/cache/magisk.log\npattern=su: request rejected (<uid>)\napp=net.nateshome.rootmanager\nrootuse=1\n", AskConf().render())
 	}
 
 	@Test fun theConfigIsWrittenInOneStepAndQuoted() {

@@ -48,6 +48,8 @@ data class AskConf(
 	val logPath: String = "/cache/magisk.log",
 	val pattern: String = "su: request rejected (<uid>)",
 	val appPackage: String = "net.nateshome.rootmanager",
+	/** False when root-use notices are off: the helper then does not watch the recorder at all. */
+	val rootUse: Boolean = true,
 ) {
 	init {
 		require(logPath.startsWith("/") && !logPath.contains('\n') && !logPath.contains('\r')) { "Invalid log path" }
@@ -55,13 +57,13 @@ data class AskConf(
 		require(Quote.isValidPackageName(appPackage)) { "Invalid application id" }
 	}
 
-	fun render(): String = "log=$logPath\npattern=$pattern\napp=$appPackage\n"
+	fun render(): String = "log=$logPath\npattern=$pattern\napp=$appPackage\nrootuse=${if (rootUse) 1 else 0}\n"
 
 	/** One command that writes the file in place of the old one. */
 	fun writeCommand(): String {
 		val tmp = "${HelperState.CONF}.tmp"
 		return "mkdir -p ${HelperState.BASE} && chmod 700 ${HelperState.BASE} && " +
-			"printf '%s\\n' ${Quote.arg("log=$logPath")} ${Quote.arg("pattern=$pattern")} ${Quote.arg("app=$appPackage")} > ${Quote.path(tmp)} && " +
+			"printf '%s\\n' ${Quote.arg("log=$logPath")} ${Quote.arg("pattern=$pattern")} ${Quote.arg("app=$appPackage")} ${Quote.arg("rootuse=${if (rootUse) 1 else 0}")} > ${Quote.path(tmp)} && " +
 			"mv -f ${Quote.path(tmp)} ${Quote.path(HelperState.CONF)}"
 	}
 

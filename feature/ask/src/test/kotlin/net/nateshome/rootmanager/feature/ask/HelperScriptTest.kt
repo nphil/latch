@@ -39,6 +39,7 @@ class HelperScriptTest {
 				#!/bin/sh
 				cat > /dev/null
 				printf '%s\n' "${'$'}*" >> "${'$'}ASK_AM_LOG"
+				if [ -n "${'$'}ASK_AM_TOUCH" ]; then echo x >> "${'$'}ASK_AM_TOUCH"; fi
 				if [ -n "${'$'}ASK_AM_FAIL" ]; then echo "Error: Activity class does not exist"; exit 1; fi
 				""".trimIndent() + "\n"
 			)
@@ -379,33 +380,126 @@ class HelperScriptTest {
 	private val receiver = "net.nateshome.rootmanager/net.nateshome.rootmanager.app.RootUseReceiver"
 	private val broadcast = "broadcast --user 0 -n $receiver -f 0x20"
 
-	@Test fun aBurstOfWatcherEventsIsOneBroadcastAndALaterEventIsAnother() {
-		val events = "c\t/db\tsulogs.db-wal\n".repeat(5)
-		sh("load_conf; printf '$events' | root_use_events; sleep 0.6; printf '$events' | root_use_events; sleep 0.6", mapOf("ASK_RU_DEBOUNCE" to "0.2"))
-		assertEquals(listOf(broadcast, broadcast), calls())
+	/** A fake recorder folder (database + log) and a fake app folder for the copy. */
+	private lateinit var recorder: File
+	private lateinit var appDir: File
+	private val wal get() = File(recorder, "sulogs.db-wal")
+
+	private fun fakeRecorder() {
+		recorder = tmp.newFolder("databases")
+		appDir = tmp.newFolder("app")
+		File(recorder, "sulogs.db").writeText("db")
+		wal.writeText("w")
 	}
 
-	@Test fun theWatcherSignalsWhenTheRecorderFolderChangesAndWaitsForItToExist() {
-		val dir = File(tmp.root, "databases")
+	private fun ruEnv(vararg extra: Pair<String, String>) = mapOf(
+		"ASK_RU_DIR" to recorder.path, "ASK_APPDIR" to appDir.path, "ASK_RU_DEBOUNCE" to "0.2",
+		"ASK_RU_QUIET" to "1", "ASK_RU_RETRY" to "0.3", "ASK_RU_POLL" to "0.2"
+	) + extra
+
+	/** Changes the log's size, as a recorded row does. */
+	private fun write(more: String = "more") = wal.appendText(more)
+
+	@Test fun aBurstOfWatcherEventsCopiesTheHistoryOnceThenBroadcastsOnce() {
+		fakeRecorder()
+		val events = "c\t/db\tsulogs.db-wal\n".repeat(5)
+		sh("load_conf; printf '$events' | root_use_events; sleep 0.8", ruEnv())
+		assertEquals(listOf(broadcast), calls())
+		val drop = File(appDir, "cache/sulog")
+		assertEquals("db", File(drop, "sulogs.db").readText())
+		assertEquals("w", File(drop, "sulogs.db-wal").readText())
+		assertTrue(File(drop, "seq").readText().trim().matches(Regex("\\d+ .*")))
+		assertTrue(drop.listFiles().none { it.name.startsWith(".t.") })
+	}
+
+	@Test fun anUnchangedHistoryIsNotCopiedOrBroadcastAgain() {
+		fakeRecorder()
+		sh("root_use_fire; root_use_fire", ruEnv("ASK_RU_QUIET" to "0"))
+		assertEquals(listOf(broadcast), calls())
+	}
+
+	@Test fun aNewRowAfterTheQuietTimeIsBroadcastAgain() {
+		fakeRecorder()
+		sh("root_use_fire", ruEnv())
+		write()
+		Thread.sleep(1_200)
+		sh("root_use_fire", ruEnv())
+		assertEquals(listOf(broadcast, broadcast), calls())
+		assertEquals("wmore", File(appDir, "cache/sulog/sulogs.db-wal").readText())
+	}
+
+	@Test fun eventsInsideTheQuietTimeAreTheEchoAndAreIgnored() {
+		fakeRecorder()
+		sh("root_use_fire", ruEnv("ASK_RU_QUIET" to "30"))
+		write()
+		sh("load_conf; printf 'c\\td\\tf\\n' | root_use_events; sleep 0.6", ruEnv("ASK_RU_QUIET" to "30"))
+		assertEquals(listOf(broadcast), calls())
+	}
+
+	@Test fun aWatcherWhoseBroadcastsCauseMoreWritesSettlesToOneBroadcast() {
+		fakeRecorder()
 		val ino = File(tmp.root, "inotifyd").apply {
-			// Like toybox inotifyd: prints one line per event until it is stopped.
+			// Reports a modification whenever the log's size changes, like the kernel would.
+			writeText(
+				"#!/bin/sh\nd=\"\${2%:c}\"\nl=\"\$(stat -c %s \"\$d/sulogs.db-wal\")\"\n" +
+					"while :; do c=\"\$(stat -c %s \"\$d/sulogs.db-wal\")\"; " +
+					"if [ \"\$c\" != \"\$l\" ]; then l=\$c; printf 'c\\t%s\\tsulogs.db-wal\\n' \"\$d\"; fi; sleep 0.05; done\n"
+			)
+			setExecutable(true)
+		}
+		// Every broadcast makes the fake `am` write to the log again (the app's own root request).
+		val env = ruEnv("ASK_INOTIFYD" to ino.path, "ASK_RU_QUIET" to "2", "ASK_RU_TIMEOUT" to "7", "ASK_AM_TOUCH" to wal.path)
+		sh(
+			"(root_use_watch & w=\$!; sleep 0.6; echo user >> '${wal.path}'; sleep 6; kill \$w) 2>/dev/null; true", env
+		)
+		assertEquals(listOf(broadcast), calls())
+	}
+
+	@Test fun atMostTwelveBroadcastsAMinuteThenAQuietBackoff() {
+		fakeRecorder()
+		val loop = (1..15).joinToString("; ") { "echo r >> '${wal.path}'; root_use_fire" }
+		sh(loop, ruEnv("ASK_RU_QUIET" to "0", "ASK_RU_BACKOFF" to "60"))
+		assertEquals(12, calls().size)
+		val until = File(base, "ru.quiet").readText().trim().toLong()
+		assertTrue(until > System.currentTimeMillis() / 1000 + 30)
+	}
+
+	@Test fun withNoticesOffNothingIsCopiedOrBroadcast() {
+		fakeRecorder()
+		File(base, "ask.conf").writeText("app=net.nateshome.rootmanager\nrootuse=0\n")
+		sh("root_use_fire", ruEnv())
+		assertEquals(emptyList<String>(), calls())
+		assertFalse(File(appDir, "cache/sulog/seq").exists())
+	}
+
+	@Test fun aTooBigHistoryIsNotCopiedAndNothingIsBroadcast() {
+		fakeRecorder()
+		sh("root_use_fire", ruEnv("ASK_RU_MAX" to "1"))
+		assertEquals(emptyList<String>(), calls())
+		assertFalse(File(appDir, "cache/sulog/seq").exists())
+	}
+
+	@Test fun theWatcherWaitsForTheRecorderFolderThenWatchesIt() {
+		fakeRecorder()
+		val missing = File(tmp.root, "later")
+		val ino = File(tmp.root, "inotifyd2").apply {
 			writeText("#!/bin/sh\nprintf 'c\\t%s\\tsulogs.db-wal\\n' \"\${2%:c}\"\nsleep 5\n")
 			setExecutable(true)
 		}
-		val env = mapOf("ASK_RU_DIR" to dir.path, "ASK_INOTIFYD" to ino.path, "ASK_RU_DEBOUNCE" to "0.1", "ASK_RU_RETRY" to "0.3", "ASK_RU_TIMEOUT" to "1")
-		// Folder absent: nothing happens. It appears: the watcher starts within one retry and signals.
-		sh("(root_use_watch & w=\$!; sleep 0.5; mkdir -p '${dir.path}'; sleep 1.2; kill \$w) 2>/dev/null; true", env)
+		val env = ruEnv("ASK_RU_DIR" to missing.path, "ASK_INOTIFYD" to ino.path, "ASK_RU_TIMEOUT" to "1")
+		sh(
+			"(root_use_watch & w=\$!; sleep 0.5; mkdir -p '${missing.path}'; echo db > '${missing.path}/sulogs.db'; sleep 1.2; kill \$w) 2>/dev/null; true",
+			env
+		)
 		assertTrue(calls().isNotEmpty())
 		assertTrue(calls().all { it == broadcast })
 	}
 
 	@Test fun withoutInotifydThePollNoticesAChangedLog() {
-		val dir = tmp.newFolder("databases2")
-		val wal = File(dir, "sulogs.db-wal").apply { writeText("a") }
-		val env = mapOf("ASK_RU_DIR" to dir.path, "ASK_INOTIFYD" to "no-such-inotifyd", "ASK_RU_POLL" to "0.2", "ASK_RU_RETRY" to "0.2")
+		fakeRecorder()
 		sh(
-			"(root_use_watch & w=\$!; sleep 0.5; echo more >> '${wal.path}'; sleep 0.7; kill \$w) 2>/dev/null; true",
-			env
+			"(root_use_watch & w=\$!; sleep 0.5; echo more >> '${wal.path}'; sleep 0.9; kill \$w) 2>/dev/null; true",
+			ruEnv("ASK_INOTIFYD" to "no-such-inotifyd")
 		)
 		assertEquals(listOf(broadcast), calls())
 	}
