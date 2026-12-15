@@ -1,6 +1,6 @@
 # Latch status
 
-Updated 2026-12-15 11:45 EST. Resume point: **Phase 5 trial**. v0.1.4 released (G3 11:25): root-use notices, update flow, Hide root, Calm Lucent look. After Nitin updates + reboots: delete /data/local/tmp/h14 on the tablet, confirm helper 1.4 runs from the module dir and Home no longer says helper not running; Hide root tools not yet installed/tested on device (his tap).
+Updated 2026-12-15 13:25 EST. Resume point: **Phase 5 trial**. v0.1.5 released (HMA status fix). Open: Nitin opens HMA-OSS once and saves a setting, then test Hide root per-app switches on the tablet (config edit path is untested on device); Play Integrity Fork not installed (not needed unless an app demands it).
 
 ## Done
 - G1 granted; Phase 0 (refs, scaffold, fixtures, parity maps).
