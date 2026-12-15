@@ -397,13 +397,41 @@ class HelperScriptTest {
 		"ASK_RU_QUIET" to "1", "ASK_RU_RETRY" to "0.3", "ASK_RU_POLL" to "0.2"
 	) + extra
 
+	/** Polls [check] until it holds; the deadline is generous because a loaded machine is slow, not wrong. */
+	private fun awaitTrue(what: String, seconds: Long = 20, check: () -> Boolean) {
+		val end = System.nanoTime() + seconds * 1_000_000_000L
+		while (!check()) {
+			assertTrue("timed out waiting for $what", System.nanoTime() < end)
+			Thread.sleep(25)
+		}
+	}
+
+	/** Runs `root_use_watch` in the background while [during] drives it; stops it and everything it started after. */
+	private fun watching(env: Map<String, String>, during: () -> Unit) {
+		val pb = ProcessBuilder("/bin/sh", "-c", "echo \$\$ > '${File(tmp.root, "watch.pid").path}'\n. '${service.path}'\nroot_use_watch").redirectErrorStream(true)
+		pb.environment().putAll(env() + mapOf("ASK_LIB_ONLY" to "1") + env)
+		pb.redirectOutput(File("/dev/null"))
+		val p = pb.start()
+		try {
+			during()
+		} finally {
+			val pid = File(tmp.root, "watch.pid").takeIf { it.exists() }?.readText()?.trim().orEmpty()
+			if (pid.isNotEmpty()) {
+				ProcessBuilder("/bin/sh", "-c", "k() { for c in \$(pgrep -P \$1); do k \$c; done; kill -9 \$1; }; k $pid").start().waitFor()
+			}
+			p.destroyForcibly()
+			p.waitFor(10, TimeUnit.SECONDS)
+		}
+	}
+
 	/** Changes the log's size, as a recorded row does. */
 	private fun write(more: String = "more") = wal.appendText(more)
 
 	@Test fun aBurstOfWatcherEventsCopiesTheHistoryOnceThenBroadcastsOnce() {
 		fakeRecorder()
 		val events = "c\t/db\tsulogs.db-wal\n".repeat(5)
-		sh("load_conf; printf '$events' | root_use_events; sleep 0.8", ruEnv())
+		sh("load_conf; printf '$events' | root_use_events", ruEnv())
+		awaitTrue("the broadcast") { calls().isNotEmpty() }
 		assertEquals(listOf(broadcast), calls())
 		val drop = File(appDir, "cache/sulog")
 		assertEquals("db", File(drop, "sulogs.db").readText())
@@ -449,9 +477,12 @@ class HelperScriptTest {
 		}
 		// Every broadcast makes the fake `am` write to the log again (the app's own root request).
 		val env = ruEnv("ASK_INOTIFYD" to ino.path, "ASK_RU_QUIET" to "2", "ASK_RU_TIMEOUT" to "7", "ASK_AM_TOUCH" to wal.path)
-		sh(
-			"(root_use_watch & w=\$!; sleep 0.6; echo user >> '${wal.path}'; sleep 6; kill \$w) 2>/dev/null; true", env
-		)
+		watching(env) {
+			// The user's write is repeated until the watcher (which reads the log's size when it starts) sees one.
+			awaitTrue("the first broadcast") { write("user"); Thread.sleep(100); calls().isNotEmpty() }
+			// The fake `am` writes to the log on every broadcast; those echoes fall inside the quiet time.
+			Thread.sleep(3_500)
+		}
 		assertEquals(listOf(broadcast), calls())
 	}
 
@@ -487,20 +518,21 @@ class HelperScriptTest {
 			setExecutable(true)
 		}
 		val env = ruEnv("ASK_RU_DIR" to missing.path, "ASK_INOTIFYD" to ino.path, "ASK_RU_TIMEOUT" to "1")
-		sh(
-			"(root_use_watch & w=\$!; sleep 0.5; mkdir -p '${missing.path}'; echo db > '${missing.path}/sulogs.db'; sleep 1.2; kill \$w) 2>/dev/null; true",
-			env
-		)
+		watching(env) {
+			missing.mkdirs()
+			File(missing, "sulogs.db").writeText("db")
+			awaitTrue("a broadcast once the folder exists") { calls().isNotEmpty() }
+		}
 		assertTrue(calls().isNotEmpty())
 		assertTrue(calls().all { it == broadcast })
 	}
 
 	@Test fun withoutInotifydThePollNoticesAChangedLog() {
 		fakeRecorder()
-		sh(
-			"(root_use_watch & w=\$!; sleep 0.5; echo more >> '${wal.path}'; sleep 0.9; kill \$w) 2>/dev/null; true",
-			ruEnv("ASK_INOTIFYD" to "no-such-inotifyd")
-		)
-		assertEquals(listOf(broadcast), calls())
+		watching(ruEnv("ASK_INOTIFYD" to "no-such-inotifyd")) {
+			// The poll takes its starting stamp when it starts; keep changing the log until it notices.
+			awaitTrue("the poll to notice a change") { write(); Thread.sleep(100); calls().isNotEmpty() }
+		}
+		assertTrue(calls().all { it == broadcast })
 	}
 }
