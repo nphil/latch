@@ -51,6 +51,20 @@ class HideRulesTest {
 	private fun denied(r: Rig) = (blocking { r.engine.denyList() } as Outcome.Ok).value.toSet()
 	private fun root(r: Rig) = HmaConfig.parse(r.config!!.readText())!!
 
+	@Test fun `HMA-OSS running without a settings file asks for setup and hiding still uses the DenyList`() = blocking {
+		val d = DeviceDir(tmp.newFolder()); d.module("hma_oss_zygisk", "oss-179"); val dir = d.hma(null, 1)
+		val engine = FakeEngine(grants = emptyList(), denyList = emptyList())
+		val rules = HideRules(
+			engine, LocalSh(), FakeInstalledApps(listOf(bank)), AuditLog(tmp.newFile()),
+			"net.example.manager", HideCatalog.bundled(), d.root.path, { 1_000L }
+		)
+		val access = rules.hmaAccess()
+		assertTrue(access is HmaAccess.Closed && access.needsSetup)
+		assertTrue(rules.setHidden(bank, true).isOk)
+		assertEquals(2, denied(Rig(engine, rules, null, AuditLog(tmp.newFile()))).size)
+		assertFalse(java.io.File(dir, "config.json").exists())
+	}
+
 	@Test fun `hiding an app adds it to the DenyList and to HMA-OSS together`() = blocking {
 		val r = rig()
 		assertTrue(r.rules.setHidden(bank, true).isOk)

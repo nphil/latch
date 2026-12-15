@@ -10,8 +10,9 @@ echo "@$id"
 [ -f "$u/module.prop" ] && { cat "$u/module.prop"; echo; } | sed 's/^/pprop:/'
 done
 for d in "$base"/misc/hide_my_applist_*; do
-[ -f "$d/config.json" ] || continue
+[ -f "$d/config.json" ] || [ -f "$d/status.json" ] || continue
 echo "hma:$d"
+if [ -f "$d/config.json" ]; then echo hmaconfig:yes; else echo hmaconfig:no; fi
 [ -f "$d/status.json" ] && { cat "$d/status.json"; echo; } | sed 's/^/hmastatus:/'
 done
 true

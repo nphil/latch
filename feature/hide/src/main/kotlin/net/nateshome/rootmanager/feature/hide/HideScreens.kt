@@ -152,7 +152,10 @@ private fun HmaCard(ov: HideOverview, pending: PendingInstall?, actions: HideAct
 		if (c.state.status == ModuleStatus.NEEDS_REBOOT) Banner("Reboot to apply", kind = BannerKind.Caution)
 		if (c.state.disabled) Hint("Turned off in Modules")
 		InstallActions(c, HideCatalog.HMA, ov, pending, actions)
-		if (c.state.status == ModuleStatus.ACTIVE) {
+		if (c.state.status == ModuleStatus.ACTIVE && ov.hmaSetup) {
+			Hint("Open HMA-OSS once to finish setup. Change any one setting there: it saves its settings file then. Until then only the DenyList is changed.")
+			ActionButton("Open HMA-OSS", actions.onOpenHma, Modifier.fillMaxWidth(), ActionStyle.Primary, AppIcons.OpenOut)
+		} else if (c.state.status == ModuleStatus.ACTIVE) {
 			ov.hmaNote?.let { Hint(it) }
 			EqualButtonRow(
 				{ m -> ActionButton("Choose apps", actions.onOpenApps, m, ActionStyle.Tonal, AppIcons.Hooks) },

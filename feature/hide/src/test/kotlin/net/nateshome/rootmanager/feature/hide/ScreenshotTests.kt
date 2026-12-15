@@ -45,8 +45,8 @@ private fun card(entry: HideModuleEntry, id: String?, version: String, status: M
 
 private fun overview(
 	hma: ModuleCard, pif: ModuleCard, deny: Int? = 3, enforced: Boolean = true, zygisk: Boolean = true,
-	hmaEditable: Boolean = true, hmaNote: String? = null
-) = HideOverview(hma, pif, deny, enforced, zygisk, canInstall = true, canRefreshFingerprint = true, canSetZygisk = true, hmaEditable = hmaEditable, hmaNote = hmaNote)
+	hmaEditable: Boolean = true, hmaNote: String? = null, hmaSetup: Boolean = false
+) = HideOverview(hma, pif, deny, enforced, zygisk, canInstall = true, canRefreshFingerprint = true, canSetZygisk = true, hmaEditable = hmaEditable, hmaNote = hmaNote, hmaSetup = hmaSetup)
 
 private val mixed = overview(
 	card(hmaEntry, "hma_oss_zygisk", "oss-177", ModuleStatus.ACTIVE, latest = "oss-179"),
@@ -63,6 +63,12 @@ private val reboot = overview(
 	card(hmaEntry, "hma_oss_zygisk", "oss-179", ModuleStatus.NEEDS_REBOOT, latest = "oss-179"),
 	card(pifEntry, "playintegrityfork", "v18", ModuleStatus.INSTALLED, latest = "v19"),
 	deny = 1, enforced = true, hmaEditable = false, hmaNote = "Reboot once so HMA-OSS can start"
+)
+
+private val setup = overview(
+	card(hmaEntry, "hma_oss_zygisk", "oss-179", ModuleStatus.ACTIVE, latest = "oss-179"),
+	card(pifEntry, "playintegrityfix", "v19", ModuleStatus.ACTIVE, latest = "v19"),
+	hmaEditable = false, hmaNote = "HMA-OSS has not saved any settings yet. Open it once and change one setting", hmaSetup = true
 )
 
 private fun app(pkg: String, label: String, uid: Int = 10400) = AppInfo(pkg, label, uid)
@@ -119,6 +125,7 @@ abstract class HideScreenshots(private val device: String) {
 	private fun overviewMixed(dark: Boolean) = shoot("overview", dark, HideState(overview = Loadable.Ready(mixed), apps = Loadable.Ready(appsReady)))
 	private fun overviewFresh(dark: Boolean) = shoot("overview-fresh", dark, HideState(overview = Loadable.Ready(fresh)))
 	private fun overviewReboot(dark: Boolean) = shoot("overview-reboot", dark, HideState(overview = Loadable.Ready(reboot)))
+	private fun overviewSetup(dark: Boolean) = shoot("overview-setup", dark, HideState(overview = Loadable.Ready(setup)))
 	private fun confirm(dark: Boolean) = shoot(
 		"install-confirm", dark,
 		HideState(overview = Loadable.Ready(fresh), pending = PendingInstall(HideCatalog.HMA, "HMA-OSS", release(hmaEntry, "oss-179")))
@@ -141,6 +148,8 @@ abstract class HideScreenshots(private val device: String) {
 	@Test fun overviewFresh_light() = overviewFresh(false)
 	@Test fun overviewFresh_dark() = overviewFresh(true)
 	@Test fun overviewReboot_dark() = overviewReboot(true)
+	@Test fun overviewSetup_light() = overviewSetup(false)
+	@Test fun overviewSetup_dark() = overviewSetup(true)
 	@Test fun confirm_light() = confirm(false)
 	@Test fun confirm_dark() = confirm(true)
 	@Test fun apps_light() = apps(false)

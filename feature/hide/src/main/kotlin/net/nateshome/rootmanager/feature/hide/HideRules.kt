@@ -44,7 +44,8 @@ data class HideApps(val rows: List<HideRow>, val layers: Layers, val denyEnforce
 /** The access to HMA-OSS's config, or why there is none. */
 internal sealed interface HmaAccess {
 	class Open(val snapshot: HmaSnapshot) : HmaAccess
-	class Closed(val reason: String) : HmaAccess
+	/** [needsSetup]: the module runs, but its manager has not saved any settings yet. */
+	class Closed(val reason: String, val needsSetup: Boolean = false) : HmaAccess
 }
 
 /** Apps that must keep seeing everything: hiding root from Play Services breaks Play Integrity and updates. */
@@ -93,7 +94,9 @@ internal class HideRules(
 		val state = p.modules.first { it.entry.key == entry.key }
 		if (!state.installed) return HmaAccess.Closed("HMA-OSS is not installed")
 		if (state.status != ModuleStatus.ACTIVE) return HmaAccess.Closed("HMA-OSS is not running yet")
-		val dir = p.hma?.dir ?: return HmaAccess.Closed("HMA-OSS settings were not found")
+		val hma = p.hma ?: return HmaAccess.Closed("HMA-OSS settings were not found")
+		if (!hma.hasConfig) return HmaAccess.Closed("HMA-OSS has not saved any settings yet. Open it once and change one setting", needsSetup = true)
+		val dir = hma.dir
 		return when (val r = store.read(dir)) {
 			is Outcome.Err -> HmaAccess.Closed(r.error.message)
 			is Outcome.Ok -> {

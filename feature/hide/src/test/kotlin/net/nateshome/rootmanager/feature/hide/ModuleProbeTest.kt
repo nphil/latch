@@ -1,6 +1,8 @@
 package net.nateshome.rootmanager.feature.hide
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Rule
@@ -28,10 +30,30 @@ class ModuleProbeTest {
 		assertEquals("hma_oss_zygisk", s.moduleId)
 	}
 
-	@Test fun `HMA-OSS without a status file has not started yet`() {
+	@Test fun `a status file alone is enough, a fresh install has no config file yet`() {
+		val d = device(); d.module("hma_oss_zygisk", "oss-177"); d.hma(null, 1)
+		val p = probe(d)
+		assertEquals(ModuleStatus.ACTIVE, p.of("hma").status)
+		assertNotNull(p.hma)
+		assertFalse(p.hma!!.hasConfig)
+	}
+
+	@Test fun `a config file is reported as such`() {
+		val d = device(); d.module("hma_oss_zygisk", "oss-177"); d.hma("{}", 1)
+		assertTrue(probe(d).hma!!.hasConfig)
+	}
+
+	@Test fun `no status and no config means installed with status not reported yet, never a reboot`() {
 		val d = device(); d.module("hma_oss_zygisk", "oss-177")
-		assertEquals(ModuleStatus.NEEDS_REBOOT, probe(d).of("hma").status)
+		val s = probe(d).of("hma")
+		assertEquals(ModuleStatus.INSTALLED, s.status)
+		assertEquals("Status not reported yet", s.note)
 		d.hma("{}", null)
+		assertEquals(ModuleStatus.INSTALLED, probe(d).of("hma").status)
+	}
+
+	@Test fun `a pending install still needs a reboot even when an older status file says active`() {
+		val d = device(); d.module("hma_oss_zygisk", "oss-175", pending = "oss-179"); d.hma(null, 1)
 		assertEquals(ModuleStatus.NEEDS_REBOOT, probe(d).of("hma").status)
 	}
 
@@ -70,7 +92,7 @@ class ModuleProbeTest {
 		val d = device(); d.module("hma_oss_zygisk", "oss-177"); d.hma("{}", 1, "hide_my_applist_aaaa"); d.hma("{}", 1, "hide_my_applist_bbbb")
 		val p = probe(d)
 		assertNull(p.hma)
-		assertEquals(ModuleStatus.NEEDS_REBOOT, p.of("hma").status)
+		assertEquals(ModuleStatus.INSTALLED, p.of("hma").status)
 	}
 
 	@Test fun `the data folder is found by its random name`() {

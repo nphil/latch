@@ -45,7 +45,9 @@ data class HideOverview(
 	val canRefreshFingerprint: Boolean,
 	val canSetZygisk: Boolean,
 	val hmaEditable: Boolean,
-	val hmaNote: String?
+	val hmaNote: String?,
+	/** HMA-OSS runs but has not saved settings yet: the one next step is to open it. */
+	val hmaSetup: Boolean = false
 )
 
 /** An install waiting for the user's yes. */
@@ -129,7 +131,8 @@ class HideViewModel(
 						canRefreshFingerprint = engine.supports(Capability.MODULE_ACTION),
 						canSetZygisk = engine.supports(Capability.ZYGISK),
 						hmaEditable = access is HmaAccess.Open,
-						hmaNote = (access as? HmaAccess.Closed)?.reason
+						hmaNote = (access as? HmaAccess.Closed)?.reason,
+						hmaSetup = (access as? HmaAccess.Closed)?.needsSetup == true
 					)
 				)
 			)

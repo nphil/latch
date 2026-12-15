@@ -20,8 +20,8 @@ data class HideModuleState(
 	val installed: Boolean get() = status != ModuleStatus.NOT_INSTALLED
 }
 
-/** HMA-OSS's own data folder, found by its random name. */
-data class HmaData(val dir: String, val workMode: Int?)
+/** HMA-OSS's own data folder, found by its random name. [hasConfig]: its manager has saved settings (config.json exists). */
+data class HmaData(val dir: String, val workMode: Int?, val hasConfig: Boolean)
 
 data class Probe(val modules: List<HideModuleState>, val hma: HmaData?)
 
@@ -54,10 +54,12 @@ class ModuleProbe(private val shell: RootShell, private val dataRoot: String = "
 		var cur: Raw? = null
 		val hmaDirs = mutableListOf<String>()
 		val hmaStatus = StringBuilder()
+		var hmaConfig = false
 		for (line in lines) {
 			when {
 				line.startsWith("@") -> cur = Raw(line.substring(1)).also { raws[it.id] = it }
 				line.startsWith("hma:") -> hmaDirs += line.removePrefix("hma:")
+				line.startsWith("hmaconfig:") -> hmaConfig = line.removePrefix("hmaconfig:") == "yes"
 				line.startsWith("hmastatus:") -> hmaStatus.append(line.removePrefix("hmastatus:")).append('\n')
 				cur == null -> {}
 				line == "present" -> cur.present = true
@@ -70,7 +72,7 @@ class ModuleProbe(private val shell: RootShell, private val dataRoot: String = "
 		}
 		// One folder means one config; several would leave the right one unclear, so none is trusted.
 		val hma = hmaDirs.singleOrNull()?.takeIf { HmaStore.isHmaDir(it, dataRoot) }
-			?.let { HmaData(it, workMode(hmaStatus.toString())) }
+			?.let { HmaData(it, workMode(hmaStatus.toString()), hmaConfig) }
 		val states = catalog.modules.map { entry ->
 			val raw = entry.moduleIds.mapNotNull { raws[it] }.firstOrNull { it.present || it.pending }
 			if (raw == null) HideModuleState(entry, null, "", ModuleStatus.NOT_INSTALLED) else state(entry, raw, hma)
@@ -91,7 +93,8 @@ class ModuleProbe(private val shell: RootShell, private val dataRoot: String = "
 				1 -> s(ModuleStatus.ACTIVE)
 				2 -> s(ModuleStatus.PROBLEM, "Loaded without its hooks")
 				4 -> s(ModuleStatus.PROBLEM, "Crashed while loading")
-				else -> s(ModuleStatus.NEEDS_REBOOT)
+				// Installed in an earlier boot, but its service has not written a status: not a reboot case.
+				else -> s(ModuleStatus.INSTALLED, "Status not reported yet")
 			}
 			else -> s(ModuleStatus.ACTIVE)
 		}
