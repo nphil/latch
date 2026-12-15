@@ -10,6 +10,7 @@ import net.nateshome.rootmanager.core.engine.Policy
 import net.nateshome.rootmanager.core.fake.FakeData
 import net.nateshome.rootmanager.core.fake.FakeEngine
 import net.nateshome.rootmanager.core.fake.FakeInstalledApps
+import kotlinx.coroutines.launch
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -30,22 +31,25 @@ class HideRulesTest {
 	private val own = AppInfo("net.example.manager", "Manager", 10101)
 	private val sys = AppInfo("com.android.settings", "Settings", 1000, isSystem = true)
 
-	private class Rig(val engine: FakeEngine, val rules: HideRules, val config: java.io.File?, val audit: AuditLog)
+	private class Rig(val engine: FakeEngine, val rules: HideRules, val config: java.io.File?, val audit: AuditLog, val shell: MeddlingShell? = null)
 
 	private fun rig(
 		hma: Boolean = true,
 		config: String = text,
-		engine: FakeEngine = FakeEngine(grants = listOf(Grant(10350, listOf("com.termux"), Policy.ALLOW)), denyList = emptyList())
+		engine: FakeEngine = FakeEngine(grants = listOf(Grant(10350, listOf("com.termux"), Policy.ALLOW)), denyList = emptyList()),
+		meddle: Int = 0,
+		extra: List<AppInfo> = emptyList()
 	): Rig {
 		val d = DeviceDir(tmp.newFolder())
 		var file: java.io.File? = null
 		if (hma) { d.module("hma_oss_zygisk", "oss-179"); file = d.hma(config, 1).resolve("config.json") }
 		val audit = AuditLog(tmp.newFile())
+		val shell = file?.let { MeddlingShell(LocalSh(), it, meddle) }
 		val rules = HideRules(
-			engine, LocalSh(), FakeInstalledApps(listOf(bank, mail, termux, gms, own, sys)), audit,
-			"net.example.manager", HideCatalog.bundled(), d.root.path, { 1_000L }
+			engine, shell ?: LocalSh(), FakeInstalledApps(listOf(bank, mail, termux, gms, own, sys) + extra), audit,
+			"net.example.manager", HideCatalog.bundled(), d.root.path, { 1_000L }, retryDelayMillis = 0
 		)
-		return Rig(engine, rules, file, audit)
+		return Rig(engine, rules, file, audit, shell)
 	}
 
 	private fun denied(r: Rig) = (blocking { r.engine.denyList() } as Outcome.Ok).value.toSet()
@@ -228,5 +232,46 @@ class HideRulesTest {
 		assertEquals(HmaRule.NONE, rig().rules.selfTestInput(bank).hmaRule)
 		assertNull(rig(hma = false).rules.selfTestInput(bank).hmaRule)
 		assertEquals(FakeData.magiskStatus.zygisk, input.zygisk)
+	}
+
+	@Test fun `a settings file that changed since it was read is read again and the switch still lands`() = blocking {
+		for (moves in 1..2) {
+			val r = rig(meddle = moves)
+			assertTrue("moved $moves time(s)", r.rules.setHidden(mail, true).isOk)
+			assertEquals(moves + 1, r.shell!!.writes)
+			assertEquals(HmaRule.HIDDEN, HmaConfig.rule(root(r), mail.packageName))
+			assertEquals(setOf(DenyEntry(mail.packageName, "com.example.mail")), denied(r))
+			assertTrue(r.audit.entries().none { !it.ok })
+		}
+	}
+
+	@Test fun `a file that keeps changing fails cleanly with a plain message and the DenyList change is undone`() = blocking {
+		val r = rig(meddle = Int.MAX_VALUE)
+		val out = r.rules.setHidden(bank, true)
+		val message = (out as Outcome.Err).error.message
+		assertEquals("Couldn't update HMA-OSS. Try again", message)
+		assertEquals("three tries, no more", 3, r.shell!!.writes)
+		assertTrue("the DenyList is back as it was", denied(r).isEmpty())
+		assertEquals(HmaRule.NONE, HmaConfig.rule(root(r), bank.packageName))
+		// Turning off fails the same way and puts the entries back.
+		r.shell.times = 0
+		assertTrue(r.rules.setHidden(bank, true).isOk)
+		r.shell.times = Int.MAX_VALUE
+		assertTrue(r.rules.setHidden(bank, false) is Outcome.Err)
+		assertEquals(setOf(DenyEntry(bank.packageName, "com.example.bank"), DenyEntry(bank.packageName, "com.example.bank:service")), denied(r))
+		assertTrue(r.rules.apps().rows.first { it.app == bank }.hidden)
+	}
+
+	@Test fun `quick taps on three apps all land, one after the other, in the order they were tapped`() = blocking {
+		val wallet = AppInfo("com.example.wallet", "Wallet", 10404)
+		val r = rig(meddle = 1, extra = listOf(wallet))
+		val rules = r.rules
+		kotlinx.coroutines.coroutineScope {
+			for (app in listOf(wallet, mail, bank)) launch { assertTrue(rules.setHidden(app, true).isOk) }
+		}
+		val config = root(r)
+		for (app in listOf(wallet, mail, bank)) assertEquals(app.label, HmaRule.HIDDEN, HmaConfig.rule(config, app.packageName))
+		val order = r.audit.entries().filter { it.detail == "hma" }.map { it.target }
+		assertEquals(listOf("com.example.wallet", "com.example.mail", "com.example.bank"), order)
 	}
 }

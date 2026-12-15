@@ -132,6 +132,14 @@ abstract class HideScreenshots(private val device: String) {
 		HideState(overview = Loadable.Ready(fresh), pending = PendingInstall(HideCatalog.HMA, "HMA-OSS", release(hmaEntry, "oss-179")))
 	)
 	private fun apps(dark: Boolean) = shoot("hidden-apps", dark, HideState(page = HidePage.APPS, overview = Loadable.Ready(mixed), apps = Loadable.Ready(appsReady)))
+	private fun appsBusy(dark: Boolean) = shoot(
+		"hidden-apps-busy", dark,
+		HideState(
+			page = HidePage.APPS, overview = Loadable.Ready(mixed), apps = Loadable.Ready(appsReady),
+			toggling = mapOf("com.example.mail" to true),
+			appsMessage = AppsMessage("Couldn't update HMA-OSS. Try again", app("com.example.maps", "Maps") to true)
+		)
+	)
 	private fun check(dark: Boolean) = shoot(
 		"check-app", dark,
 		HideState(
@@ -155,6 +163,8 @@ abstract class HideScreenshots(private val device: String) {
 	@Test fun confirm_dark() = confirm(true)
 	@Test fun apps_light() = apps(false)
 	@Test fun apps_dark() = apps(true)
+	@Test fun appsBusy_light() = appsBusy(false)
+	@Test fun appsBusy_dark() = appsBusy(true)
 	@Test fun check_light() = check(false)
 	@Test fun check_dark() = check(true)
 	@Test fun console_light() = console(false)

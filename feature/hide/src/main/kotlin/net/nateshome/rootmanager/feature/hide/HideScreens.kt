@@ -4,6 +4,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -16,6 +18,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -67,6 +70,8 @@ data class HideActions(
 	val onCheck: (AppInfo) -> Unit = {},
 	val onUrl: (String) -> Unit = {},
 	val onDismissMessage: () -> Unit = {},
+	val onRetryHidden: () -> Unit = {},
+	val onDismissAppsMessage: () -> Unit = {},
 	val onBack: () -> Unit = {}
 )
 
@@ -259,14 +264,24 @@ fun HideOverviewScreen(state: HideState, actions: HideActions, modifier: Modifie
 }
 
 /** One switch per user app: hide root from it in the DenyList and in HMA-OSS together. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun HiddenAppsScreen(state: Loadable<HideApps>, actions: HideActions, modifier: Modifier = Modifier, onBack: (() -> Unit)? = null) {
+fun HiddenAppsScreen(
+	state: Loadable<HideApps>, actions: HideActions, modifier: Modifier = Modifier, onBack: (() -> Unit)? = null,
+	toggling: Map<String, Boolean> = emptyMap(), message: AppsMessage? = null
+) {
 	Column(modifier.fillMaxSize().contentWidth()) {
 		Column(Modifier.padding(horizontal = Space.S4).padding(top = Space.S4)) {
 			ScreenHeader("Hidden apps", onBack = onBack, subtitle = "Hide root from this app")
 		}
 		LoadableContent(state, Modifier.weight(1f), onRetry = actions.onRefresh) { s, _ ->
 			LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(Space.S4), verticalArrangement = Arrangement.spacedBy(Space.S3)) {
+				message?.let { m ->
+					item {
+						if (m.retry != null) Banner(m.text, kind = BannerKind.Caution, actionLabel = "Try again", onAction = actions.onRetryHidden)
+						else Banner(m.text, kind = BannerKind.Caution, actionLabel = "Dismiss", onAction = actions.onDismissAppsMessage)
+					}
+				}
 				if (!s.layers.any) item { Banner("Neither the DenyList nor HMA-OSS can be changed right now.", kind = BannerKind.Blocked) }
 				if (s.layers.denyList && !s.denyEnforced) {
 					item {
@@ -288,22 +303,26 @@ fun HiddenAppsScreen(state: Loadable<HideApps>, actions: HideActions, modifier: 
 				if (s.rows.isEmpty()) item { EmptyState("No apps found", icon = AppIcons.Discover) }
 				items(s.rows, key = { it.app.packageName }) { row ->
 					val gap = row.gap
+					val going = toggling[row.app.packageName]
 					SelectableCard(Modifier.fillMaxWidth()) {
 						Column {
 							ToggleRow(
-								row.app.label, row.any, { actions.onHidden(row.app, it) },
+								row.app.label, going ?: row.any, { actions.onHidden(row.app, it) },
 								glyph = AppIcons.Hooks,
 								caption = listOfNotNull(row.app.packageName, if (row.holdsRoot && !row.any) "Has root access" else null).joinToString(" · "),
-								enabled = row.layers.any && (row.any || !row.holdsRoot),
+								enabled = going == null && row.layers.any && (row.any || !row.holdsRoot),
 								modifier = Modifier.padding(horizontal = Space.S4)
 							)
-							if (gap != null) {
-								Row(
+							if (going != null) {
+								LinearProgressIndicator(Modifier.fillMaxWidth().padding(start = Space.S4, end = Space.S4, bottom = Space.S3))
+							} else if (gap != null) {
+								// Wraps under the pill on a narrow screen instead of squeezing the words.
+								FlowRow(
 									Modifier.fillMaxWidth().padding(start = Space.S4, end = Space.S4, bottom = Space.S3),
-									horizontalArrangement = Arrangement.spacedBy(Space.S3), verticalAlignment = Alignment.CenterVertically
+									horizontalArrangement = Arrangement.spacedBy(Space.S3), verticalArrangement = Arrangement.spacedBy(Space.S2),
+									itemVerticalAlignment = Alignment.CenterVertically
 								) {
-									StatusPill(StatusKind.Warn, gap.note, Modifier.weight(1f, fill = false), compact = true)
-									Spacer(Modifier.weight(1f))
+									StatusPill(StatusKind.Warn, gap.note, compact = true)
 									if (!row.holdsRoot) ActionButton("Hide fully", { actions.onHidden(row.app, true) }, style = ActionStyle.Tonal, glyph = AppIcons.Check, height = 40.dp)
 								}
 							}

@@ -36,6 +36,24 @@ class LocalSh : RootShell {
 	}
 }
 
+/**
+ * [inner] with a meddler: the first [times] writes of HMA-OSS's settings find the file changed since
+ * they were read, like HMA-OSS rewriting it. [hold] pauses a write until it is completed.
+ */
+class MeddlingShell(private val inner: RootShell, private val file: File, var times: Int = 0) : RootShell by inner {
+	var writes = 0
+	var hold: kotlinx.coroutines.CompletableDeferred<Unit>? = null
+
+	override suspend fun run(command: String): ShellResult {
+		if ("config.json.edit" in command) {
+			hold?.await()
+			writes++
+			if (times > 0) { times--; file.appendText("\n") }
+		}
+		return inner.run(command)
+	}
+}
+
 /** Builds the folders a device has under /data, inside [root]. */
 class DeviceDir(val root: File) {
 	fun module(id: String, version: String, vararg flags: String, pending: String? = null) {

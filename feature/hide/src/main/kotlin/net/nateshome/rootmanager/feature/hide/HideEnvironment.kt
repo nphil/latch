@@ -28,9 +28,11 @@ class HideEnvironment(
 	val openUrl: (String) -> Unit,
 	val catalog: HideCatalog = HideCatalog.bundled(),
 	val dataRoot: String = "/data",
-	val clockMillis: () -> Long = System::currentTimeMillis
+	val clockMillis: () -> Long = System::currentTimeMillis,
+	/** The wait before a changed HMA-OSS file is read and written again. */
+	val hmaRetryDelayMillis: Long = 150
 ) {
-	internal val rules: HideRules by lazy { HideRules(engine, shell, installedApps, audit, ownPackage, catalog, dataRoot, clockMillis) }
+	internal val rules: HideRules by lazy { HideRules(engine, shell, installedApps, audit, ownPackage, catalog, dataRoot, clockMillis, hmaRetryDelayMillis) }
 
 	/**
 	 * Brings HMA-OSS's list of root tools back in line with the apps that hold root. Call it when grants

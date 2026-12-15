@@ -2,6 +2,7 @@ package net.nateshome.rootmanager.feature.hide
 
 import kotlinx.coroutines.Dispatchers
 import net.nateshome.rootmanager.core.data.AuditLog
+import net.nateshome.rootmanager.core.shell.RootShell
 import net.nateshome.rootmanager.core.engine.Capability
 import net.nateshome.rootmanager.core.engine.DenyEntry
 import net.nateshome.rootmanager.core.fake.FakeEngine
@@ -11,6 +12,7 @@ import net.nateshome.rootmanager.ui.components.Loadable
 import okhttp3.Request
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -32,15 +34,15 @@ class HideViewModelTest {
 
 	private fun vm(
 		d: DeviceDir, engine: FakeEngine = FakeEngine(denyList = emptyList()), noDigest: Boolean = false,
-		apps: List<AppInfo> = listOf(AppInfo("com.example.mail", "Mail", 10403))
+		apps: List<AppInfo> = listOf(AppInfo("com.example.mail", "Mail", 10403)),
+		shell: RootShell = LocalSh()
 	): Pair<HideViewModel, AuditLog> {
-		val shell = LocalSh()
 		val audit = AuditLog(tmp.newFile())
 		val updates = HideUpdates(shell, HideReleaseFeed(fakeClient { serve(it, noDigest) }, tmp.newFolder(), { 1L }, Dispatchers.Unconfined), HideCatalog.bundled(), d.root.path)
 		val env = HideEnvironment(
 			engine, shell, FakeInstalledApps(apps), audit, updates, "net.example.manager",
 			onInstallModule = { u, n -> installs += u to n }, onOpenDenyList = {}, openUrl = { urls += it },
-			dataRoot = d.root.path, clockMillis = { 7L }
+			dataRoot = d.root.path, clockMillis = { 7L }, hmaRetryDelayMillis = 0
 		)
 		return HideViewModel(env, Dispatchers.Unconfined) to audit
 	}
@@ -190,6 +192,32 @@ class HideViewModelTest {
 		assertEquals(HideGap.TRACES_ONLY, row.gap)
 		vm.setHidden(row.app, true)
 		vm.settle()
+		assertEquals(0, vm.overview().unfinishedCount)
+	}
+
+	@Test fun `the switch flips at once, and a write that cannot land puts it back with a plain message and Try again`() = blocking {
+		val d = DeviceDir(tmp.newFolder()); d.module("hma_oss_zygisk", "oss-179")
+		val config = d.hma(resourceText("hma-config-default.json").trim(), 1).resolve("config.json")
+		val shell = MeddlingShell(LocalSh(), config, times = Int.MAX_VALUE)
+		val (vm, _) = vm(d, shell = shell)
+		vm.settle()
+		val mail = AppInfo("com.example.mail", "Mail", 10403)
+		val hold = kotlinx.coroutines.CompletableDeferred<Unit>().also { shell.hold = it }
+		vm.setHidden(mail, true)
+		assertEquals("the row shows the new state while the write runs", mapOf(mail.packageName to true), vm.state.value.toggling)
+		hold.complete(Unit)
+		vm.settle()
+		val s = vm.state.value
+		assertTrue(s.toggling.isEmpty())
+		assertEquals("Couldn't update HMA-OSS. Try again", s.appsMessage!!.text)
+		assertNotNull(s.appsMessage!!.retry)
+		assertEquals(0, vm.overview().hiddenCount)
+		// Once HMA-OSS leaves the file alone, Try again does it.
+		shell.times = 0
+		vm.retryHidden()
+		vm.settle()
+		assertNull(vm.state.value.appsMessage)
+		assertEquals(1, vm.overview().hiddenCount)
 		assertEquals(0, vm.overview().unfinishedCount)
 	}
 

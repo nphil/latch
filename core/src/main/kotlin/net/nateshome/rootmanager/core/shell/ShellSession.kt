@@ -19,6 +19,9 @@ import java.io.IOException
 internal interface ShellSession : AutoCloseable {
     val isRoot: Boolean
 
+    /** False once the shell process has ended. A dead session runs nothing: [execute] returns [NOT_RUN]. */
+    val isAlive: Boolean
+
     /**
      * Blocks until [command] has ended, handing each output line to [onLine] as it arrives
      * (from more than one thread). Returns the exit code, or [NOT_RUN] when the shell is gone.
@@ -47,6 +50,8 @@ internal class SessionShell(
     private val shared: () -> ShellSession,
     private val open: () -> ShellSession,
     private val guard: (command: String) -> String,
+    /** How [run] keeps a command from changing the shared shell; see [Subshell]. */
+    private val isolate: (command: String) -> String = Subshell::wrap,
 ) : RootShell {
     /** Cleanup after a cancelled stream runs here: the collector's thread may be the main one. */
     private val cleanup = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -54,11 +59,20 @@ internal class SessionShell(
     override suspend fun isRootAvailable(): Boolean = withContext(Dispatchers.IO) { shared().isRoot }
 
     override suspend fun run(command: String): ShellResult = withContext(Dispatchers.IO) {
+        val isolated = isolate(command)
+        // A shared shell that died since its last use is replaced before the command goes to it; one
+        // that turns out gone (not run at all, so nothing happened yet) is replaced once and asked again.
+        val first = shared().let { if (it.isAlive) it else shared() }
+        val r = execute(first, isolated)
+        if (r.exitCode == ShellSession.NOT_RUN) execute(shared(), isolated) else r
+    }
+
+    private fun execute(session: ShellSession, command: String): ShellResult {
         val out = ArrayList<String>()
         val err = ArrayList<String>()
         // One list per stream: each is written by a single reader thread and read after execute returns.
-        val code = shared().execute(command) { text, isError -> (if (isError) err else out).add(text) }
-        ShellResult(code, out, err)
+        val code = session.execute(command) { text, isError -> (if (isError) err else out).add(text) }
+        return ShellResult(code, out, err)
     }
 
     override fun stream(command: String): Flow<ShellEvent> = callbackFlow {
@@ -149,4 +163,17 @@ internal class Lease {
     companion object {
         const val NONE = 0
     }
+}
+
+/**
+ * The root shell behind [SessionShell.run] is one process that lives as long as the app and gets
+ * command after command. A command that runs in that shell itself can end it (`exit`), cripple it
+ * (`set -e`, `exec`) or leave things behind (`cd`, variables, traps). Inside parentheses it runs
+ * in a subshell instead: `exit` leaves only the subshell, the exit code of the last command comes
+ * through as before, and the output goes to the same two streams. The command sits on its own
+ * lines so a trailing `#` comment cannot swallow the closing parenthesis, and its input is empty so
+ * a command that reads standard input cannot eat the shell's own end-of-command marker.
+ */
+internal object Subshell {
+    fun wrap(command: String): String = "(\n$command\n) </dev/null"
 }

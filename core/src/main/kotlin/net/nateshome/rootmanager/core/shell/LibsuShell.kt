@@ -35,6 +35,8 @@ private fun openOwnShell(): ShellSession {
 internal class LibsuSession(private val shell: Shell) : ShellSession {
     override val isRoot: Boolean get() = shell.isRoot
 
+    override val isAlive: Boolean get() = shell.isAlive
+
     override fun execute(command: String, onLine: (text: String, isError: Boolean) -> Unit): Int {
         // Lines are handed over on libsu's reader threads (the default callback thread is the UI one).
         val direct = Executor { it.run() }

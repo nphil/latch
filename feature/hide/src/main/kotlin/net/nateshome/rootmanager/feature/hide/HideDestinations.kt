@@ -54,6 +54,8 @@ object HideDestinations {
 				onCheck = vm::check,
 				onUrl = vm::openUrl,
 				onDismissMessage = vm::consumeMessage,
+				onRetryHidden = vm::retryHidden,
+				onDismissAppsMessage = vm::dismissAppsMessage,
 				onBack = vm::back
 			)
 		)
@@ -88,7 +90,7 @@ fun HideContent(state: HideState, modifier: Modifier, actions: HideActions) {
 private fun Detail(state: HideState, actions: HideActions, back: (() -> Unit)?, modifier: Modifier) {
 	when (state.page) {
 		HidePage.OVERVIEW -> EmptyState("Choose Hidden apps or Check an app", modifier = modifier, icon = AppIcons.Hooks)
-		HidePage.APPS -> HiddenAppsScreen(state.apps, actions, modifier, back)
+		HidePage.APPS -> HiddenAppsScreen(state.apps, actions, modifier, back, state.toggling, state.appsMessage)
 		HidePage.CHECK -> CheckAppScreen(state.check, actions, modifier, back)
 		HidePage.CONSOLE -> FingerprintConsole(state.console, actions, modifier, back)
 	}

@@ -38,6 +38,7 @@ class SessionShellTest {
         @Volatile
         var closed = false
         override val isRoot = true
+        override val isAlive get() = !closed
 
         override fun execute(command: String, onLine: (String, Boolean) -> Unit): Int {
             serial.lockInterruptibly() // waits while an earlier command is still running
@@ -80,7 +81,7 @@ class SessionShellTest {
 
     private val shared = FakeSession()
     private val opened = CopyOnWriteArrayList<FakeSession>()
-    private val shell = SessionShell(shared = { shared }, open = { FakeSession().also(opened::add) }, guard = { it })
+    private val shell = SessionShell(shared = { shared }, open = { FakeSession().also(opened::add) }, guard = { it }, isolate = { it })
 
     private fun closeAll() {
         shared.close()
@@ -217,7 +218,7 @@ class SessionShellTest {
 
     @Test(timeout = 30_000)
     fun streamWhenRootIsRefusedReportsItAndExits() = runBlocking<Unit> {
-        val refused = SessionShell(shared = { shared }, open = { throw IOException("Root access was refused") }, guard = { it })
+        val refused = SessionShell(shared = { shared }, open = { throw IOException("Root access was refused") }, guard = { it }, isolate = { it })
         assertEquals(
             listOf(ShellEvent.Line("Root access was refused", isError = true), ShellEvent.Exit(ShellSession.NOT_RUN)),
             refused.stream("echo hi").toList(),

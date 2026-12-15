@@ -25,6 +25,6 @@ Wireless access while Android runs: `ssh -i ~/.ssh/cody_xiaomipad -p 8022 -o Use
 - The brand name appears only under `brand/` and in the README. App id `net.nateshome.rootmanager` and module id `rootmanager_helper` never change.
 - Raw captures from the tablet (package lists, logs, databases) stay in `fixtures-private/` and out of git. The repository is public.
 - Never print, commit or copy the release keystore or its password.
-- Features depend on `core` and `ui` only. Root commands go through `RootShell` with the shared quoting helper.
+- Features depend on `core` and `ui` only. Root commands go through `RootShell` with the shared quoting helper. `RootShell.run` puts every command in a subshell (`Subshell`), so `exit`, `cd`, `set -e` and traps in a command cannot touch the shared root shell; a dead shared shell is reopened once.
 - Reference source is in `~/.cache/latch-ref/`; read it there. Builds and tests go through `run_on_worker`; helpers run only their own module's tests.
 - Licence GPL-3.0; keep upstream copyright notices on ported files.

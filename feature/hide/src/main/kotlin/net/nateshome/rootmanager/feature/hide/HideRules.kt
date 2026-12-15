@@ -1,5 +1,8 @@
 package net.nateshome.rootmanager.feature.hide
 
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import net.nateshome.rootmanager.core.OpError
 import net.nateshome.rootmanager.core.Outcome
 import net.nateshome.rootmanager.core.apps.AppInfo
@@ -68,6 +71,11 @@ internal sealed interface HmaAccess {
 	class Closed(val reason: String, val needsSetup: Boolean = false) : HmaAccess
 }
 
+/** How often one HMA-OSS write is tried when its file keeps changing between the read and the write. */
+private const val HMA_TRIES = 3
+
+private const val DENYLIST_FAILED = "Couldn't update the DenyList. Try again"
+
 /** Apps that must keep seeing everything: hiding root from Play Services breaks Play Integrity and updates. */
 internal val ProtectedPackages = setOf("com.google.android.gms", "com.google.android.gsf", "com.android.vending")
 
@@ -88,11 +96,18 @@ internal class HideRules(
 	private val ownPackage: String,
 	private val catalog: HideCatalog,
 	dataRoot: String,
-	private val clock: () -> Long
+	private val clock: () -> Long,
+	private val retryDelayMillis: Long = 150
 ) {
 	private val probe = ModuleProbe(shell, dataRoot)
 	private val store = HmaStore(shell, dataRoot)
 	private val hmaEntry = catalog.entry(HideCatalog.HMA)
+
+	/**
+	 * One write to the DenyList or HMA-OSS at a time, and no read in the middle of one: fast taps queue up
+	 * in order instead of racing each other for the same settings file.
+	 */
+	private val gate = Mutex()
 
 	private suspend fun record(action: String, target: String, detail: String, ok: Boolean) =
 		audit.append(AuditEntry(clock(), "hide", action, target, detail, ok))
@@ -108,7 +123,11 @@ internal class HideRules(
 		(KnownRootTools + ownPackage + listOfNotNull(hmaEntry?.managerPackage) + grantHolders())
 			.filter { Quote.isValidPackageName(it) && it !in ProtectedPackages }.toSet()
 
-	suspend fun hmaAccess(): HmaAccess {
+	/** Reads HMA-OSS's settings now (waits for a write in progress). */
+	suspend fun hmaAccess(): HmaAccess = gate.withLock { access() }
+
+	/** The same read, for code that already holds [gate]. The hash it carries is the file's right now. */
+	private suspend fun access(): HmaAccess {
 		val entry = hmaEntry ?: return HmaAccess.Closed("HMA-OSS is not in the module list")
 		val p = probe.probe(catalog)
 		val state = p.modules.first { it.entry.key == entry.key }
@@ -134,10 +153,10 @@ internal class HideRules(
 	private suspend fun denyEntries(): Set<DenyEntry>? =
 		if (!engine.supports(Capability.DENYLIST)) null else (engine.denyList() as? Outcome.Ok)?.value?.toSet()
 
-	suspend fun apps(): HideApps {
+	suspend fun apps(): HideApps = gate.withLock {
 		val all = installed.load()
 		val deny = denyEntries()
-		val access = hmaAccess()
+		val access = access()
 		val grants = grantHolders()
 		val root = (access as? HmaAccess.Open)?.snapshot?.root
 		val layers = Layers(denyList = deny != null, appList = root != null, appListNote = (access as? HmaAccess.Closed)?.reason, appListSetup = (access as? HmaAccess.Closed)?.needsSetup == true)
@@ -157,19 +176,24 @@ internal class HideRules(
 			.sortedWith(compareByDescending<HideRow> { it.any }.thenBy { it.app.label.lowercase() })
 			.toList()
 		val enforced = (engine.status() as? Outcome.Ok)?.value?.denylistEnforced ?: false
-		return HideApps(rows, layers, enforced)
+		HideApps(rows, layers, enforced)
 	}
 
 	/**
 	 * Hides root from [app], or stops. Ok carries a short note when something was left alone (say, why
 	 * HMA-OSS was not changed); Err when nothing could be done or a write failed.
+	 *
+	 * The DenyList and HMA-OSS changes for one app are one unit: when HMA-OSS cannot be written (after
+	 * reading its file again and trying a few times, because it may rewrite the file itself), the
+	 * DenyList change is undone, so the app is never left half done by this call.
 	 */
-	suspend fun setHidden(app: AppInfo, on: Boolean): Outcome<String?> {
+	suspend fun setHidden(app: AppInfo, on: Boolean): Outcome<String?> = gate.withLock {
 		val pkg = app.packageName
-		if (!Quote.isValidPackageName(pkg)) return Outcome.Err(OpError.InvalidInput("Not a package name"))
-		if (pkg in ProtectedPackages || pkg == ownPackage) return Outcome.Err(OpError.InvalidInput("${app.label} has to stay visible"))
-		if (on && pkg in grantHolders()) return Outcome.Err(OpError.InvalidInput("${app.label} has root access. Hiding root from it would take that away"))
+		if (!Quote.isValidPackageName(pkg)) return@withLock Outcome.Err(OpError.InvalidInput("Not a package name"))
+		if (pkg in ProtectedPackages || pkg == ownPackage) return@withLock Outcome.Err(OpError.InvalidInput("${app.label} has to stay visible"))
+		if (on && pkg in grantHolders()) return@withLock Outcome.Err(OpError.InvalidInput("${app.label} has root access. Hiding root from it would take that away"))
 		val notes = mutableListOf<String>()
+		val changed = mutableListOf<DenyEntry>()
 		if (engine.supports(Capability.DENYLIST)) {
 			val have = denyEntries().orEmpty()
 			for (proc in app.processes.ifEmpty { listOf(pkg) }) {
@@ -177,43 +201,74 @@ internal class HideRules(
 				if ((e in have) == on) continue
 				val r = if (on) engine.addDeny(e) else engine.removeDeny(e)
 				record(if (on) "hide" else "unhide", pkg, "denylist:$proc", r.isOk)
-				if (r is Outcome.Err) return r
+				if (r is Outcome.Err) {
+					undoDeny(pkg, changed, on)
+					return@withLock Outcome.Err(OpError.Failed(DENYLIST_FAILED))
+				}
+				changed += e
 			}
 		} else {
 			notes += "The DenyList is not supported by this engine"
 		}
-		when (val access = hmaAccess()) {
-			is HmaAccess.Closed -> notes += access.reason
-			is HmaAccess.Open -> {
-				val root = access.snapshot.root
-				val next = if (on) HmaConfig.addApp(root, pkg, rootTools()) else HmaConfig.removeApp(root, pkg)
-				val own = HmaConfig.rule(root, pkg).let { it == HmaRule.CUSTOM || it == HmaRule.SCOPED }
-				when {
-					next == null || (!on && next == root && own) -> notes += "${app.label} has its own rule in HMA-OSS. Change it there"
-					next == root -> {}
-					else -> {
-						val r = store.write(access.snapshot, next)
-						record(if (on) "hide" else "unhide", pkg, "hma", r.isOk)
-						if (r is Outcome.Err) return r
+		val hma = updateHma(app, on, notes)
+		if (hma is Outcome.Err) {
+			undoDeny(pkg, changed, on)
+			return@withLock hma
+		}
+		Outcome.Ok(notes.joinToString(". ").ifEmpty { null })
+	}
+
+	/** Puts back what [setHidden] changed in the DenyList, so a failed unit leaves nothing half done. */
+	private suspend fun undoDeny(pkg: String, changed: List<DenyEntry>, wasOn: Boolean) {
+		for (e in changed.asReversed()) {
+			val r = if (wasOn) engine.removeDeny(e) else engine.addDeny(e)
+			record("rollback", pkg, "denylist:${e.process}", r.isOk)
+		}
+	}
+
+	/** The HMA-OSS half of [setHidden]: a fresh read, the change, a guarded write, and again when the file moved. */
+	private suspend fun updateHma(app: AppInfo, on: Boolean, notes: MutableList<String>): Outcome<Unit> {
+		val pkg = app.packageName
+		for (attempt in 1..HMA_TRIES) {
+			when (val access = access()) {
+				is HmaAccess.Closed -> { notes += access.reason; return Outcome.unit }
+				is HmaAccess.Open -> {
+					val root = access.snapshot.root
+					val next = if (on) HmaConfig.addApp(root, pkg, rootTools()) else HmaConfig.removeApp(root, pkg)
+					val own = HmaConfig.rule(root, pkg).let { it == HmaRule.CUSTOM || it == HmaRule.SCOPED }
+					when {
+						next == null || (!on && next == root && own) -> { notes += "${app.label} has its own rule in HMA-OSS. Change it there"; return Outcome.unit }
+						next == root -> return Outcome.unit
 					}
+					val r = store.write(access.snapshot, next!!)
+					if (r.isOk) { record(if (on) "hide" else "unhide", pkg, "hma", true); return r }
+					if (r.movedUnderUs() && attempt < HMA_TRIES) { delay(retryDelayMillis); continue }
+					record(if (on) "hide" else "unhide", pkg, "hma", false)
+					return hmaFailed(r as Outcome.Err)
 				}
 			}
 		}
-		return Outcome.Ok(notes.joinToString(". ").ifEmpty { null })
+		return Outcome.Err(OpError.Failed(HmaStore.WRITE_FAILED))
 	}
 
+	private fun Outcome<*>.movedUnderUs() = (this as? Outcome.Err)?.error.let { it is OpError.CommandFailed && it.exitCode == HmaStore.EXIT_CHANGED }
+
+	/** An error safe to show: the store's plain messages stay, a bare exit code becomes the generic one. */
+	private fun hmaFailed(r: Outcome.Err) =
+		if (r.error is OpError.CommandFailed) Outcome.Err(OpError.Failed(HmaStore.WRITE_FAILED)) else r
+
 	/** See [HideEnvironment.syncGrants]. */
-	suspend fun syncGrants(): Outcome<Boolean> {
-		val access = hmaAccess() as? HmaAccess.Open ?: return Outcome.Ok(false)
+	suspend fun syncGrants(): Outcome<Boolean> = gate.withLock {
+		val access = access() as? HmaAccess.Open ?: return@withLock Outcome.Ok(false)
 		val root = access.snapshot.root
-		if (!HmaConfig.hasTemplate(root)) return Outcome.Ok(false)
+		if (!HmaConfig.hasTemplate(root)) return@withLock Outcome.Ok(false)
 		val wanted = rootTools()
-		if (HmaConfig.templateApps(root) == wanted) return Outcome.Ok(false)
+		if (HmaConfig.templateApps(root) == wanted) return@withLock Outcome.Ok(false)
 		val r = store.write(access.snapshot, HmaConfig.withTemplate(root, wanted))
 		record("sync", "hma", "root tools ${wanted.size}", r.isOk)
-		return when (r) {
+		when (r) {
 			is Outcome.Ok -> Outcome.Ok(true)
-			is Outcome.Err -> r
+			is Outcome.Err -> hmaFailed(r)
 		}
 	}
 

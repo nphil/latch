@@ -16,6 +16,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
+import net.nateshome.rootmanager.core.OpError
 import net.nateshome.rootmanager.core.Outcome
 import net.nateshome.rootmanager.core.apps.AppInfo
 import net.nateshome.rootmanager.core.data.AuditEntry
@@ -69,8 +70,14 @@ data class HideState(
 	val check: CheckState = CheckState(),
 	val console: ConsoleState? = null,
 	val pending: PendingInstall? = null,
-	val message: String? = null
+	val message: String? = null,
+	/** Apps whose switch was just flipped and whose write is queued or running: package -> the state it is going to. */
+	val toggling: Map<String, Boolean> = emptyMap(),
+	val appsMessage: AppsMessage? = null
 )
+
+/** What the Hidden apps list says after a switch: a note, or a failure with [retry] when trying again can help. */
+data class AppsMessage(val text: String, val retry: Pair<AppInfo, Boolean>? = null)
 
 /** State and actions of the Hide root screens. Every write goes through [HideRules] or the engine, and is audited. */
 class HideViewModel(
@@ -211,16 +218,31 @@ class HideViewModel(
 		scope.launch { _state.update { it.copy(apps = Loadable.Ready(rules.apps())) } }
 	}
 
+	/**
+	 * The switch shows the new state at once; the write waits its turn behind earlier switches
+	 * (see [HideRules.setHidden]) and the list is read again from the device when it ends.
+	 */
 	fun setHidden(app: AppInfo, on: Boolean) {
+		val pkg = app.packageName
+		_state.update { it.copy(toggling = it.toggling + (pkg to on), appsMessage = null) }
 		scope.launch {
-			when (val r = rules.setHidden(app, on)) {
-				is Outcome.Ok -> r.value?.let { say(it) }
-				is Outcome.Err -> say(r.error.message)
+			val said = when (val r = rules.setHidden(app, on)) {
+				is Outcome.Ok -> r.value?.let { AppsMessage(it) }
+				// A refusal (root access, protected app) cannot be fixed by trying again; a failed write can.
+				is Outcome.Err -> AppsMessage(r.error.message, if (r.error is OpError.InvalidInput) null else app to on)
 			}
-			_state.update { it.copy(apps = Loadable.Ready(rules.apps())) }
 			loadOverview()
+			// Nothing a newer tap queued is lost: this clears only this app's own mark and message.
+			_state.update { it.copy(toggling = it.toggling - pkg, appsMessage = said ?: it.appsMessage) }
 		}
 	}
+
+	fun retryHidden() {
+		val retry = _state.value.appsMessage?.retry ?: return
+		setHidden(retry.first, retry.second)
+	}
+
+	fun dismissAppsMessage() = _state.update { it.copy(appsMessage = null) }
 
 	// --- Check an app.
 

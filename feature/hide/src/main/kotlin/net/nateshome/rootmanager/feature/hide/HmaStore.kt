@@ -28,33 +28,45 @@ class HmaStore(private val shell: RootShell, private val dataRoot: String = "/da
 		return Outcome.Ok(HmaSnapshot(dir, r.stdout[0].removePrefix("sha:"), root))
 	}
 
-	/** Writes [next] over [from]'s file. */
+	/**
+	 * Writes [next] over [from]'s file. When the file is no longer the one that was read, the error is
+	 * [CommandFailed] with [EXIT_CHANGED], so the caller can read again and retry; any other error is final.
+	 */
 	internal suspend fun write(from: HmaSnapshot, next: JsonObject): Outcome<Unit> {
 		val dir = from.dir
 		if (!isHmaDir(dir, dataRoot)) return Outcome.Err(OpError.InvalidInput("Unexpected HMA-OSS folder"))
+		val r = shell.run(script(from, next))
+		return when (r.exitCode) {
+			0 -> Outcome.unit
+			EXIT_CHANGED -> Outcome.Err(OpError.CommandFailed(EXIT_CHANGED, ""))
+			4 -> Outcome.Err(OpError.Unavailable("HMA-OSS settings file"))
+			5 -> Outcome.Err(OpError.Failed("Could not back up the HMA-OSS settings, nothing changed"))
+			else -> Outcome.Err(OpError.Failed(WRITE_FAILED))
+		}
+	}
+
+	/** The shell text for [write]. It may end with `exit`: the shell layer runs every command in a subshell. */
+	private fun script(from: HmaSnapshot, next: JsonObject): String {
 		val json = HmaConfig.encode(next)
 		require('\n' !in json && '\r' !in json) { "compact JSON has no line breaks" }
 		val newSha = sha256("$json\n")
-		val script = Scripts.load(
+		return Scripts.load(
 			"write-config.sh",
-			"DIR" to Quote.path(dir),
+			"DIR" to Quote.path(from.dir),
 			"OLDSHA" to Quote.arg(from.sha),
 			"NEWSHA" to Quote.arg(newSha),
 			"MARK" to "HIDE_EOF_${newSha.take(16)}",
 			// Last: the user's own text must never be mistaken for a slot name.
 			"JSON" to json
 		)
-		val r = shell.run(script)
-		return when (r.exitCode) {
-			0 -> Outcome.unit
-			3 -> Outcome.Err(OpError.Failed("HMA-OSS changed its settings meanwhile. Try again"))
-			4 -> Outcome.Err(OpError.Unavailable("HMA-OSS settings file"))
-			5 -> Outcome.Err(OpError.Failed("Could not back up the HMA-OSS settings, nothing changed"))
-			else -> Outcome.Err(OpError.Failed("The HMA-OSS settings were not changed (${r.exitCode})"))
-		}
 	}
 
 	companion object {
+		/** The write script's exit code for "the file changed since it was read". */
+		const val EXIT_CHANGED = 3
+
+		const val WRITE_FAILED = "Couldn't update HMA-OSS. Try again"
+
 		fun sha256(text: String): String =
 			MessageDigest.getInstance("SHA-256").digest(text.toByteArray()).joinToString("") { "%02x".format(it) }
 
