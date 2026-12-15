@@ -25,7 +25,6 @@ import androidx.compose.material3.adaptive.layout.AnimatedPane
 import androidx.compose.material3.adaptive.layout.ListDetailPaneScaffoldRole
 import androidx.compose.material3.adaptive.layout.PaneAdaptedValue
 import androidx.compose.material3.adaptive.layout.ThreePaneScaffoldDestinationItem
-import androidx.compose.material3.adaptive.navigation.NavigableListDetailPaneScaffold
 import androidx.compose.material3.adaptive.navigation.rememberListDetailPaneScaffoldNavigator
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.rememberCoroutineScope
@@ -35,6 +34,7 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import net.nateshome.rootmanager.core.engine.Capability
 import net.nateshome.rootmanager.core.engine.Policy
+import net.nateshome.rootmanager.ui.components.ResizableListDetailScaffold
 import net.nateshome.rootmanager.ui.components.EmptyState
 import net.nateshome.rootmanager.ui.components.HoldToConfirmButton
 import net.nateshome.rootmanager.ui.components.Loadable
@@ -70,9 +70,6 @@ data class RootActions(
 	val onCancelAllow: () -> Unit = {},
 	val onClearRefused: () -> Unit = {},
 	val onAdd: () -> Unit = {},
-	val onOpenDenyList: () -> Unit = {},
-	val onOpenSettings: () -> Unit = {},
-	val onOpenLogs: () -> Unit = {},
 	/** Null hides the "Hide root" entry. */
 	val onOpenHide: (() -> Unit)? = null,
 	val onRefresh: () -> Unit = {}
@@ -116,7 +113,7 @@ fun RootScreen(
 			)
 		)
 		val selected = navigator.currentDestination?.takeIf { it.pane == ListDetailPaneScaffoldRole.Detail }?.contentKey
-		NavigableListDetailPaneScaffold(
+		ResizableListDetailScaffold(
 			navigator = navigator,
 			modifier = modifier,
 			listPane = {
@@ -154,14 +151,11 @@ private fun RootList(data: RootData, selected: Int?, actions: RootActions, onOpe
 	) {
 		item {
 			ScreenHeader("Root", actions = {
-				if (Capability.GRANTS in caps) HeaderAction(AppIcons.Plus, "Add an app", actions.onAdd)
-				if (Capability.DENYLIST in caps) HeaderAction(AppIcons.Hooks, "DenyList", actions.onOpenDenyList)
-				if (Capability.SU_SETTINGS in caps || Capability.ZYGISK in caps) HeaderAction(AppIcons.Settings, "Engine settings", actions.onOpenSettings)
-				if (Capability.SU_LOG in caps || Capability.ENGINE_LOG in caps) HeaderAction(AppIcons.Clock, "Logs", actions.onOpenLogs)
+				if (Capability.GRANTS in caps) ActionButton("Add app", actions.onAdd, glyph = AppIcons.AddApp)
 			})
 		}
 		actions.onOpenHide?.let { open ->
-			item { SectionCard { NavRow("Hide root", open, glyph = AppIcons.Root, caption = "Hide root from chosen apps") } }
+			item { SectionCard { NavRow("Hide root", open, glyph = AppIcons.HideRoot, caption = "Hide root from chosen apps") } }
 		}
 		if (Capability.REFUSED_ATTEMPTS in caps && data.refused.isNotEmpty()) {
 			item { RefusedCard(data.refused, actions) }
@@ -169,7 +163,7 @@ private fun RootList(data: RootData, selected: Int?, actions: RootActions, onOpe
 		if (Capability.GRANTS !in caps) {
 			item { EmptyState("Root access is not managed here", icon = AppIcons.Root) }
 		} else if (data.rows.isEmpty()) {
-			item { EmptyState("No apps have asked for root", icon = AppIcons.Root, actionLabel = "Add an app", onAction = actions.onAdd) }
+			item { EmptyState("No apps have asked for root", icon = AppIcons.Root, actionLabel = "Add app", onAction = actions.onAdd) }
 		}
 		items(data.rows, key = { it.uid }) { row ->
 			AppRow(

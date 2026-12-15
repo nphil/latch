@@ -45,17 +45,17 @@ class RootEnvironment(
 	val icon: suspend (packageName: String) -> ImageBitmap? = { null }
 )
 
-/** A screen of the Root tab, for deep links. */
-enum class RootSection { ROOT, PICKER, DENYLIST, SETTINGS, LOGS }
+/** A screen inside the Root tab, for deep links. DenyList, engine settings and logs are standalone: see [RootDestinations]. */
+enum class RootSection { ROOT, PICKER }
 
-/** The Root tab of the app shell. */
+/** The Root tab of the app shell, plus the standalone screens other places open. */
 object RootDestinations {
 	/** Id of the shell destination this entry serves. */
 	const val ID: String = Destinations.ROOT
 
 	/**
-	 * Root list and detail (list-detail panes), with the picker, DenyList, engine settings and
-	 * logs one step in. System Back returns to the list.
+	 * Root list and detail (list-detail panes), with the app picker one step in. System Back from the
+	 * picker returns to the list; from the list it is left to the app.
 	 */
 	@Composable
 	fun Content(
@@ -67,6 +67,44 @@ object RootDestinations {
 		CompositionLocalProvider(LocalAppIcon provides env.icon) { Sections(env, modifier, initialUid, initialScreen) }
 	}
 
+	/** Root engine settings (Zygisk, access, notifications). [onBack] is the app's navigator; no Back is handled here. */
+	@Composable
+	fun EngineSettings(env: RootEnvironment, onBack: () -> Unit, modifier: Modifier = Modifier) {
+		val vm = viewModel<SettingsViewModel>(key = "rm-root-settings", factory = SettingsViewModel.factory(env.engine, env.audit, env.clockMillis))
+		val state by vm.state.collectAsState()
+		EngineSettingsScreen(
+			state, modifier.fillMaxSize(),
+			SettingsActions(
+				vm::setZygisk, vm::setRootAccess, vm::setMultiuser, vm::setMountNamespace,
+				vm::setRestrictNew, vm::setSuNotification, vm::createHosts, vm::reboot, vm::refresh, onBack
+			)
+		)
+	}
+
+	/** Superuser and engine logs. [onBack] is the app's navigator; no Back is handled here. */
+	@Composable
+	fun Logs(env: RootEnvironment, onBack: () -> Unit, modifier: Modifier = Modifier) {
+		val vm = viewModel<LogsViewModel>(key = "rm-root-logs", factory = LogsViewModel.factory(env.engine, env.audit, env.clockMillis))
+		val state by vm.state.collectAsState()
+		LogsScreen(
+			state, modifier.fillMaxSize(),
+			LogsActions(vm::select, { env.saveText(vm.exportName(), vm.exportText()) }, vm::clear, vm::refresh, onBack)
+		)
+	}
+
+	/** The per-process DenyList (advanced). [onBack] is the app's navigator; no Back is handled here. */
+	@Composable
+	fun DenyList(env: RootEnvironment, onBack: () -> Unit, modifier: Modifier = Modifier) {
+		CompositionLocalProvider(LocalAppIcon provides env.icon) {
+			val vm = viewModel<DenyListViewModel>(key = "rm-root-deny", factory = DenyListViewModel.factory(env.engine, env.audit, env.apps, env.clockMillis))
+			val state by vm.state.collectAsState()
+			DenyListScreen(
+				state, modifier.fillMaxSize(),
+				DenyActions(vm::setQuery, vm::setShowSystem, vm::setShowCore, vm::setSort, vm::setReverse, vm::setApp, vm::setProcess, vm::refresh, onBack)
+			)
+		}
+	}
+
 	@Composable
 	private fun Sections(env: RootEnvironment, modifier: Modifier, initialUid: Int?, initialScreen: RootSection) {
 		var section by rememberSaveable { mutableStateOf(initialScreen) }
@@ -75,7 +113,7 @@ object RootDestinations {
 		BackHandler(enabled = section != RootSection.ROOT) { section = RootSection.ROOT }
 		val back = { section = RootSection.ROOT }
 		val offsetPx = Motion.rememberAxisOffset()
-		// The list slides out as a section slides in; Back reverses it.
+		// The list slides out as the picker slides in; Back reverses it.
 		AnimatedContent(
 			section, modifier,
 			transitionSpec = { with(Motion) { drill({ if (it == RootSection.ROOT) 0 else 1 }, offsetPx) } },
@@ -93,8 +131,7 @@ object RootDestinations {
 						onAllow = vm::setAllowed, onRestrict = vm::setRestricted, onExpiry = vm::setExpiry,
 						onLogging = vm::setLogging, onUseNotice = vm::setUseNotice, onRevoke = vm::revoke,
 						onAllowRefused = vm::requestAllowRefused, onConfirmAllow = vm::confirmAllow, onCancelAllow = vm::cancelConfirm, onClearRefused = vm::clearRefused,
-						onAdd = { section = RootSection.PICKER }, onOpenDenyList = { section = RootSection.DENYLIST },
-						onOpenSettings = { section = RootSection.SETTINGS }, onOpenLogs = { section = RootSection.LOGS },
+						onAdd = { section = RootSection.PICKER },
 						onOpenHide = env.onOpenHide,
 						onRefresh = vm::refresh
 					)
@@ -110,33 +147,6 @@ object RootDestinations {
 					state, Modifier.fillMaxSize(),
 					PickerActions(vm::setQuery, vm::setShowSystem, vm::pick, { vm.confirmGrant(back) }, vm::cancel, back),
 					confirm
-				)
-			}
-			RootSection.DENYLIST -> {
-				val vm = viewModel<DenyListViewModel>(key = "rm-root-deny", factory = DenyListViewModel.factory(env.engine, env.audit, env.apps, env.clockMillis))
-				val state by vm.state.collectAsState()
-				DenyListScreen(
-					state, Modifier.fillMaxSize(),
-					DenyActions(vm::setQuery, vm::setShowSystem, vm::setShowCore, vm::setSort, vm::setReverse, vm::setApp, vm::setProcess, vm::refresh, back)
-				)
-			}
-			RootSection.SETTINGS -> {
-				val vm = viewModel<SettingsViewModel>(key = "rm-root-settings", factory = SettingsViewModel.factory(env.engine, env.audit, env.clockMillis))
-				val state by vm.state.collectAsState()
-				EngineSettingsScreen(
-					state, Modifier.fillMaxSize(),
-					SettingsActions(
-						vm::setZygisk, vm::setDenylistEnforced, vm::setRootAccess, vm::setMultiuser, vm::setMountNamespace,
-						vm::setRestrictNew, vm::setSuNotification, vm::createHosts, vm::reboot, vm::refresh, back
-					)
-				)
-			}
-			RootSection.LOGS -> {
-				val vm = viewModel<LogsViewModel>(key = "rm-root-logs", factory = LogsViewModel.factory(env.engine, env.audit, env.clockMillis))
-				val state by vm.state.collectAsState()
-				LogsScreen(
-					state, Modifier.fillMaxSize(),
-					LogsActions(vm::select, { env.saveText(vm.exportName(), vm.exportText()) }, vm::clear, vm::refresh, back)
 				)
 			}
 		} }

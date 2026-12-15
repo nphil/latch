@@ -32,6 +32,9 @@ object SettingsBackup {
 		put("version", VERSION)
 		put("themeMode", s.themeMode.name)
 		put("dynamicColor", s.dynamicColor)
+		put("showLabels", s.showLabels)
+		s.listPaneFraction?.let { put("listPaneFraction", it) }
+		put("rootUseNotice", s.rootUseNotice.name)
 		put("updateChannel", s.updateChannel.name)
 		put("customChannelUrl", s.customChannelUrl)
 		put("checkUpdatesInBackground", s.checkUpdatesInBackground)
@@ -54,6 +57,9 @@ object SettingsBackup {
 		base.copy(
 			themeMode = root.string("themeMode")?.let { name -> ThemeMode.entries.firstOrNull { it.name == name } } ?: base.themeMode,
 			dynamicColor = root.bool("dynamicColor") ?: base.dynamicColor,
+			showLabels = root.bool("showLabels") ?: base.showLabels,
+			listPaneFraction = if ("listPaneFraction" in root) root.number("listPaneFraction")?.takeIf { it in 0.1f..0.9f } else base.listPaneFraction,
+			rootUseNotice = root.string("rootUseNotice")?.let { name -> RootUseNotice.entries.firstOrNull { it.name == name } } ?: base.rootUseNotice,
 			updateChannel = root.string("updateChannel")?.let { name -> UpdateChannel.entries.firstOrNull { it.name == name } } ?: base.updateChannel,
 			customChannelUrl = root.string("customChannelUrl") ?: base.customChannelUrl,
 			checkUpdatesInBackground = root.bool("checkUpdatesInBackground") ?: base.checkUpdatesInBackground,
@@ -67,5 +73,6 @@ object SettingsBackup {
 	}
 
 	private fun JsonObject.string(key: String): String? = (this[key] as? JsonPrimitive)?.takeIf { it.isString }?.content
+	private fun JsonObject.number(key: String): Float? = (this[key] as? JsonPrimitive)?.takeIf { !it.isString }?.contentOrNull?.toFloatOrNull()
 	private fun JsonObject.bool(key: String): Boolean? = (this[key] as? JsonPrimitive)?.booleanOrNull
 }

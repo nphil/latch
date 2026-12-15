@@ -108,7 +108,7 @@ class StatesGallery : ScreenshotTest("phone") {
 				)
 				ScreenHeader("Scope", onBack = {}, subtitle = "Encore Tweaks", actions = { HeaderAction(AppIcons.Refresh, "Refresh", {}, enabled = false) })
 				SectionCard {
-					ToggleRow("Zygisk", true, {}, glyph = AppIcons.Hooks)
+					ToggleRow("Zygisk", true, {}, glyph = AppIcons.Engines)
 					ToggleRow("Enforce DenyList", false, {}, glyph = AppIcons.Root, caption = "Hides root from listed apps")
 					NavRow("Language", {}, glyph = AppIcons.Settings, value = "English")
 				}

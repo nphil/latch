@@ -5,6 +5,7 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
@@ -47,6 +48,10 @@ data class AppSettings(
     val rootUseNoticeOffUids: Set<Int> = emptySet(),
     /** Newest recorded root-use row already handled; [NO_ROW] until the first look sets a baseline. */
     val rootUseLastRowId: Long = NO_ROW,
+    /** Share of the width the list pane takes on wide screens (list | detail); null until the user drags the handle. */
+    val listPaneFraction: Float? = null,
+    /** Name every icon (rail, header actions, pills). On by default: glyphs alone were not clear. */
+    val showLabels: Boolean = true,
 ) {
     /** The Ask window waits this long, then counts as deny. Fixed by design, not a setting. */
     val askTimeoutSeconds: Int get() = ASK_TIMEOUT_SECONDS
@@ -81,6 +86,8 @@ class Settings(private val store: DataStore<Preferences>) {
             p[ROOT_USE_NOTICE] = next.rootUseNotice.name
             p[ROOT_USE_OFF] = next.rootUseNoticeOffUids.mapTo(HashSet()) { it.toString() }
             p[ROOT_USE_LAST_ROW] = next.rootUseLastRowId
+            next.listPaneFraction?.let { p[LIST_PANE_FRACTION] = it } ?: p.remove(LIST_PANE_FRACTION)
+            p[SHOW_LABELS] = next.showLabels
         }
     }
 
@@ -102,6 +109,8 @@ class Settings(private val store: DataStore<Preferences>) {
             rootUseNotice = p[ROOT_USE_NOTICE].toEnum(d.rootUseNotice),
             rootUseNoticeOffUids = p[ROOT_USE_OFF]?.mapNotNullTo(HashSet()) { it.toIntOrNull() } ?: d.rootUseNoticeOffUids,
             rootUseLastRowId = p[ROOT_USE_LAST_ROW] ?: d.rootUseLastRowId,
+            listPaneFraction = p[LIST_PANE_FRACTION],
+            showLabels = p[SHOW_LABELS] ?: d.showLabels,
         )
     }
 
@@ -125,6 +134,8 @@ class Settings(private val store: DataStore<Preferences>) {
         private val ROOT_USE_NOTICE = stringPreferencesKey("root_use_notice")
         private val ROOT_USE_OFF = stringSetPreferencesKey("root_use_notice_off_uids")
         private val ROOT_USE_LAST_ROW = longPreferencesKey("root_use_last_row")
+        private val LIST_PANE_FRACTION = floatPreferencesKey("list_pane_fraction")
+        private val SHOW_LABELS = booleanPreferencesKey("show_labels")
 
         private inline fun <reified E : Enum<E>> String?.toEnum(default: E): E =
             enumValues<E>().firstOrNull { it.name == this } ?: default

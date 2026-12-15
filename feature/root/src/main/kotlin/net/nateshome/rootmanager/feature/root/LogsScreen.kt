@@ -49,7 +49,7 @@ fun LogsScreen(state: Loadable<LogsState>, modifier: Modifier = Modifier, action
 			} else if (s.tab == LogTab.SU && s.suUnavailable) {
 				EmptyState("Recorder not installed", icon = AppIcons.Info)
 			} else if (s.tab == LogTab.SU && s.suError) {
-				EmptyState("History could not be read", icon = AppIcons.Info, actionLabel = "Try again", onAction = actions.onRefresh)
+				EmptyState("History could not be read", icon = AppIcons.Info, actionLabel = "Refresh", onAction = actions.onRefresh)
 			} else if (s.tab == LogTab.SU && s.isEmpty) {
 				EmptyState("No recorded requests", icon = AppIcons.Clock)
 			} else if (s.isEmpty) {

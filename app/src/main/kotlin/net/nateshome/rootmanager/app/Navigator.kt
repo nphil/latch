@@ -17,6 +17,7 @@ object Dest {
 	const val ROOT = Destinations.ROOT
 	const val MODULES = Destinations.MODULES
 	const val SETTINGS = Destinations.SETTINGS
+	/** The Modules hub opened on a segment (`updates` or `browse`); the arg names the segment. */
 	const val DISCOVER = Destinations.DISCOVER
 	const val ENGINES = Destinations.ENGINES
 	const val DENYLIST = "denylist"
@@ -24,6 +25,12 @@ object Dest {
 	const val SCOPE = "scope"
 	const val XPOSED_LOGS = "xposed-logs"
 	const val XPOSED_SETTINGS = "xposed-settings"
+	/** Drill-downs of Engines for the root engine (Magisk); the Xposed framework keeps XPOSED_*. */
+	const val ENGINE_LOGS = "engine-logs"
+	const val ENGINE_SETTINGS = "engine-settings"
+	/** Drill-downs of the Modules Browse segment. */
+	const val SOURCES = "sources"
+	const val XPOSED_STORE = "xposed-store"
 	const val SETUP = "setup"
 	const val AUDIT = "audit"
 	const val ASK_PREVIEW = "ask-preview"
@@ -31,16 +38,16 @@ object Dest {
 
 	/** The tab a destination sits under: what the shell highlights and where Back leads. */
 	fun parentTab(dest: String): String = when (dest) {
-		HOME, ENGINES, XPOSED_LOGS, XPOSED_SETTINGS -> HOME
+		HOME, ENGINES, XPOSED_LOGS, XPOSED_SETTINGS, ENGINE_LOGS, ENGINE_SETTINGS -> HOME
 		ROOT, DENYLIST, HIDE -> ROOT
-		MODULES, DISCOVER, SCOPE -> MODULES
+		MODULES, DISCOVER, SCOPE, SOURCES, XPOSED_STORE -> MODULES
 		else -> SETTINGS
 	}
 
 	/** How many steps in a place sits: tabs 0, what opens from a tab 1, what opens from that 2. Decides slide direction. */
 	fun depth(dest: String): Int = when (dest) {
-		XPOSED_LOGS, XPOSED_SETTINGS -> 2
-		ENGINES, DISCOVER, SCOPE, DENYLIST, HIDE, SETUP, AUDIT, ASK_PREVIEW -> 1
+		XPOSED_LOGS, XPOSED_SETTINGS, ENGINE_LOGS, ENGINE_SETTINGS, DENYLIST, SOURCES, XPOSED_STORE -> 2
+		ENGINES, DISCOVER, SCOPE, HIDE, SETUP, AUDIT, ASK_PREVIEW -> 1
 		else -> 0
 	}
 
@@ -53,6 +60,13 @@ object DeepLink {
 	private val shape = Regex("^$SCHEME://([a-z-]+)(?:/([^/?#]+))?/?(?:[?#].*)?$")
 	private val discoverTabs = setOf("browse", "repos", "updates", "xposed")
 
+	/** Old `discover/...` links: segments open the hub; `repos` and `xposed` open their screens. */
+	private fun discover(arg: String?): Route = when (arg) {
+		"repos" -> Route(Dest.SOURCES)
+		"xposed" -> Route(Dest.XPOSED_STORE)
+		else -> Route(Dest.DISCOVER, arg ?: "browse")
+	}
+
 	/** The route a link names, or null for anything that is not a destination with a valid argument. */
 	fun parse(link: String?): Route? {
 		val match = shape.matchEntire(link?.trim().orEmpty()) ?: return null
@@ -60,7 +74,7 @@ object DeepLink {
 		val dest = match.groupValues[1].let { if (it == "xposed") Dest.ENGINES else it }
 		val arg = match.groupValues[2].takeIf { it.isNotEmpty() }?.let { runCatching { URLDecoder.decode(it, "UTF-8") }.getOrNull() ?: return null }
 		val valid = when (dest) {
-			Dest.HOME, Dest.SETTINGS, Dest.ENGINES, Dest.XPOSED_LOGS, Dest.XPOSED_SETTINGS, Dest.DENYLIST, Dest.HIDE, Dest.SETUP, Dest.AUDIT, Dest.ASK_PREVIEW -> arg == null
+			Dest.HOME, Dest.SETTINGS, Dest.ENGINES, Dest.XPOSED_LOGS, Dest.XPOSED_SETTINGS, Dest.ENGINE_LOGS, Dest.ENGINE_SETTINGS, Dest.SOURCES, Dest.XPOSED_STORE, Dest.DENYLIST, Dest.HIDE, Dest.SETUP, Dest.AUDIT, Dest.ASK_PREVIEW -> arg == null
 			Dest.ROOT -> arg == null || arg.toIntOrNull()?.let { it >= 0 } == true
 			Dest.MODULES -> arg == null || Quote.isValidModuleId(arg)
 			Dest.SCOPE -> arg != null && Quote.isValidPackageName(arg)
@@ -68,7 +82,7 @@ object DeepLink {
 			Dest.DEMO -> arg == "on" || arg == "off"
 			else -> false
 		}
-		return if (valid) Route(dest, arg) else null
+		return if (!valid) null else if (dest == Dest.DISCOVER) discover(arg) else Route(dest, arg)
 	}
 }
 
@@ -124,8 +138,9 @@ class Navigator {
 		if (Dest.isTab(target.dest)) {
 			route = target
 		} else {
-			val parent = Route(Dest.parentTab(target.dest))
-			back.addLast(parent)
+			back.addLast(Route(Dest.parentTab(target.dest)))
+			// DenyList lives under Hide root, which lives under Root.
+			if (target.dest == Dest.DENYLIST) back.addLast(Route(Dest.HIDE))
 			route = target
 		}
 	}

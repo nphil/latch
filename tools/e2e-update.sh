@@ -177,7 +177,7 @@ say "audit baseline install-module entries: p1=$A1_0 p2=$A2_0 p3=$A3_0"
 
 # ---- (c) Updates tab offers both ----
 open_link discover/updates
-tap_node "Check now" 15 || skip "C0 Check now button" "not found; relying on auto refresh"
+tap_node "Refresh" 15 || skip "C0 Refresh button" "not found; relying on auto refresh"
 if wait_node "Update $N1" 90; then c1=0; else c1=1; fi
 wait_node "Update $N2" 20 && c2=0 || c2=1
 shot c-updates-offered
@@ -208,7 +208,7 @@ _t=0; while [ "$_t" -lt 90 ] && [ "$(vcode /data/adb/modules_update/rm_update_pr
 [ "$(vcode /data/adb/modules_update/rm_update_probe)" = 2 ]; check "D2 modules_update/rm_update_probe/module.prop versionCode=2" $? "now $(vcode /data/adb/modules_update/rm_update_probe)"
 sleep 4
 dump_ui
-if present "Check now"; then
+if present "Refresh"; then
   onupd=0
 else
   onupd=1; open_link discover/updates; sleep 2; dump_ui
@@ -224,16 +224,16 @@ c=$(audit_count rm_update_probe); [ "$c" -eq $((A1_0 + 1)) ]; check "D6 audit: e
 cf=$(cache_files rm_update_probe-); n=$(printf '%s' "$cf" | grep -c . || true)
 [ "$n" -le 1 ]; check "D7 at most one cached download of probe1" $? "files=$n"
 m1=$(rd stat -c %Y "$CACHE/$(printf '%s' "$cf" | head -n1)" 2>/dev/null || echo none)
-open_link discover/updates; tap_node "Check now" 10 || true; sleep 8; shot d-updates-reopened
+open_link discover/updates; tap_node "Refresh" 10 || true; sleep 8; shot d-updates-reopened
 present "Update $N1" && g=1 || g=0
-check "D8 reopen + Check now does not offer probe1 again" "$g"
+check "D8 reopen + Refresh does not offer probe1 again" "$g"
 c=$(audit_count rm_update_probe); [ "$c" -eq $((A1_0 + 1)) ]; check "D9 audit still ONE install after reopen" $? "entries=$c"
 m2=$(rd stat -c %Y "$CACHE/$(printf '%s' "$cf" | head -n1)" 2>/dev/null || echo none)
 [ "$m1" = "$m2" ]; check "D10 cached zip not re-downloaded (mtime unchanged)" $? "$m1 / $m2"
 
 # ---- (e) Update all: probe1 back to v1 plus probe2 ----
 seed_v1 rm_update_probe rm_update_probe-v1.zip; check "E0 probe1 re-seeded v1" $?
-open_link discover/updates; tap_node "Check now" 10 || true
+open_link discover/updates; tap_node "Refresh" 10 || true
 wait_node "Update $N1" 60 && e1=0 || e1=1; wait_node "Update $N2" 10 && e2=0 || e2=1
 shot e-before-update-all
 check "E1 both probes offered again" $((e1 + e2))
@@ -263,7 +263,7 @@ fi
 _t=0; while [ "$_t" -lt 120 ] && { [ "$(vcode /data/adb/modules_update/rm_update_probe)" != 2 ] || [ "$(vcode /data/adb/modules_update/rm_update_probe2)" != 2 ]; }; do sleep 3; _t=$((_t + 3)); done
 [ "$(vcode /data/adb/modules_update/rm_update_probe)" = 2 ] && [ "$(vcode /data/adb/modules_update/rm_update_probe2)" = 2 ]; check "E6 both modules_update copies at versionCode=2" $?
 sleep 4; dump_ui
-present "Check now" || { open_link discover/updates; sleep 2; dump_ui; }
+present "Refresh" || { open_link discover/updates; sleep 2; dump_ui; }
 shot e-updates-after
 if present "Update $N1" || present "Update $N2"; then fail "E7 both rows gone from Updates"; else pass "E7 both rows gone from Updates"; fi
 c1=$(audit_count rm_update_probe); c2=$(audit_count rm_update_probe2)
@@ -275,7 +275,7 @@ done
 # ---- (f) failure path: probe3 whose updateJson zipUrl is a 404 ----
 cleanup_ids rm_update_probe rm_update_probe2
 seed_v1 rm_update_probe3 rm_update_probe3-v1.zip; check "F0 probe3 v1 seeded" $?
-open_link discover/updates; tap_node "Check now" 10 || true
+open_link discover/updates; tap_node "Refresh" 10 || true
 wait_node "Update $N3" 90 && f1=0 || f1=1
 check "F1 probe3 offered" $f1
 if [ "$f1" = 0 ]; then

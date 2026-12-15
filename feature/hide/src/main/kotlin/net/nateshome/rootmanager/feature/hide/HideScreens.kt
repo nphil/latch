@@ -3,7 +3,9 @@ package net.nateshome.rootmanager.feature.hide
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -14,6 +16,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -54,7 +57,7 @@ data class HideActions(
 	val onCancelInstall: () -> Unit = {},
 	val onConfirmInstall: (withoutChecksum: Boolean) -> Unit = {},
 	val onEnforce: (Boolean) -> Unit = {},
-	val onZygisk: () -> Unit = {},
+	val onOpenEngines: (() -> Unit)? = null,
 	val onOpenDenyList: () -> Unit = {},
 	val onOpenApps: () -> Unit = {},
 	val onOpenCheck: () -> Unit = {},
@@ -70,15 +73,6 @@ data class HideActions(
 @Composable
 private fun Hint(text: String, modifier: Modifier = Modifier) =
 	Text(text, modifier, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-
-/** A tinted glyph tile and the card's one-line purpose. */
-@Composable
-private fun Intro(glyph: ImageVector, tone: TileTone, text: String) {
-	Row(horizontalArrangement = Arrangement.spacedBy(Space.S4), verticalAlignment = Alignment.CenterVertically) {
-		IconTile(glyph, tone = tone)
-		Hint(text, Modifier.weight(1f))
-	}
-}
 
 private fun ModuleStatus.pill(): Pair<StatusKind, String> = when (this) {
 	ModuleStatus.NOT_INSTALLED -> StatusKind.Off to "Not installed"
@@ -137,79 +131,106 @@ private fun InstallActions(c: ModuleCard, key: String, ov: HideOverview, pending
 		c.update != null -> "Update to ${c.update.latest}"
 		else -> null
 	}
-	if (label != null) ActionButton(label, { actions.onInstall(key) }, Modifier.fillMaxWidth(), ActionStyle.Primary, AppIcons.Download, enabled = offered)
+	if (label != null) ActionButton(label, { actions.onInstall(key) }, Modifier.fillMaxWidth(), ActionStyle.Tonal, AppIcons.Download, enabled = offered)
 	if (label != null && !offered && c.latest == null) Hint(c.feed?.error ?: "Looking for the latest release")
 	if (label != null && !ov.canInstall) Hint("This engine cannot install modules")
 }
 
+/** The one way in to choosing apps: a raised card at the top, with how many are hidden. */
 @Composable
-private fun HmaCard(ov: HideOverview, pending: PendingInstall?, actions: HideActions) {
-	val c = ov.hma
-	SectionCard("Hide from app lists", trailing = { Pill(c.state.status) }) {
-		Intro(AppIcons.Hooks, TileTone.Primary, "Stops apps from seeing which other apps are installed.")
-		versionLine(c)?.let { Hint(it) }
-		c.state.note?.let { Hint(it) }
-		if (c.state.status == ModuleStatus.NEEDS_REBOOT) Banner("Reboot to apply", kind = BannerKind.Caution)
-		if (c.state.disabled) Hint("Turned off in Modules")
-		InstallActions(c, HideCatalog.HMA, ov, pending, actions)
-		if (c.state.status == ModuleStatus.ACTIVE && ov.hmaSetup) {
-			Hint("Open HMA-OSS once to finish setup. Change any one setting there: it saves its settings file then. Until then only the DenyList is changed.")
-			ActionButton("Open HMA-OSS", actions.onOpenHma, Modifier.fillMaxWidth(), ActionStyle.Primary, AppIcons.OpenOut)
-		} else if (c.state.status == ModuleStatus.ACTIVE) {
-			ov.hmaNote?.let { Hint(it) }
-			EqualButtonRow(
-				{ m -> ActionButton("Choose apps", actions.onOpenApps, m, ActionStyle.Tonal, AppIcons.Hooks) },
-				{ m -> ActionButton("Open HMA-OSS", actions.onOpenHma, m, glyph = AppIcons.OpenOut) }
-			)
+private fun HiddenAppsCard(ov: HideOverview, selected: Boolean, actions: HideActions) {
+	SelectableCard(Modifier.fillMaxWidth(), selected, onClick = actions.onOpenApps) {
+		Row(
+			Modifier.fillMaxWidth().padding(Space.S5),
+			horizontalArrangement = Arrangement.spacedBy(Space.S4), verticalAlignment = Alignment.CenterVertically
+		) {
+			IconTile(AppIcons.Hooks, tone = TileTone.Primary, size = 52.dp)
+			Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.S1)) {
+				Text(
+					if (ov.hiddenCount > 0) "Hidden apps · ${ov.hiddenCount}" else "Hidden apps",
+					style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface
+				)
+				Hint(if (ov.hiddenCount > 0) "Choose which apps cannot see root" else "No app is hidden yet. Choose which apps cannot see root")
+				if (ov.unfinishedCount > 0) StatusPill(StatusKind.Warn, "${ov.unfinishedCount} to finish", compact = true)
+			}
+			Icon(AppIcons.ChevronRight, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
 		}
 	}
 }
 
+/** One protection layer: glyph, name, a short line, one status pill; what is needed goes below. */
 @Composable
-private fun DenyListCard(ov: HideOverview, actions: HideActions) {
-	val supported = ov.denyCount != null
-	val (kind, label) = when {
-		!supported -> StatusKind.Off to "Not supported"
-		ov.denyEnforced -> StatusKind.Ok to "Enforced"
-		else -> StatusKind.Warn to "Not enforced"
+private fun ProtectionRow(
+	glyph: ImageVector, tone: TileTone, title: String, kind: StatusKind, label: String, caption: String?,
+	needed: @Composable ColumnScope.() -> Unit = {}
+) {
+	Column(verticalArrangement = Arrangement.spacedBy(Space.S3)) {
+		Row(horizontalArrangement = Arrangement.spacedBy(Space.S4), verticalAlignment = Alignment.CenterVertically) {
+			IconTile(glyph, tone = tone, size = 40.dp)
+			Column(Modifier.weight(1f)) {
+				Text(title, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
+				if (caption != null) Hint(caption)
+			}
+			StatusPill(kind, label, compact = true)
+		}
+		needed()
 	}
-	SectionCard("Hide Magisk traces", trailing = { StatusPill(kind, label) }) {
-		Intro(AppIcons.Root, TileTone.Secondary, "Hide root from these apps")
-		NavRow("DenyList", actions.onOpenDenyList, glyph = AppIcons.Root, value = ov.denyCount?.let { if (it == 1) "1 app" else "$it apps" }, enabled = supported)
-		if (supported) {
-			Hint(
-				if (ov.denyEnforced) "Enforce is on. Keep Google Play services off the list: Play Integrity needs them."
-				else "Turn Enforce on: without it the DenyList hides nothing. Keep Google Play services off the list."
-			)
-			if (!ov.denyEnforced) ActionButton("Turn on Enforce", { actions.onEnforce(true) }, Modifier.fillMaxWidth(), ActionStyle.Primary, AppIcons.Check)
+}
+
+private fun caption(c: ModuleCard): String? = listOfNotNull(
+	versionLine(c),
+	c.state.note,
+	if (c.state.status == ModuleStatus.NEEDS_REBOOT) "Reboot to apply" else null,
+	if (c.state.disabled) "Turned off in Modules" else null
+).joinToString(" · ").ifEmpty { null }
+
+@Composable
+private fun Protection(ov: HideOverview, pending: PendingInstall?, actions: HideActions) {
+	SectionCard("Protection") {
+		ProtectionRow(
+			AppIcons.Modules, TileTone.Secondary, "Zygisk", if (ov.zygisk) StatusKind.Ok else StatusKind.Bad, if (ov.zygisk) "On" else "Off",
+			if (ov.zygisk) null else "Both modules need it. It lets modules run inside apps."
+		) {
+			if (!ov.zygisk) actions.onOpenEngines?.let { ActionButton("Open Engines", it, Modifier.fillMaxWidth(), ActionStyle.Tonal, AppIcons.OpenOut) }
+		}
+		val hma = ov.hma
+		val (hk, hl) = hma.state.status.pill()
+		ProtectionRow(AppIcons.Hooks, TileTone.Secondary, "Hide from app lists", hk, hl, caption(hma)) {
+			InstallActions(hma, HideCatalog.HMA, ov, pending, actions)
+			if (hma.state.status == ModuleStatus.ACTIVE) {
+				if (ov.hmaSetup) {
+					Hint("Open HMA-OSS once to finish setup. Change any one setting there: it saves its settings file then. Until then only the DenyList is changed.")
+					ActionButton("Open HMA-OSS", actions.onOpenHma, Modifier.fillMaxWidth(), ActionStyle.Tonal, AppIcons.OpenOut)
+				} else {
+					ov.hmaNote?.let { Hint(it) }
+				}
+			}
+		}
+		if (ov.denyCount != null) {
+			Column(verticalArrangement = Arrangement.spacedBy(Space.S2)) {
+				ToggleRow(
+					"Enforce DenyList", ov.denyEnforced, actions.onEnforce, glyph = AppIcons.Root,
+					caption = if (ov.denyCount == 1) "1 app on the DenyList" else "${ov.denyCount} apps on the DenyList"
+				)
+				if (!ov.denyEnforced) Hint("Turn it on, or the DenyList hides nothing. Keep Google Play services off the list.")
+			}
+		}
+		val pif = ov.pif
+		val (pk, pl) = pif.state.status.pill()
+		ProtectionRow(AppIcons.Check, TileTone.Secondary, "Play Integrity", pk, pl, caption(pif)) {
+			InstallActions(pif, HideCatalog.PIF, ov, pending, actions)
 		}
 	}
 }
 
-@Composable
-private fun IntegrityCard(ov: HideOverview, pending: PendingInstall?, actions: HideActions) {
-	val c = ov.pif
-	SectionCard("Play Integrity", trailing = { Pill(c.state.status) }) {
-		Intro(AppIcons.Check, TileTone.Tertiary, "Unlocked bootloader: basic verdict at best.")
-		versionLine(c)?.let { Hint(it) }
-		if (c.state.status == ModuleStatus.NEEDS_REBOOT) Banner("Reboot to apply", kind = BannerKind.Caution)
-		if (c.state.disabled) Hint("Turned off in Modules")
-		InstallActions(c, HideCatalog.PIF, ov, pending, actions)
-		if (c.state.status == ModuleStatus.ACTIVE && c.state.entry.updater != null) {
-			Hint("A fingerprint tells Play Services which device you have. Make a fresh one now and then.")
-			ActionButton("Refresh fingerprint", actions.onRefreshFingerprint, Modifier.fillMaxWidth(), ActionStyle.Tonal, AppIcons.Refresh, enabled = ov.canRefreshFingerprint)
-		}
-	}
-}
-
-/** The Hide root overview: three cards (each one status, one action), then the two lists. */
+/** The Hide root overview: Hidden apps first, then what protects, then the quiet extras. */
 @Composable
 fun HideOverviewScreen(state: HideState, actions: HideActions, modifier: Modifier = Modifier, onBack: (() -> Unit)? = null) {
 	Column(modifier.fillMaxSize().contentWidth()) {
 		Column(Modifier.padding(horizontal = Space.S4).padding(top = Space.S4)) {
 			ScreenHeader(
 				"Hide root", onBack = onBack, subtitle = "Keep apps that dislike root from seeing it",
-				actions = { HeaderAction(AppIcons.Refresh, "Check for updates", actions.onRefresh) }
+				actions = { HeaderAction(AppIcons.Refresh, "Refresh", actions.onRefresh) }
 			)
 		}
 		LoadableContent(state.overview, Modifier.weight(1f), loadingLabel = "Reading the device", onRetry = actions.onRefresh) { ov, _ ->
@@ -218,18 +239,19 @@ fun HideOverviewScreen(state: HideState, actions: HideActions, modifier: Modifie
 				verticalArrangement = Arrangement.spacedBy(Space.S4)
 			) {
 				state.message?.let { Banner(it, kind = BannerKind.Caution, actionLabel = "Dismiss", onAction = actions.onDismissMessage) }
-				if (!ov.zygisk && ov.canSetZygisk) {
-					Banner(
-						"Zygisk is off. Both modules need it. Zygisk lets modules run inside apps. Reboot to apply.",
-						kind = BannerKind.Caution, actionLabel = "Turn on", onAction = actions.onZygisk
-					)
-				}
-				HmaCard(ov, state.pending, actions)
-				DenyListCard(ov, actions)
-				IntegrityCard(ov, state.pending, actions)
+				HiddenAppsCard(ov, selected = state.page == HidePage.APPS, actions)
+				Protection(ov, state.pending, actions)
 				SectionCard {
-					NavRow("Hidden apps", actions.onOpenApps, glyph = AppIcons.Hooks, caption = "Hide root from this app: one switch per app")
 					NavRow("Check an app", actions.onOpenCheck, glyph = AppIcons.Check, caption = "What an app could still see")
+					if (ov.denyCount != null) {
+						NavRow("Advanced: DenyList processes", actions.onOpenDenyList, glyph = AppIcons.Root, caption = "Pick single processes of an app")
+					}
+					if (ov.hma.state.status == ModuleStatus.ACTIVE && !ov.hmaSetup) {
+						NavRow("Open HMA-OSS", actions.onOpenHma, glyph = AppIcons.OpenOut, caption = "Its own settings and logs")
+					}
+					if (ov.pif.state.status == ModuleStatus.ACTIVE && ov.pif.state.entry.updater != null && ov.canRefreshFingerprint) {
+						NavRow("Refresh fingerprint", actions.onRefreshFingerprint, glyph = AppIcons.Refresh, caption = "A fresh device fingerprint for Play Services")
+					}
 				}
 			}
 		}
@@ -247,28 +269,45 @@ fun HiddenAppsScreen(state: Loadable<HideApps>, actions: HideActions, modifier: 
 			LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(Space.S4), verticalArrangement = Arrangement.spacedBy(Space.S3)) {
 				if (!s.layers.any) item { Banner("Neither the DenyList nor HMA-OSS can be changed right now.", kind = BannerKind.Blocked) }
 				if (s.layers.denyList && !s.denyEnforced) {
-					item { Banner("Enforce is off, so the DenyList hides nothing yet. Turn it on in Hide root.", kind = BannerKind.Caution) }
+					item {
+						Banner(
+							"Enforce is off, so the DenyList hides nothing yet.", kind = BannerKind.Caution,
+							actionLabel = "Turn on", onAction = { actions.onEnforce(true) }
+						)
+					}
 				}
-				s.layers.appListNote?.let { item { Banner("$it. Only the DenyList is changed.", kind = BannerKind.Info) } }
+				s.layers.appListNote?.let { note ->
+					item {
+						if (s.layers.appListSetup) Banner("$note. Only the DenyList is changed.", kind = BannerKind.Info, actionLabel = "Open HMA-OSS", onAction = actions.onOpenHma)
+						else Banner("$note. Only the DenyList is changed.", kind = BannerKind.Info)
+					}
+				}
 				if (s.layers.appList) {
 					item { Hint("HMA-OSS picks up changes by itself. If a change does not show, long-press its status card in HMA-OSS, or reboot.") }
 				}
 				if (s.rows.isEmpty()) item { EmptyState("No apps found", icon = AppIcons.Discover) }
 				items(s.rows, key = { it.app.packageName }) { row ->
-					val note = when {
-						row.holdsRoot && !row.hidden -> "Has root access"
-						row.partial && !row.denyListed && !row.denyPartial -> "Only in HMA-OSS"
-						row.partial -> "Only in the DenyList"
-						else -> null
-					}
+					val gap = row.gap
 					SelectableCard(Modifier.fillMaxWidth()) {
-						ToggleRow(
-							row.app.label, row.hidden, { actions.onHidden(row.app, it) },
-							glyph = AppIcons.Hooks,
-							caption = listOfNotNull(row.app.packageName, note).joinToString(" · "),
-							enabled = row.layers.any && (row.hidden || !row.holdsRoot),
-							modifier = Modifier.padding(horizontal = Space.S4)
-						)
+						Column {
+							ToggleRow(
+								row.app.label, row.any, { actions.onHidden(row.app, it) },
+								glyph = AppIcons.Hooks,
+								caption = listOfNotNull(row.app.packageName, if (row.holdsRoot && !row.any) "Has root access" else null).joinToString(" · "),
+								enabled = row.layers.any && (row.any || !row.holdsRoot),
+								modifier = Modifier.padding(horizontal = Space.S4)
+							)
+							if (gap != null) {
+								Row(
+									Modifier.fillMaxWidth().padding(start = Space.S4, end = Space.S4, bottom = Space.S3),
+									horizontalArrangement = Arrangement.spacedBy(Space.S3), verticalAlignment = Alignment.CenterVertically
+								) {
+									StatusPill(StatusKind.Warn, gap.note, Modifier.weight(1f, fill = false), compact = true)
+									Spacer(Modifier.weight(1f))
+									if (!row.holdsRoot) ActionButton("Hide fully", { actions.onHidden(row.app, true) }, style = ActionStyle.Tonal, glyph = AppIcons.Check, height = 40.dp)
+								}
+							}
+						}
 					}
 				}
 			}
@@ -319,6 +358,7 @@ fun CheckAppScreen(state: CheckState, actions: HideActions, modifier: Modifier =
 						if (n == 0) "Nothing found that it could still see." else if (n == 1) "1 thing it could still see." else "$n things it could still see.",
 						kind = if (n == 0) BannerKind.Info else BannerKind.Caution
 					)
+					if (n > 0) ActionButton("Open Hidden apps", actions.onOpenApps, Modifier.fillMaxWidth(), ActionStyle.Tonal, AppIcons.Hooks)
 					SectionCard {
 						findings.forEach { f ->
 							Column(verticalArrangement = Arrangement.spacedBy(Space.S1)) {

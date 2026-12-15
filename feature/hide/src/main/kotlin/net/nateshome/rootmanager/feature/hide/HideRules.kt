@@ -13,6 +13,14 @@ import net.nateshome.rootmanager.core.engine.supports
 import net.nateshome.rootmanager.core.shell.Quote
 import net.nateshome.rootmanager.core.shell.RootShell
 
+/** What is missing when an app is hidden in one place or in some processes only. */
+enum class HideGap(val note: String) {
+	APP_LIST_ONLY("App list only"),
+	TRACES_ONLY("Magisk traces only"),
+	SOME_PROCESSES("Some processes only"),
+	ROOT_TOOLS("Root tools not hidden")
+}
+
 /** An app and where it is hidden. */
 data class HideRow(
 	val app: AppInfo,
@@ -25,17 +33,29 @@ data class HideRow(
 	val holdsRoot: Boolean,
 	val layers: Layers
 ) {
-	private val deny get() = if (layers.denyList) denyListed else true
-	private val appList get() = if (layers.appList) hma != HmaRule.NONE else true
+	private val denyOk get() = if (layers.denyList) denyListed else true
+	private val appListOk get() = if (layers.appList) hma == HmaRule.HIDDEN || hma == HmaRule.CUSTOM else true
+
+	/** Hidden in at least one place. */
 	val any: Boolean get() = (layers.denyList && (denyListed || denyPartial)) || (layers.appList && hma != HmaRule.NONE)
-	val hidden: Boolean get() = layers.any && deny && appList
+
+	/** Hidden everywhere this device can: every DenyList process, and the root tools in HMA-OSS. */
+	val hidden: Boolean get() = layers.any && denyOk && appListOk
 
 	/** Hidden in one place, or in some processes, only. */
 	val partial: Boolean get() = any && !hidden
+
+	val gap: HideGap? get() = when {
+		!partial -> null
+		layers.denyList && !denyListed && denyPartial -> HideGap.SOME_PROCESSES
+		layers.denyList && !denyListed -> HideGap.APP_LIST_ONLY
+		layers.appList && hma == HmaRule.NONE -> HideGap.TRACES_ONLY
+		else -> HideGap.ROOT_TOOLS
+	}
 }
 
 /** Which kinds of hiding work on this device right now. */
-data class Layers(val denyList: Boolean, val appList: Boolean, val appListNote: String?) {
+data class Layers(val denyList: Boolean, val appList: Boolean, val appListNote: String?, val appListSetup: Boolean = false) {
 	val any: Boolean get() = denyList || appList
 }
 
@@ -120,7 +140,7 @@ internal class HideRules(
 		val access = hmaAccess()
 		val grants = grantHolders()
 		val root = (access as? HmaAccess.Open)?.snapshot?.root
-		val layers = Layers(denyList = deny != null, appList = root != null, appListNote = (access as? HmaAccess.Closed)?.reason)
+		val layers = Layers(denyList = deny != null, appList = root != null, appListNote = (access as? HmaAccess.Closed)?.reason, appListSetup = (access as? HmaAccess.Closed)?.needsSetup == true)
 		val rows = all.asSequence()
 			.filter { !it.isSystem && !it.isCore && it.packageName != ownPackage && it.packageName !in ProtectedPackages && Quote.isValidPackageName(it.packageName) }
 			.map { app ->
@@ -167,8 +187,9 @@ internal class HideRules(
 			is HmaAccess.Open -> {
 				val root = access.snapshot.root
 				val next = if (on) HmaConfig.addApp(root, pkg, rootTools()) else HmaConfig.removeApp(root, pkg)
+				val own = HmaConfig.rule(root, pkg).let { it == HmaRule.CUSTOM || it == HmaRule.SCOPED }
 				when {
-					next == null -> notes += "${app.label} has its own rule in HMA-OSS. Change it there"
+					next == null || (!on && next == root && own) -> notes += "${app.label} has its own rule in HMA-OSS. Change it there"
 					next == root -> {}
 					else -> {
 						val r = store.write(access.snapshot, next)

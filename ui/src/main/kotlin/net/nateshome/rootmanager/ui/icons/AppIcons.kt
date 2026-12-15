@@ -10,7 +10,9 @@ import androidx.compose.ui.unit.dp
 
 /**
  * The icon set: 24x24 line glyphs, 2 wide, round caps. Built from circles, bars
- * and chevrons only, so the family stays quiet. Tint at the call site.
+ * and chevrons only, so the family stays quiet. Tint at the call site. One glyph per concept: never
+ * borrow another concept's glyph (Xposed, Engines, HideRoot, Apps, Sources, Updates, Refresh, AddApp,
+ * Diagnostics each have their own).
  */
 object AppIcons {
 	private fun glyph(name: String, vararg paths: String): ImageVector =
@@ -31,7 +33,24 @@ object AppIcons {
 	val Home by lazy { glyph("Home", "M4 11L12 4L20 11V19a1 1 0 0 1 -1 1H5a1 1 0 0 1 -1 -1Z", "M10 20v-5h4v5") }
 	val Modules by lazy { glyph("Modules", "M5 4h4a1 1 0 0 1 1 1v4a1 1 0 0 1 -1 1H5a1 1 0 0 1 -1 -1V5a1 1 0 0 1 1 -1Z", "M15 4h4a1 1 0 0 1 1 1v4a1 1 0 0 1 -1 1h-4a1 1 0 0 1 -1 -1V5a1 1 0 0 1 1 -1Z", "M5 14h4a1 1 0 0 1 1 1v4a1 1 0 0 1 -1 1H5a1 1 0 0 1 -1 -1v-4a1 1 0 0 1 1 -1Z", "M15 14h4a1 1 0 0 1 1 1v4a1 1 0 0 1 -1 1h-4a1 1 0 0 1 -1 -1v-4a1 1 0 0 1 1 -1Z") }
 	val Root by lazy { glyph("Root", "M5 7l5 5l-5 5", "M12 18h7") }
-	val Hooks by lazy { glyph("Hooks", "M9 7a5 5 0 1 0 0 10a5 5 0 1 0 0 -10Z", "M15 7a5 5 0 1 0 0 10a5 5 0 1 0 0 -10Z") }
+	/** Xposed (Vector): two linked rings. Means Xposed and nothing else. */
+	val Xposed by lazy { glyph("Xposed", "M9 7a5 5 0 1 0 0 10a5 5 0 1 0 0 -10Z", "M15 7a5 5 0 1 0 0 10a5 5 0 1 0 0 -10Z") }
+	@Deprecated("Hooks meant five things. Use Xposed, Engines, HideRoot or Apps by concept.", ReplaceWith("AppIcons.Xposed"))
+	val Hooks: ImageVector get() = Xposed
+	/** An engine (Magisk, Vector): a chip with pins. */
+	val Engines by lazy { glyph("Engines", "M8 6h8a2 2 0 0 1 2 2v8a2 2 0 0 1 -2 2H8a2 2 0 0 1 -2 -2V8a2 2 0 0 1 2 -2Z", "M10 3v3", "M14 3v3", "M10 18v3", "M14 18v3", "M3 10h3", "M3 14h3", "M18 10h3", "M18 14h3") }
+	/** Hide root: a crossed-out eye. */
+	val HideRoot by lazy { glyph("HideRoot", "M3 12s3.5 -6 9 -6s9 6 9 6s-3.5 6 -9 6s-9 -6 -9 -6Z", "M12 9.5a2.5 2.5 0 1 0 0 5a2.5 2.5 0 1 0 0 -5Z", "M4 4l16 16") }
+	/** Apps (a module's scope, chosen apps): four dots. Modules keeps the four squares. */
+	val Apps by lazy { glyph("Apps", "M7 4.5a2.5 2.5 0 1 0 0 5a2.5 2.5 0 1 0 0 -5Z", "M17 4.5a2.5 2.5 0 1 0 0 5a2.5 2.5 0 1 0 0 -5Z", "M7 14.5a2.5 2.5 0 1 0 0 5a2.5 2.5 0 1 0 0 -5Z", "M17 14.5a2.5 2.5 0 1 0 0 5a2.5 2.5 0 1 0 0 -5Z") }
+	/** Sources (repositories): a database cylinder. */
+	val Sources by lazy { glyph("Sources", "M5 6c0 -1.7 3.1 -3 7 -3s7 1.3 7 3s-3.1 3 -7 3s-7 -1.3 -7 -3Z", "M5 6v6c0 1.7 3.1 3 7 3s7 -1.3 7 -3V6", "M5 12v6c0 1.7 3.1 3 7 3s7 -1.3 7 -3v-6") }
+	/** Updates: an up arrow in a circle. */
+	val Updates by lazy { glyph("Updates", CIRCLE, "M12 16V8", "M8.5 11.5L12 8l3.5 3.5") }
+	/** Add an app to Root: an app tile with a plus. A bare Plus stays for generic adds. */
+	val AddApp by lazy { glyph("AddApp", "M5 4h14a1 1 0 0 1 1 1v14a1 1 0 0 1 -1 1H5a1 1 0 0 1 -1 -1V5a1 1 0 0 1 1 -1Z", "M12 8.5v7", "M8.5 12h7") }
+	/** Diagnostics (setup checks, audit): a pulse line. */
+	val Diagnostics by lazy { glyph("Diagnostics", "M3 12h4l3 -7l4 14l3 -7h4") }
 	val Discover by lazy { glyph("Discover", "M11 4a7 7 0 1 0 0 14a7 7 0 1 0 0 -14Z", "M16 16l4.5 4.5") }
 	val Settings by lazy { glyph("Settings", "M4 7h9", "M17 7h3", "M4 17h3", "M11 17h9", "M15 4v6", "M9 14v6") }
 	val Computer by lazy { glyph("Computer", "M4 5h16a1 1 0 0 1 1 1v9a1 1 0 0 1 -1 1H4a1 1 0 0 1 -1 -1V6a1 1 0 0 1 1 -1Z", "M12 16v4", "M8 20h8") }

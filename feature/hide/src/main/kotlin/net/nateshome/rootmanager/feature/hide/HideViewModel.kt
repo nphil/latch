@@ -20,7 +20,6 @@ import net.nateshome.rootmanager.core.Outcome
 import net.nateshome.rootmanager.core.apps.AppInfo
 import net.nateshome.rootmanager.core.data.AuditEntry
 import net.nateshome.rootmanager.core.engine.Capability
-import net.nateshome.rootmanager.core.engine.SettingKey
 import net.nateshome.rootmanager.core.engine.Update
 import net.nateshome.rootmanager.core.engine.supports
 import net.nateshome.rootmanager.core.shell.Quote
@@ -43,11 +42,13 @@ data class HideOverview(
 	val zygisk: Boolean,
 	val canInstall: Boolean,
 	val canRefreshFingerprint: Boolean,
-	val canSetZygisk: Boolean,
 	val hmaEditable: Boolean,
 	val hmaNote: String?,
 	/** HMA-OSS runs but has not saved settings yet: the one next step is to open it. */
-	val hmaSetup: Boolean = false
+	val hmaSetup: Boolean = false,
+	/** Apps hidden in at least one place, and those of them that are not hidden everywhere yet. */
+	val hiddenCount: Int = 0,
+	val unfinishedCount: Int = 0
 )
 
 /** An install waiting for the user's yes. */
@@ -96,6 +97,11 @@ class HideViewModel(
 	private fun say(text: String) = _state.update { it.copy(message = text) }
 	fun consumeMessage() = _state.update { it.copy(message = null) }
 
+	/** Reads the device again without asking for new releases: on coming back to the screen or from another app. */
+	fun reload() {
+		scope.launch { loadOverview() }
+	}
+
 	fun refresh() {
 		scope.launch {
 			try {
@@ -121,18 +127,22 @@ class HideViewModel(
 		val deny = if (engine.supports(Capability.DENYLIST)) (engine.denyList() as? Outcome.Ok)?.value?.map { it.packageName }?.toSet()?.size else null
 		val status = (engine.status() as? Outcome.Ok)?.value
 		val access = rules.hmaAccess()
+		// Read live every time: HMA-OSS and the DenyList can both be changed outside this app.
+		val apps = rules.apps()
 		_state.update {
 			it.copy(
+				apps = Loadable.Ready(apps),
 				overview = Loadable.Ready(
 					HideOverview(
 						hma = card(HideCatalog.HMA), pif = card(HideCatalog.PIF),
 						denyCount = deny, denyEnforced = status?.denylistEnforced ?: false, zygisk = status?.zygisk ?: false,
 						canInstall = engine.supports(Capability.MODULE_INSTALL),
 						canRefreshFingerprint = engine.supports(Capability.MODULE_ACTION),
-						canSetZygisk = engine.supports(Capability.ZYGISK),
 						hmaEditable = access is HmaAccess.Open,
 						hmaNote = (access as? HmaAccess.Closed)?.reason,
-						hmaSetup = (access as? HmaAccess.Closed)?.needsSetup == true
+						hmaSetup = (access as? HmaAccess.Closed)?.needsSetup == true,
+						hiddenCount = apps.rows.count { r -> r.any },
+						unfinishedCount = apps.rows.count { r -> r.partial }
 					)
 				)
 			)
@@ -184,8 +194,6 @@ class HideViewModel(
 	// --- DenyList and Zygisk switches.
 
 	fun setEnforce(on: Boolean) = write(Capability.DENYLIST, "enforce", if (on) "on" else "off") { env.engine.setDenylistEnforced(on) }
-
-	fun turnZygiskOn() = write(Capability.ZYGISK, "zygisk", "on") { env.engine.setSetting(SettingKey.ZYGISK, 1) }
 
 	private fun write(needs: Capability, action: String, target: String, call: suspend () -> Outcome<*>) {
 		scope.launch {

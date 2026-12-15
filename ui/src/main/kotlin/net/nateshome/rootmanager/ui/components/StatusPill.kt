@@ -46,7 +46,8 @@ fun StatusKind.ink(): Color = MaterialTheme.status.ink(this)
 
 /**
  * Glyph, then a short word, on a soft tint of the status colour (18%). Grows with its text (never a fixed
- * height). Pass [glyph] for a more specific symbol, [labelVisible] = false for a glyph-only pill; [description]
+ * height). Pass [glyph] for a more specific symbol, [labelVisible] = false for a glyph-only pill (it shows its word anyway while
+ * [LocalShowLabels] is on, which is the default); [description]
  * is what a screen reader says (defaults to the label). [compact] is the 24 dp pill that sits inside a row.
  */
 @Composable
@@ -61,25 +62,30 @@ fun StatusPill(
 ) {
 	val ink = kind.ink()
 	val soft = ink.soft()
-	Row(
-		modifier
-			.heightIn(min = if (compact) 24.dp else Tokens.ChipHeight)
-			.background(ink.copy(alpha = SOFT_TINT), Tokens.ChipShape)
-			.padding(horizontal = if (labelVisible) Space.S3 else Space.S2, vertical = Space.S1)
-			.semantics(mergeDescendants = true) {
-				contentDescription = description
-			},
-		verticalAlignment = Alignment.CenterVertically
-	) {
-		Icon(glyph, contentDescription = null, Modifier.size(if (compact) 16.dp else 18.dp), tint = soft)
-		if (labelVisible) {
-			Text(
-				label,
-				Modifier.padding(start = Space.S1),
-				style = if (compact) MaterialTheme.typography.labelMedium else MaterialTheme.typography.labelLarge,
-				color = soft,
-				maxLines = 1
-			)
+	// With labels on, a glyph-only pill still says its word; with them off it is the glyph, named by a tooltip.
+	val labelVisible = labelVisible || LocalShowLabels.current
+	val pill: @Composable () -> Unit = {
+		Row(
+			modifier
+				.heightIn(min = if (compact) 24.dp else Tokens.ChipHeight)
+				.background(ink.copy(alpha = SOFT_TINT), Tokens.ChipShape)
+				.padding(horizontal = if (labelVisible) Space.S3 else Space.S2, vertical = Space.S1)
+				.semantics(mergeDescendants = true) {
+					contentDescription = description
+				},
+			verticalAlignment = Alignment.CenterVertically
+		) {
+			Icon(glyph, contentDescription = null, Modifier.size(if (compact) 16.dp else 18.dp), tint = soft)
+			if (labelVisible) {
+				Text(
+					label,
+					Modifier.padding(start = Space.S1),
+					style = if (compact) MaterialTheme.typography.labelMedium else MaterialTheme.typography.labelLarge,
+					color = soft,
+					maxLines = 1
+				)
+			}
 		}
 	}
+	if (labelVisible) pill() else LabelTip(description, content = pill)
 }

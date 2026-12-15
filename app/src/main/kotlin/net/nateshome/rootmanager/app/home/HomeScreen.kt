@@ -69,7 +69,6 @@ data class HomeActions(
 	val onOpenModules: () -> Unit = {},
 	val onOpenUpdates: () -> Unit = {},
 	val onOpenRoot: () -> Unit = {},
-	val onOpenHide: () -> Unit = {},
 	val onOpenSetup: () -> Unit = {},
 	val onReboot: (RebootTarget) -> Unit = {},
 	val onRefresh: () -> Unit = {},
@@ -205,7 +204,7 @@ private fun StatusRow(data: HomeData, actions: HomeActions, wide: Boolean) {
 	val colors = MaterialTheme.colorScheme
 	val engineName = data.engineName
 	val root: EnginePill = when {
-		!data.rootGranted -> EnginePill("No root access", StatusKind.Bad, AppIcons.Close, "Root: no access", actions.onOpenSetup)
+		!data.rootGranted -> EnginePill("No root access", StatusKind.Bad, AppIcons.Close, "Root: no access", actions.onOpenEngines)
 		!data.engine.installed -> EnginePill("Install $engineName", StatusKind.Off, AppIcons.Download, "Root: not installed", actions.onOpenEngines)
 		else -> EnginePill("$engineName ${data.engine.version}", StatusKind.Ok, AppIcons.Check, "Root: active", actions.onOpenEngines)
 	}
@@ -218,12 +217,12 @@ private fun StatusRow(data: HomeData, actions: HomeActions, wide: Boolean) {
 	if (wide) {
 		Row(horizontalArrangement = Arrangement.spacedBy(Space.S3)) {
 			Pill(root, AppIcons.Root, colors.primaryContainer, Modifier.weight(1f))
-			Pill(xposed, AppIcons.Hooks, colors.tertiaryContainer, Modifier.weight(1f))
+			Pill(xposed, AppIcons.Xposed, colors.tertiaryContainer, Modifier.weight(1f))
 		}
 	} else {
 		Column(verticalArrangement = Arrangement.spacedBy(Space.S3)) {
 			Pill(root, AppIcons.Root, colors.primaryContainer, Modifier)
-			Pill(xposed, AppIcons.Hooks, colors.tertiaryContainer, Modifier)
+			Pill(xposed, AppIcons.Xposed, colors.tertiaryContainer, Modifier)
 		}
 	}
 }
@@ -363,7 +362,6 @@ private fun RootAccessTile(data: HomeData, actions: HomeActions, modifier: Modif
 				Count(AppIcons.Close, "${counts.denied} denied", StatusKind.Bad)
 			}
 		}
-		ActionButton("Hide root", actions.onOpenHide, style = ActionStyle.Tonal, glyph = AppIcons.Hooks)
 	}
 }
 

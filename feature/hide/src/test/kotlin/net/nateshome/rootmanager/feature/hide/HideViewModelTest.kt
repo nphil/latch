@@ -3,6 +3,7 @@ package net.nateshome.rootmanager.feature.hide
 import kotlinx.coroutines.Dispatchers
 import net.nateshome.rootmanager.core.data.AuditLog
 import net.nateshome.rootmanager.core.engine.Capability
+import net.nateshome.rootmanager.core.engine.DenyEntry
 import net.nateshome.rootmanager.core.fake.FakeEngine
 import net.nateshome.rootmanager.core.fake.FakeInstalledApps
 import net.nateshome.rootmanager.core.apps.AppInfo
@@ -172,6 +173,24 @@ class HideViewModelTest {
 		vm.settle()
 		assertTrue((vm.state.value.apps as Loadable.Ready).value.rows.single().hidden)
 		assertEquals(1, vm.overview().denyCount)
+	}
+
+	@Test fun `coming back reads the DenyList and HMA-OSS again, counting an app hidden in either`() = blocking {
+		val d = DeviceDir(tmp.newFolder()); d.module("hma_oss_zygisk", "oss-179"); d.hma(resourceText("hma-config-default.json").trim(), 1)
+		val engine = FakeEngine(denyList = emptyList())
+		val (vm, _) = vm(d, engine)
+		vm.settle()
+		assertEquals(0, vm.overview().hiddenCount)
+		engine.addDeny(DenyEntry("com.example.mail", "com.example.mail"))
+		vm.reload()
+		vm.settle()
+		assertEquals(1, vm.overview().hiddenCount)
+		assertEquals(1, vm.overview().unfinishedCount)
+		val row = (vm.state.value.apps as Loadable.Ready).value.rows.single()
+		assertEquals(HideGap.TRACES_ONLY, row.gap)
+		vm.setHidden(row.app, true)
+		vm.settle()
+		assertEquals(0, vm.overview().unfinishedCount)
 	}
 
 	@Test fun `checking an app produces findings and Back returns to the list`() = blocking {

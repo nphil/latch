@@ -61,7 +61,8 @@ interface ImageExporter {
  * before a boot image write. [health] reads the framework's SELinux and dex wrapper state
  * (`ShellHealthProbe(shell)::read`); null leaves those rows out. [exporter] saves a patched image
  * for the user; without it patching a file is not offered. [pending] remembers installs that wait for a
- * reboot, so the card and Home stop offering the update that was just installed.
+ * reboot, so the card and Home stop offering the update that was just installed. [onOpenSettings] and [onOpenLogs]
+ * open an engine's own settings and logs pages (argument: the engine's id); a null one hides that row on every card.
  */
 class EnginesEnvironment(
 	val engine: RootEngine,
@@ -74,5 +75,7 @@ class EnginesEnvironment(
 	val health: suspend () -> FrameworkHealth? = { null },
 	val exporter: ImageExporter? = null,
 	val pending: PendingInstalls = PendingInstalls(),
-	val clockMillis: () -> Long = System::currentTimeMillis
+	val clockMillis: () -> Long = System::currentTimeMillis,
+	val onOpenSettings: ((engineId: String) -> Unit)? = null,
+	val onOpenLogs: ((engineId: String) -> Unit)? = null
 )

@@ -195,7 +195,7 @@ fun ConsoleScreen(
 			EqualButtonRow(
 				*buildList<@Composable (Modifier) -> Unit> {
 					add { m -> ActionButton("Save log", onSaveLog, m, glyph = AppIcons.Download) }
-										if (finished) add { m -> ActionButton("Close", leave, m, glyph = AppIcons.Check) }
+										if (finished) add { m -> ActionButton("Done", leave, m, glyph = AppIcons.Check) }
 				}.toTypedArray()
 			)
 		}

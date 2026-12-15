@@ -37,7 +37,6 @@ data class SettingsData(
 	val hostsCreated: Boolean = false
 ) {
 	val zygisk: Boolean get() = (values[SettingKey.ZYGISK] ?: if (status.zygisk) 1 else 0) != 0
-	val denylistEnforced: Boolean get() = status.denylistEnforced
 	val rootAccess: RootAccess get() = RootAccess.entries.firstOrNull { it.raw == (values[SettingKey.ROOT_ACCESS] ?: 3) } ?: RootAccess.APPS_AND_ADB
 	val multiuser: MultiuserMode get() = MultiuserMode.entries.firstOrNull { it.raw == (values[SettingKey.MULTIUSER_MODE] ?: 0) } ?: MultiuserMode.OWNER_ONLY
 	val mountNamespace: MountNamespace get() = MountNamespace.entries.firstOrNull { it.raw == (values[SettingKey.MOUNT_NAMESPACE] ?: 1) } ?: MountNamespace.REQUESTER
@@ -88,12 +87,6 @@ class SettingsViewModel(
 	fun setMountNamespace(mode: MountNamespace) = set(SettingKey.MOUNT_NAMESPACE, mode.raw, "mount namespace ${mode.name.lowercase()}")
 	fun setRestrictNew(on: Boolean) = set(SettingKey.SU_RESTRICT, if (on) 1 else 0, if (on) "restrict new on" else "restrict new off")
 	fun setSuNotification(mode: SuNotification) = set(SettingKey.SU_NOTIFICATION, mode.raw, "su notification ${mode.name.lowercase()}")
-
-	fun setDenylistEnforced(on: Boolean) {
-		scope.launch {
-			if (write(Capability.DENYLIST, if (on) "denylist enforce on" else "denylist enforce off", "denylist") { engine.setDenylistEnforced(on) }) refresh()
-		}
-	}
 
 	fun createHosts() {
 		scope.launch {

@@ -22,12 +22,7 @@ object EnginesDestinations {
 	const val ID = "engines"
 
 	@Composable
-	fun Content(
-		env: EnginesEnvironment,
-		modifier: Modifier = Modifier,
-		onOpenXposedLogs: (() -> Unit)? = null,
-		onOpenXposedSettings: (() -> Unit)? = null
-	) {
+	fun Content(env: EnginesEnvironment, modifier: Modifier = Modifier) {
 		val vm = viewModel<EnginesViewModel>(key = "rm-engines", factory = EnginesViewModel.factory(env))
 		val state by vm.state.collectAsState()
 		// Back is swallowed while a flow runs, and steps back through the pages otherwise.
@@ -55,8 +50,8 @@ object EnginesDestinations {
 					onManage = { vm.openPackage(it.id, update = false) },
 					onRefresh = vm::refresh,
 					onReboot = { vm.reboot(soft = false) },
-					onOpenFrameworkLogs = onOpenXposedLogs,
-					onOpenFrameworkSettings = onOpenXposedSettings
+					onOpenSettings = env.onOpenSettings?.let { open -> { card: PluginCard -> open(card.id) } },
+					onOpenLogs = env.onOpenLogs?.let { open -> { card: PluginCard -> open(card.id) } }
 				)
 			)
 			is Page.Package -> PackageScreen(

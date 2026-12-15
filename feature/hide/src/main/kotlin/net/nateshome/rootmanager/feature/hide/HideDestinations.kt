@@ -9,6 +9,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -32,6 +34,8 @@ object HideDestinations {
 		val vm = viewModel<HideViewModel>(key = "rm-hide", factory = HideViewModel.factory(env))
 		val state by vm.state.collectAsState()
 		BackHandler(enabled = state.page != HidePage.OVERVIEW) { vm.back() }
+		// HMA-OSS, the DenyList and the modules change outside this app: read them again on every return.
+		LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { vm.reload() }
 		HideContent(
 			state, modifier,
 			HideActions(
@@ -40,7 +44,7 @@ object HideDestinations {
 				onCancelInstall = vm::cancelInstall,
 				onConfirmInstall = vm::confirmInstall,
 				onEnforce = vm::setEnforce,
-				onZygisk = vm::turnZygiskOn,
+				onOpenEngines = env.onOpenEngines,
 				onOpenDenyList = env.onOpenDenyList,
 				onOpenApps = { vm.open(HidePage.APPS) },
 				onOpenCheck = { vm.open(HidePage.CHECK) },

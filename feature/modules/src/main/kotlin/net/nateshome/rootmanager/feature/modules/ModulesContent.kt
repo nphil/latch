@@ -47,7 +47,7 @@ import androidx.compose.material3.adaptive.layout.AnimatedPane
 import androidx.compose.material3.adaptive.layout.ListDetailPaneScaffoldRole
 import androidx.compose.material3.adaptive.layout.PaneAdaptedValue
 import androidx.compose.material3.adaptive.layout.ThreePaneScaffoldDestinationItem
-import androidx.compose.material3.adaptive.navigation.NavigableListDetailPaneScaffold
+import net.nateshome.rootmanager.ui.components.ResizableListDetailScaffold
 import androidx.compose.material3.adaptive.navigation.rememberListDetailPaneScaffoldNavigator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -79,6 +79,7 @@ import net.nateshome.rootmanager.ui.components.BannerKind
 import net.nateshome.rootmanager.ui.components.ChipOption
 import net.nateshome.rootmanager.ui.components.EqualButtonRow
 import net.nateshome.rootmanager.ui.components.FilterChipRow
+import net.nateshome.rootmanager.ui.components.LabelTip
 import net.nateshome.rootmanager.ui.components.ScreenHeader
 import net.nateshome.rootmanager.ui.components.ToggleRow
 import net.nateshome.rootmanager.ui.components.SectionCard
@@ -98,10 +99,8 @@ data class ModulesActions(
 	val onUpdate: (ModuleItem) -> Unit = {},
 	val onOpenWebUi: (ModuleItem) -> Unit = {},
 	val onOpenScope: (ModuleItem) -> Unit = {},
-	val onInstallFromFile: () -> Unit = {},
 	/** One "Try again" for every failed install in the console. */
 	val onRetry: () -> Unit = {},
-	val onBrowse: () -> Unit = {},
 	val onRefresh: () -> Unit = {},
 	val onReboot: () -> Unit = {},
 	val onDismissMessage: () -> Unit = {},
@@ -126,13 +125,13 @@ data class ModulesActions(
 private fun ModuleFilter.glyph(): ImageVector = when (this) {
 	ModuleFilter.ALL -> AppIcons.Modules
 	ModuleFilter.ROOT -> AppIcons.Root
-	ModuleFilter.XPOSED -> AppIcons.Hooks
+	ModuleFilter.XPOSED -> AppIcons.Xposed
 	ModuleFilter.UPDATES -> AppIcons.Download
 	ModuleFilter.DISABLED -> AppIcons.Dash
 }
 
 private fun ModuleItem.badges(): List<RowBadge> = buildList {
-	if (kind == ModuleKind.XPOSED) add(RowBadge(StatusKind.Info, "Xposed", AppIcons.Hooks, glyphOnly = true))
+	if (kind == ModuleKind.XPOSED) add(RowBadge(StatusKind.Info, "Xposed", AppIcons.Xposed, glyphOnly = true))
 	if (pendingRemove) add(RowBadge(StatusKind.Bad, "Removed at next boot", AppIcons.Trash, glyphOnly = true))
 	else if (pendingUpdate) add(RowBadge(StatusKind.Warn, "Reboot to apply", AppIcons.Power, glyphOnly = true))
 	if (update != null) add(RowBadge(StatusKind.Info, "Update to ${shortVersion(update.latest)}", AppIcons.Download, glyphOnly = true))
@@ -164,7 +163,7 @@ fun ModulesContent(
 			BackHandler(enabled = data.selecting, onBack = actions.onClearSelection)
 			DisposableEffect(Unit) { onDispose { actions.onClearSelection() } }
 			val selectedKey = navigator.currentDestination?.takeIf { it.pane == ListDetailPaneScaffoldRole.Detail }?.contentKey
-			NavigableListDetailPaneScaffold(
+			ResizableListDetailScaffold(
 				navigator = navigator,
 				listPane = {
 					AnimatedPane {
@@ -216,28 +215,18 @@ private fun ModuleList(
 	) {
 		item {
 			if (data.selecting) SelectionBar(data, actions)
-			else ScreenHeader("Modules", actions = { SortMenu(data, actions) })
+			else Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.S2)) {
+				FilterRow(data, actions.onFilter, Modifier.weight(1f))
+				SortMenu(data, actions)
+			}
 		}
 		if (data.rebootPending) item { Banner("Reboot to apply", kind = BannerKind.Caution, glyph = AppIcons.Power, actionLabel = "Reboot", onAction = actions.onReboot) }
 		if (data.message != null) item { Banner(data.message, kind = BannerKind.Blocked, actionLabel = "Dismiss", onAction = actions.onDismissMessage) }
 		if (console.jobs.isNotEmpty() && !console.open && console.running) item { Banner("Running", glyph = AppIcons.Play, actionLabel = "Open", onAction = actions.onOpenConsole) }
-		if (!data.selecting && (data.canInstall || data.canBrowse)) item {
-			EqualButtonRow(
-				*listOfNotNull<@Composable (Modifier) -> Unit>(
-					if (data.canInstall) ({ m -> ActionButton("Install", actions.onInstallFromFile, m, glyph = AppIcons.Plus) }) else null,
-					if (data.canBrowse) ({ m -> ActionButton("Browse", actions.onBrowse, m, glyph = AppIcons.Discover) }) else null,
-				).toTypedArray()
-			)
-		}
-		if (!data.selecting) item { FilterRow(data, actions.onFilter) }
 		if (data.visible.isEmpty()) {
 			item {
 				if (data.items.isEmpty()) {
-					EmptyState(
-						"No modules",
-						actionLabel = if (data.canInstall) "Install from file" else null,
-						onAction = actions.onInstallFromFile,
-					)
+					EmptyState("No modules")
 				} else {
 					EmptyState("Nothing here", icon = data.filter.glyph())
 				}
@@ -266,7 +255,7 @@ private fun SelectionBar(data: ModulesState, actions: ModulesActions) {
 	Column(verticalArrangement = Arrangement.spacedBy(Space.S3)) {
 		ScreenHeader("${data.selection.size} selected", onBack = actions.onClearSelection, actions = {
 			if (data.selection.size < data.visible.size) {
-				IconButton(onClick = actions.onSelectAll) { Icon(AppIcons.SelectAll, "Select all") }
+				LabelTip("Select all") { IconButton(onClick = actions.onSelectAll) { Icon(AppIcons.SelectAll, "Select all") } }
 			}
 		})
 		EqualButtonRow(
@@ -280,7 +269,7 @@ private fun SelectionBar(data: ModulesState, actions: ModulesActions) {
 private fun SortMenu(data: ModulesState, actions: ModulesActions) {
 	var open by remember { mutableStateOf(false) }
 	Box {
-		IconButton(onClick = { open = true }) { Icon(AppIcons.More, "Sort and pin") }
+		LabelTip("Sort and pin") { IconButton(onClick = { open = true }) { Icon(AppIcons.More, "Sort and pin") } }
 		DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
 			@Composable
 			fun entry(label: String, on: Boolean, click: () -> Unit) = DropdownMenuItem(
@@ -297,7 +286,7 @@ private fun SortMenu(data: ModulesState, actions: ModulesActions) {
 }
 
 @Composable
-private fun FilterRow(data: ModulesState, onFilter: (ModuleFilter) -> Unit) {
+private fun FilterRow(data: ModulesState, onFilter: (ModuleFilter) -> Unit, modifier: Modifier = Modifier) {
 	val filters = ModuleFilter.entries.filter { data.hasFramework || it == ModuleFilter.ALL || it == ModuleFilter.UPDATES || it == ModuleFilter.DISABLED }
 	FilterChipRow(
 		filters.map { f ->
@@ -306,6 +295,7 @@ private fun FilterRow(data: ModulesState, onFilter: (ModuleFilter) -> Unit) {
 		},
 		setOf(data.filter.name),
 		onToggle = { id -> onFilter(ModuleFilter.valueOf(id)) },
+		modifier = modifier,
 	)
 }
 
@@ -339,8 +329,8 @@ private fun ModuleDetail(item: ModuleItem, data: ModulesState, actions: ModulesA
 				val buttons = buildList<@Composable (Modifier) -> Unit> {
 					if (showUpdate) add { m -> ActionButton("Update", { actions.onUpdate(item) }, m, ActionStyle.Primary, AppIcons.Download) }
 					if (showAction) add { m -> ActionButton("Run", { actions.onRunAction(item) }, m, glyph = AppIcons.Play) }
-					if (showWebUi) add { m -> ActionButton("Open", { actions.onOpenWebUi(item) }, m, glyph = AppIcons.OpenOut) }
-					if (showScope) add { m -> ActionButton(item.scopeCount?.let { "Apps $it" } ?: "Apps", { actions.onOpenScope(item) }, m, glyph = AppIcons.Hooks) }
+					if (showWebUi) add { m -> ActionButton("Open WebUI", { actions.onOpenWebUi(item) }, m, glyph = AppIcons.OpenOut) }
+					if (showScope) add { m -> ActionButton(item.scopeCount?.let { "Apps $it" } ?: "Apps", { actions.onOpenScope(item) }, m, glyph = AppIcons.Apps) }
 				}
 				EqualButtonRow(*buttons.toTypedArray())
 			}

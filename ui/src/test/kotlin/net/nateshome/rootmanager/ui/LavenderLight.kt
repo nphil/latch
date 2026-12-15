@@ -71,7 +71,7 @@ class LavenderLight {
 		Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
 			ScreenHeader("Root", actions = {
 				HeaderAction(AppIcons.Plus, "Add an app") {}
-				HeaderAction(AppIcons.Hooks, "DenyList") {}
+				HeaderAction(AppIcons.Refresh, "Refresh") {}
 				HeaderAction(AppIcons.Settings, "Engine settings") {}
 				HeaderAction(AppIcons.Clock, "Logs") {}
 			})

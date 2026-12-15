@@ -20,7 +20,9 @@ import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
@@ -44,7 +46,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import net.nateshome.rootmanager.ui.components.LabelTip
+import net.nateshome.rootmanager.ui.components.LocalShowLabels
 import net.nateshome.rootmanager.ui.icons.AppIcons
 import net.nateshome.rootmanager.ui.theme.AppMotion
 import net.nateshome.rootmanager.ui.theme.tones
@@ -107,15 +112,21 @@ private fun Rail(destinations: List<ShellDestination>, selectedId: String, onSel
 			.padding(start = 16.dp, end = 8.dp, top = 16.dp, bottom = 16.dp),
 		contentAlignment = Alignment.Center
 	) {
+		val labelled = LocalShowLabels.current
 		Column(
+			// Glyphs only: a 64 dp pill. With labels it is 80 dp and grows to fit the longest word (text size, other languages).
 			Modifier
-				.width(64.dp)
+				.then(if (labelled) Modifier.widthIn(min = 80.dp).width(IntrinsicSize.Max) else Modifier.width(64.dp))
 				.background(tones.card, RoundedCornerShape(36.dp))
 				.padding(8.dp),
-			verticalArrangement = Arrangement.spacedBy(8.dp),
+			verticalArrangement = Arrangement.spacedBy(if (labelled) 4.dp else 8.dp),
 			horizontalAlignment = Alignment.CenterHorizontally
 		) {
-			destinations.forEach { d -> RailItem(d, d.id == selectedId) { onSelect(d.id) } }
+			destinations.forEach { d ->
+				val pick = { onSelect(d.id) }
+				if (labelled) BarItem(d, d.id == selectedId, true, Modifier.fillMaxWidth(), markerWidth = 56.dp, onClick = pick)
+				else RailItem(d, d.id == selectedId, pick)
+			}
 		}
 	}
 }
@@ -126,6 +137,7 @@ private fun RailItem(d: ShellDestination, on: Boolean, onClick: () -> Unit) {
 	val tones = MaterialTheme.tones
 	val up = rise(on)
 	val source = remember { MutableInteractionSource() }
+	LabelTip(d.label) {
 	Box(
 		Modifier
 			.size(48.dp)
@@ -140,13 +152,14 @@ private fun RailItem(d: ShellDestination, on: Boolean, onClick: () -> Unit) {
 		// The destination is named for screen readers; the rail is glyphs only.
 		Icon(d.icon, d.label, Modifier.size(26.dp), tint = if (on) colors.onPrimaryContainer else colors.onSurfaceVariant)
 	}
+	}
 }
 
 @Composable
 private fun BottomBar(destinations: List<ShellDestination>, selectedId: String, onSelect: (String) -> Unit) {
 	val tones = MaterialTheme.tones
 	// Five labels only fit on one line up to about 130% text; past that the bar shows glyphs.
-	val showLabels = LocalDensity.current.fontScale <= 1.3f
+	val showLabels = LocalDensity.current.fontScale <= 1.3f && LocalShowLabels.current
 	val shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
 	Surface(Modifier.fillMaxWidth(), shape = shape, color = tones.card) {
 		Row(
@@ -159,36 +172,39 @@ private fun BottomBar(destinations: List<ShellDestination>, selectedId: String, 
 }
 
 @Composable
-private fun BarItem(d: ShellDestination, on: Boolean, showLabel: Boolean, modifier: Modifier, onClick: () -> Unit) {
+private fun BarItem(d: ShellDestination, on: Boolean, showLabel: Boolean, modifier: Modifier, markerWidth: Dp = 64.dp, onClick: () -> Unit) {
 	val colors = MaterialTheme.colorScheme
 	val tones = MaterialTheme.tones
 	val up = rise(on)
 	val source = remember { MutableInteractionSource() }
-	Column(
-		modifier.heightIn(min = 56.dp).selectable(selected = on, interactionSource = source, indication = null, role = Role.Tab, onClick = onClick).padding(vertical = 4.dp),
-		horizontalAlignment = Alignment.CenterHorizontally,
-		verticalArrangement = Arrangement.Center
-	) {
-		Box(
-			Modifier
-				.size(width = 64.dp, height = 32.dp)
-				.testTag("nav-${d.id}")
-				.semantics { navMarkerAlpha = up }
-				.clip(CircleShape)
-				.background(tones.raised.copy(alpha = up))
-				.background(colors.primaryContainer.copy(alpha = 0.55f * up))
-				.indication(source, LocalIndication.current),
-			contentAlignment = Alignment.Center
+	val item: @Composable (Modifier) -> Unit = { m ->
+		Column(
+			m.heightIn(min = 56.dp).selectable(selected = on, interactionSource = source, indication = null, role = Role.Tab, onClick = onClick).padding(vertical = 4.dp),
+			horizontalAlignment = Alignment.CenterHorizontally,
+			verticalArrangement = Arrangement.Center
 		) {
-			Icon(d.icon, if (showLabel) null else d.label, Modifier.size(24.dp), tint = if (on) colors.onPrimaryContainer else colors.onSurfaceVariant)
-		}
-		if (showLabel) {
-			Text(
-				d.label, Modifier.padding(top = 2.dp), maxLines = 1, softWrap = false,
-				style = MaterialTheme.typography.labelMedium, color = if (on) colors.onSurface else colors.onSurfaceVariant
-			)
+			Box(
+				Modifier
+					.size(width = markerWidth, height = 32.dp)
+					.testTag("nav-${d.id}")
+					.semantics { navMarkerAlpha = up }
+					.clip(CircleShape)
+					.background(tones.raised.copy(alpha = up))
+					.background(colors.primaryContainer.copy(alpha = 0.55f * up))
+					.indication(source, LocalIndication.current),
+				contentAlignment = Alignment.Center
+			) {
+				Icon(d.icon, if (showLabel) null else d.label, Modifier.size(24.dp), tint = if (on) colors.onPrimaryContainer else colors.onSurfaceVariant)
+			}
+			if (showLabel) {
+				Text(
+					d.label, Modifier.padding(top = 2.dp), maxLines = 1, softWrap = false,
+					style = MaterialTheme.typography.labelMedium, color = if (on) colors.onSurface else colors.onSurfaceVariant
+				)
+			}
 		}
 	}
+	if (showLabel) item(modifier) else LabelTip(d.label, modifier) { item(Modifier) }
 }
 
 /** The top-level places, in order. Ids are stable; the app maps each to a screen. */

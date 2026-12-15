@@ -1,39 +1,26 @@
 package net.nateshome.rootmanager.feature.discover
 
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
-import androidx.lifecycle.viewmodel.compose.viewModel
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
-import androidx.compose.runtime.remember
-import androidx.compose.ui.Alignment
 import androidx.compose.material3.adaptive.ExperimentalMaterial3AdaptiveApi
 import androidx.compose.material3.adaptive.currentWindowAdaptiveInfo
 import androidx.compose.material3.adaptive.layout.calculatePaneScaffoldDirective
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.lifecycle.viewmodel.compose.viewModel
 import net.nateshome.rootmanager.ui.components.HeaderAction
 import net.nateshome.rootmanager.ui.components.ScreenHeader
-import net.nateshome.rootmanager.ui.components.SectionTab
-import net.nateshome.rootmanager.ui.components.SectionTabs
 import net.nateshome.rootmanager.ui.components.Space
 import net.nateshome.rootmanager.ui.icons.AppIcons
 
@@ -72,25 +59,15 @@ class DiscoverActions(
 	val onDismissMessage: () -> Unit = {}
 )
 
-/** The Discover place of the app shell. */
+/**
+ * The module catalogue pieces of the app shell. [Updates] and [Browse] are header-less: the app supplies the
+ * header and the Installed / Updates / Browse tabs. [Sources] and [XposedStore] are pages of their own with a
+ * back arrow. All four share one view model, so a pick made in one shows in the others.
+ */
 object DiscoverDestinations {
-	/** The shell destination id this screen fills. `ui` has no constant for it yet. */
-	const val ID = "discover"
-
 	@Composable
-	fun Content(env: DiscoverEnvironment, modifier: Modifier = Modifier, initialTab: DiscoverTab = DiscoverTab.BROWSE) {
-		val vm: DiscoverViewModel = viewModel(key = "discover", factory = DiscoverViewModel.factory(env))
-		val xvm: XposedStoreViewModel = viewModel(key = "discover-xposed", factory = XposedStoreViewModel.factory(env))
-		val browse by vm.browse.collectAsState()
-		val repos by vm.repos.collectAsState()
-		val page by vm.page.collectAsState()
-		val queue by vm.queue.collectAsState()
-		val message by vm.message.collectAsState()
-		val xposed by xvm.state.collectAsState()
-		var tab by rememberSaveable { mutableStateOf(initialTab) }
-		LaunchedEffect(tab) { if (tab == DiscoverTab.XPOSED) xvm.ensureLoaded() }
-
-		val actions = DiscoverActions(
+	private fun actions(vm: DiscoverViewModel, onOpen: (String?) -> Unit = vm::open) = remember(vm) {
+		DiscoverActions(
 			onQuery = vm::setQuery,
 			onRepoFilter = vm::setRepoFilter,
 			onView = vm::updateView,
@@ -105,10 +82,7 @@ object DiscoverDestinations {
 			onOpenUrl = vm::openUrl,
 			onSelectRepo = vm::selectRepo,
 			onSelectUpdate = vm::selectUpdate,
-			onOpen = {
-				vm.open(it)
-				if (it != null) tab = DiscoverTab.BROWSE
-			},
+			onOpen = onOpen,
 			onShowChangelog = vm::showChangelog,
 			onHideChangelog = vm::hideChangelog,
 			onIgnore = vm::setIgnored,
@@ -126,90 +100,118 @@ object DiscoverDestinations {
 			onApproveSource = vm::approveSource,
 			onDismissMessage = vm::dismissMessage
 		)
-		val xactions = XposedActions(xvm::setQuery, xvm::setSort, xvm::select, xvm::install, { xvm.load(true) }, xvm::openUrl, xvm::chooseApps)
-		DiscoverContent(tab, { tab = it }, browse, repos, page, queue, xposed, message, actions, xactions, modifier)
+	}
+
+	@Composable
+	private fun discoverModel(env: DiscoverEnvironment): DiscoverViewModel = viewModel(key = "discover", factory = DiscoverViewModel.factory(env))
+
+	@Composable
+	private fun xposedModel(env: DiscoverEnvironment): XposedStoreViewModel = viewModel(key = "discover-xposed", factory = XposedStoreViewModel.factory(env))
+
+	/** Modules with newer versions, update all, the hand-made queue and muted modules; header-less. [onShowBrowse] is called when a row's "Open module" should show the module page in Browse. */
+	@Composable
+	fun Updates(env: DiscoverEnvironment, modifier: Modifier = Modifier, onShowBrowse: () -> Unit = {}) {
+		val vm = discoverModel(env)
+		val queue by vm.queue.collectAsState()
+		val message by vm.message.collectAsState()
+		val showBrowse by androidx.compose.runtime.rememberUpdatedState(onShowBrowse)
+		val actions = actions(vm) { id -> vm.open(id); if (id != null) showBrowse() }
+		UpdatesContent(queue, message, actions, modifier)
+	}
+
+	/** Search and browse across the repositories; the module page is the detail pane. Header-less. [onOpenSources] opens the repositories page. */
+	@Composable
+	fun Browse(env: DiscoverEnvironment, modifier: Modifier = Modifier, onOpenSources: () -> Unit = {}) {
+		val vm = discoverModel(env)
+		val browse by vm.browse.collectAsState()
+		val page by vm.page.collectAsState()
+		val message by vm.message.collectAsState()
+		BrowseContent(browse, page, message, actions(vm), onOpenSources, modifier)
+	}
+
+	/** The repositories: add, refresh, enable, remove; a repository's page is the detail pane. A page of its own with [onBack]. */
+	@Composable
+	fun Sources(env: DiscoverEnvironment, onBack: () -> Unit, modifier: Modifier = Modifier) {
+		val vm = discoverModel(env)
+		val repos by vm.repos.collectAsState()
+		val message by vm.message.collectAsState()
+		SourcesContent(repos, message, actions(vm), onBack, modifier)
+	}
+
+	/** The public Xposed module catalogue. A page of its own with [onBack]. */
+	@Composable
+	fun XposedStore(env: DiscoverEnvironment, onBack: () -> Unit, modifier: Modifier = Modifier) {
+		val vm = discoverModel(env)
+		val xvm = xposedModel(env)
+		val xposed by xvm.state.collectAsState()
+		val message by vm.message.collectAsState()
+		LaunchedEffect(Unit) { xvm.ensureLoaded() }
+		val xactions = remember(xvm) { XposedActions(xvm::setQuery, xvm::setSort, xvm::select, xvm::install, { xvm.load(true) }, xvm::openUrl, xvm::chooseApps) }
+		XposedStoreContent(xposed, message, actions(vm).onDismissMessage, xactions, onBack, modifier)
 	}
 }
 
-/** The tab strip and the tab shown. Stateless; [DiscoverDestinations.Content] feeds it. */
+/** Shows [message] as a snackbar over [content]. */
 @Composable
-@OptIn(ExperimentalMaterial3AdaptiveApi::class)
-internal fun DiscoverContent(
-	tab: DiscoverTab,
-	onTab: (DiscoverTab) -> Unit,
-	browse: BrowseUi,
-	repos: ReposUi,
-	page: ModulePageUi?,
-	queue: QueueUi,
-	xposed: XposedStoreUi,
-	message: Notice?,
-	actions: DiscoverActions,
-	xactions: XposedActions,
-	modifier: Modifier = Modifier
-) {
-	// Wide screens keep the header over both panes; a narrow screen hides it while a detail is open.
-	val wide = calculatePaneScaffoldDirective(currentWindowAdaptiveInfo()).maxHorizontalPartitions > 1
-	val detailOpen = when (tab) {
-		DiscoverTab.BROWSE -> browse.selectedId != null
-		DiscoverTab.REPOS -> repos.selectedUrl != null
-		DiscoverTab.UPDATES -> queue.selectedId != null
-		DiscoverTab.XPOSED -> xposed.selectedPackage != null
-	}
+private fun WithSnackbar(message: Notice?, onDismiss: () -> Unit, modifier: Modifier, content: @Composable () -> Unit) {
 	val snackbar = remember { SnackbarHostState() }
 	LaunchedEffect(message) {
 		if (message != null) {
 			val result = snackbar.showSnackbar(message.text, message.actionLabel, duration = SnackbarDuration.Short)
 			if (result == SnackbarResult.ActionPerformed) message.onAction()
-			actions.onDismissMessage()
+			onDismiss()
 		}
 	}
 	Box(modifier.fillMaxSize()) {
-	Column(Modifier.fillMaxSize()) {
-		AnimatedVisibility(wide || !detailOpen) {
-			Column {
-				ScreenHeader("Discover", Modifier.padding(horizontal = Space.S4), actions = {
-					when (tab) {
-						DiscoverTab.BROWSE -> {
-							HeaderAction(AppIcons.Refresh, "Refresh", { actions.onRefresh(true) })
-							ViewMenu(browse.prefs, actions)
-						}
-						DiscoverTab.REPOS -> {}
-						DiscoverTab.UPDATES -> HeaderAction(AppIcons.Refresh, "Check now", { actions.onRefresh(true) }, enabled = !queue.checking)
-						DiscoverTab.XPOSED -> {
-							HeaderAction(AppIcons.Refresh, "Reload", xactions.onReload, enabled = !xposed.loading)
-							XposedSortMenu(xposed.sort, xactions)
-						}
-					}
-				})
-				SectionTabs(
-					DiscoverTab.entries.map { t -> SectionTab(t.name, t.label(), badge = if (t == DiscoverTab.UPDATES && queue.updates.isNotEmpty()) queue.updates.size.toString() else null) },
-					tab.name, { id -> onTab(DiscoverTab.valueOf(id)) }
-				)
-			}
-		}
-		// Only the content changes between tabs: a short fade through, header and tabs stay put.
-		AnimatedContent(
-			tab, Modifier.weight(1f).fillMaxWidth(),
-			transitionSpec = {
-				(fadeIn(tween(140, delayMillis = 60)) + scaleIn(tween(200), initialScale = 0.96f)) togetherWith fadeOut(tween(60))
-			},
-			label = "discover tab"
-		) { t ->
-			when (t) {
-				DiscoverTab.BROWSE -> BrowseScreen(browse, page, actions, onGoRepos = { onTab(DiscoverTab.REPOS) })
-				DiscoverTab.REPOS -> ReposScreen(repos, actions)
-				DiscoverTab.UPDATES -> QueueScreen(queue, actions)
-				DiscoverTab.XPOSED -> XposedStoreScreen(xposed, xactions)
-			}
-		}
-	}
-	SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(Space.S4))
+		content()
+		SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(Space.S4))
 	}
 }
 
-private fun DiscoverTab.label(): String = when (this) {
-	DiscoverTab.BROWSE -> "Browse"
-	DiscoverTab.REPOS -> "Repos"
-	DiscoverTab.UPDATES -> "Updates"
-	DiscoverTab.XPOSED -> "Xposed"
+/**
+ * A page of its own: a header with a back arrow and [actions], hidden on a narrow screen while a detail is open
+ * (the detail has its own back), over [content].
+ */
+@Composable
+@OptIn(ExperimentalMaterial3AdaptiveApi::class)
+private fun Page(
+	title: String,
+	onBack: () -> Unit,
+	detailOpen: Boolean,
+	message: Notice?,
+	onDismiss: () -> Unit,
+	modifier: Modifier,
+	headerActions: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit = {},
+	content: @Composable () -> Unit
+) {
+	val wide = calculatePaneScaffoldDirective(currentWindowAdaptiveInfo()).maxHorizontalPartitions > 1
+	WithSnackbar(message, onDismiss, modifier) {
+		Column(Modifier.fillMaxSize()) {
+			if (wide || !detailOpen) ScreenHeader(title, Modifier.padding(horizontal = Space.S4), onBack = onBack, actions = headerActions)
+			Box(Modifier.weight(1f)) { content() }
+		}
+	}
 }
+
+@Composable
+internal fun UpdatesContent(queue: QueueUi, message: Notice?, actions: DiscoverActions, modifier: Modifier = Modifier) =
+	WithSnackbar(message, actions.onDismissMessage, modifier) { QueueScreen(queue, actions) }
+
+@Composable
+internal fun BrowseContent(browse: BrowseUi, page: ModulePageUi?, message: Notice?, actions: DiscoverActions, onOpenSources: () -> Unit, modifier: Modifier = Modifier) =
+	WithSnackbar(message, actions.onDismissMessage, modifier) { BrowseScreen(browse, page, actions, onGoRepos = onOpenSources) }
+
+@Composable
+internal fun SourcesContent(repos: ReposUi, message: Notice?, actions: DiscoverActions, onBack: () -> Unit, modifier: Modifier = Modifier) =
+	Page("Sources", onBack, repos.selectedUrl != null, message, actions.onDismissMessage, modifier) { ReposScreen(repos, actions) }
+
+@Composable
+internal fun XposedStoreContent(
+	xposed: XposedStoreUi, message: Notice?, onDismiss: () -> Unit, actions: XposedActions, onBack: () -> Unit, modifier: Modifier = Modifier
+) = Page(
+	"Xposed store", onBack, xposed.selectedPackage != null, message, onDismiss, modifier,
+	headerActions = {
+		HeaderAction(AppIcons.Refresh, "Refresh", actions.onReload, enabled = !xposed.loading)
+		XposedSortMenu(xposed.sort, actions)
+	}
+) { XposedStoreScreen(xposed, actions) }

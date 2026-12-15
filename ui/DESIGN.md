@@ -29,6 +29,8 @@ Chosen 2026-12-14 (calm Lucent with Expressive's colour kept subtle, plus tinted
 - **One filled primary per surface** (`ActionStyle.Primary`); every other action is tonal or text. Shapes: cards 32, rows 28, tiles and buttons pills.
 - **Type:** page title `headlineLarge` 34, card title `titleMedium` in `onSurfaceVariant`, body 17/15, numerals `displayMedium` Normal. Rhythm: cards pad `Space.S5`, 16 between cards, rows 60 to 80 dp tall.
 - **Motion:** `AppMotion.spatial()` lifts and resizes (about 260 ms, no overshoot), `effects()` recolours. Open rows swell 1% and recolour together.
+- **Labels (`LocalShowLabels`, default on; Settings > Appearance > Show labels).** On: the rail is 80 dp (grows to the longest word) with a word under each glyph, the bottom bar likewise (below 130% text), `HeaderAction`s are labelled tonal buttons and the back arrow reads "Back", glyph-only `StatusPill`s and `RowBadge`s show their word. When labelled actions would crowd the title (it keeps 200 dp or 45%) they fold into one labelled "More" menu. Off: glyphs alone, each named by a `LabelTip` tooltip (long-press, hover, focus). Every primitive takes its word from the `contentDescription` it already has, so screens pass nothing extra. Never put a bare glyph button in a feature: use `HeaderAction`, `StatusPill` or `ActionButton`.
+- **List pane divider (`ResizableListDetailScaffold`, replaces `NavigableListDetailPaneScaffold` in every list-detail screen).** Drag continuously between 320 dp and 60% of the width; default 40% (at least 420 dp) so titles fit. One share for all screens, remembered through `LocalPaneSizeStore` (the app backs it with `AppSettings.listPaneFraction`; null = default). Double-tap or Home resets; arrows step 2% (Ctrl 10%); screen readers get "Resize list" as an adjustable value. The handle is a 4x40 dp bar in `outlineVariant` centred in a 24 dp strip; pressed or dragged it turns `primary`, grows to 115% and gets a soft primary halo (the one glow in the look; a radial fade drawn behind the bar, not a `shadow`), hover or focus show a lighter version (colour `effects()`, size `spatial()`).
 - Home shows two slim engine pills (each opens Engines), one "Needs attention" card, then count tiles.
 
 ## Motion
@@ -36,7 +38,7 @@ One system, `Motion` (M3 motion, emphasized easing, 250 ms; Compose follows the 
 Never hard-cut between screens: wrap any page switch in `AnimatedContent` with `Motion.drill` (depth decides direction), and keep scroll and selection with `rememberSaveable` or `SaveableStateProvider`.
 
 ## Shell and checks
-Screens are stateless composables taking core models. Compact: one pane and a bottom bar (labels hide above 130% text). Wide: a floating icon-only rail pill and list-detail (`AdaptiveShell`). Every screen gets Roborazzi snapshots: phone 412x915 and tablets 1358x906 and 906x1358, light and dark, plus 200% font in light. Run `:ui:recordRoborazziDebug` and look at the PNGs.
+Screens are stateless composables taking core models. Compact: one pane and a bottom bar (labels hide above 130% text). Wide: a floating rail pill (labelled unless Show labels is off) and list-detail (`AdaptiveShell`). Every screen gets Roborazzi snapshots: phone 412x915 and tablets 1358x906 and 906x1358, light and dark, plus 200% font in light. Run `:ui:recordRoborazziDebug` and look at the PNGs.
 
 ## Ask window
 Remember is ticked by default: buttons read "Always allow" / "Always deny". Unticked: "Allow this time" / "Deny this time". No minutes are shown. Package name sits behind "Details" (+N chip for shared uids).
@@ -49,6 +51,8 @@ A raised 400 dp dialog (32 dp corners, 24 dp padding). Header: the app's own 48 
 - Scope: shown as "Apps" with a one-line hint "Apps this module changes".
 - DenyList: keep the name, with hint "Hide root from these apps".
 - Updates: one place (Discover > Updates). Reboot banner text: "Reboot to apply".
+- Refresh: the one word for re-checking or reloading (never "Check now", "Check again", "Reload"). Done: leaving a console or finished flow (never "Close"). Open WebUI: a module's web page (never a bare "Open").
+- One glyph per concept, never reused: Xposed, Engines, HideRoot, Apps (scope), Sources, Updates, Refresh, AddApp, Diagnostics, Root (the terminal prompt), Modules (four squares), Discover (search).
 - Dangerous actions: "Hold to <verb>". Notices: "Dismiss".
 - Every action ends with visible feedback: a result card or snackbar with the one next step.
 - Jargon settings (Zygisk, mount namespace, multiuser, dm-verity, forced encryption) get a one-line plain hint.

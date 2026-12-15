@@ -60,7 +60,12 @@ internal fun BrowseScreen(ui: BrowseUi, page: ModulePageUi?, actions: DiscoverAc
 private fun BrowseList(ui: BrowseUi, open: (String) -> Unit, actions: DiscoverActions, onGoRepos: () -> Unit) {
 	LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(Space.S4), verticalArrangement = Arrangement.spacedBy(Space.S3)) {
 		if (ui.refreshing) item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
-		item { SearchField(ui.query, actions.onQuery) }
+		item {
+			Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.S2)) {
+				SearchField(ui.query, actions.onQuery, Modifier.weight(1f))
+				ViewMenu(ui.prefs, actions)
+			}
+		}
 		if (ui.repoChoices.size > 1) item { RepoChips(ui, actions) }
 		// One status row for "old data" and "a repository failed", never two stacked.
 		val notes = listOfNotNull(
@@ -72,7 +77,7 @@ private fun BrowseList(ui: BrowseUi, open: (String) -> Unit, actions: DiscoverAc
 		}
 		if (!ui.hasRepos) {
 			item {
-				EmptyState("No repositories", icon = Glyphs.Repo, actionLabel = "Add a repository", onAction = onGoRepos)
+				EmptyState("No repositories", icon = AppIcons.Sources, actionLabel = "Add a repository", onAction = onGoRepos)
 			}
 		} else if (ui.entries.isEmpty() && !ui.refreshing) {
 			item { EmptyState("Nothing found", icon = AppIcons.Discover) }
@@ -84,9 +89,9 @@ private fun BrowseList(ui: BrowseUi, open: (String) -> Unit, actions: DiscoverAc
 }
 
 @Composable
-private fun SearchField(value: String, onChange: (String) -> Unit) {
+private fun SearchField(value: String, onChange: (String) -> Unit, modifier: Modifier = Modifier) {
 	WellField(
-		value, onChange, "Search modules", AppIcons.Discover,
+		value, onChange, "Search modules", AppIcons.Discover, modifier,
 		trailing = { if (value.isNotEmpty()) GlyphButton(AppIcons.Close, "Clear", { onChange("") }) }
 	)
 }
@@ -95,7 +100,7 @@ private fun SearchField(value: String, onChange: (String) -> Unit) {
 private fun RepoChips(ui: BrowseUi, actions: DiscoverActions) {
 	val all = "\u0000all"
 	FilterChipRow(
-		listOf(ChipOption(all, "All", Glyphs.Repo)) + ui.repoChoices.map { ChipOption(it.url, it.title) },
+		listOf(ChipOption(all, "All", AppIcons.Sources)) + ui.repoChoices.map { ChipOption(it.url, it.title) },
 		setOf(ui.repoFilter ?: all),
 		{ id -> actions.onRepoFilter(if (id == all) null else id) }
 	)
@@ -105,8 +110,9 @@ private fun RepoChips(ui: BrowseUi, actions: DiscoverActions) {
 internal fun ViewMenu(prefs: ViewPrefs, actions: DiscoverActions) {
 	var open by remember { mutableStateOf(false) }
 	Box {
-		GlyphButton(Glyphs.Sort, "Sort and view", { open = true })
+		GlyphButton(Glyphs.Sort, "Refresh, sort and view", { open = true })
 		DropdownMenu(open, { open = false }) {
+			DropdownMenuItem(text = { Text("Refresh") }, onClick = { open = false; actions.onRefresh(true) }, leadingIcon = { Icon(AppIcons.Refresh, null, Modifier.size(20.dp)) })
 			@Composable
 			fun entry(label: String, on: Boolean, change: (ViewPrefs) -> ViewPrefs) = DropdownMenuItem(
 				text = { Text(label) },

@@ -17,6 +17,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import net.nateshome.rootmanager.core.data.RootUseNotice
 import org.junit.Test
 
 class LogicTest {
@@ -29,6 +30,32 @@ class LogicTest {
 		assertEquals(Route(Dest.ENGINES), DeepLink.parse("rootmanager://xposed"))
 		assertEquals(Route(Dest.ROOT, "10123"), DeepLink.parse("rootmanager://root/10123"))
 		assertEquals(Route(Dest.SCOPE, "com.example.app"), DeepLink.parse("rootmanager://scope/com.example.app/"))
+	}
+
+	@Test fun deepLinks_discoverLinksLandInModulesAndItsDrillDowns() {
+		assertEquals(Route(Dest.DISCOVER, "browse"), DeepLink.parse("rootmanager://discover"))
+		assertEquals(Route(Dest.DISCOVER, "updates"), DeepLink.parse("rootmanager://discover/updates"))
+		assertEquals(Route(Dest.SOURCES), DeepLink.parse("rootmanager://discover/repos"))
+		assertEquals(Route(Dest.XPOSED_STORE), DeepLink.parse("rootmanager://discover/xposed"))
+		assertEquals(Route(Dest.DENYLIST), DeepLink.parse("rootmanager://denylist"))
+		assertNull(DeepLink.parse("rootmanager://discover/nope"))
+	}
+
+	@Test fun navigator_denyListSitsUnderHideRootUnderRoot() {
+		val nav = Navigator()
+		nav.jump(Route(Dest.DENYLIST))
+		assertEquals(Dest.ROOT, nav.tab)
+		nav.back(); assertEquals(Dest.HIDE, nav.route.dest)
+		nav.back(); assertEquals(Dest.ROOT, nav.route.dest)
+	}
+
+	@Test fun settingsBackup_keepsLabelsPaneWidthAndNotices() {
+		val s = AppSettings(showLabels = false, listPaneFraction = 0.35f, rootUseNotice = RootUseNotice.NOTIFICATION)
+		val back = SettingsBackup.decode(SettingsBackup.encode(s)).getOrThrow()
+		assertEquals(false, back.showLabels)
+		assertEquals(0.35f, back.listPaneFraction)
+		assertEquals(RootUseNotice.NOTIFICATION, back.rootUseNotice)
+		assertEquals(null, SettingsBackup.decode(SettingsBackup.encode(AppSettings())).getOrThrow().listPaneFraction)
 	}
 
 	@Test fun deepLinks_rejectBadArguments() {

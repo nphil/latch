@@ -9,7 +9,7 @@ import androidx.compose.material3.adaptive.layout.ListDetailPaneScaffoldRole
 import androidx.compose.material3.adaptive.layout.PaneAdaptedValue
 import androidx.compose.material3.adaptive.layout.ThreePaneScaffoldDestinationItem
 import androidx.compose.material3.adaptive.navigation.BackNavigationBehavior
-import androidx.compose.material3.adaptive.navigation.NavigableListDetailPaneScaffold
+import net.nateshome.rootmanager.ui.components.ResizableListDetailScaffold
 import androidx.compose.material3.adaptive.navigation.rememberListDetailPaneScaffoldNavigator
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -56,7 +56,7 @@ internal fun PaneHost(
 	}
 	// A tap or the Back gesture moved the scaffold: tell the view model.
 	LaunchedEffect(shown) { if (shown != selected) onSelect(shown) }
-	NavigableListDetailPaneScaffold(
+	ResizableListDetailScaffold(
 		navigator = navigator,
 		modifier = modifier.fillMaxSize(),
 		listPane = {

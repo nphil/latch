@@ -209,7 +209,6 @@ class ModulesViewModel(
 				canUpdate = fetcher != null && Capability.MODULE_INSTALL in engine.capabilities,
 				canOpenWebUi = callbacks.onOpenWebUi != null,
 				canOpenScope = callbacks.onOpenScope != null,
-				canBrowse = callbacks.onBrowse != null,
 				message = message,
 				sort = sort, reverse = reverse, pinUpdates = pinUpdates, pinEnabled = pinEnabled,
 				selection = selection.filterTo(HashSet()) { k -> items.any { it.key == k } },
@@ -272,10 +271,6 @@ class ModulesViewModel(
 
 	fun openScope(item: ModuleItem) {
 		if (item.kind == ModuleKind.XPOSED) callbacks.onOpenScope?.invoke(item.id)
-	}
-
-	fun browse() {
-		callbacks.onBrowse?.invoke()
 	}
 
 	// ----- console jobs -----

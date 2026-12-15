@@ -23,6 +23,8 @@ class HideEnvironment(
 	val ownPackage: String,
 	val onInstallModule: (url: String, name: String) -> Unit,
 	val onOpenDenyList: () -> Unit,
+	/** Opens Engines, where Zygisk is switched. Null when the host has no such screen. */
+	val onOpenEngines: (() -> Unit)? = null,
 	val openUrl: (String) -> Unit,
 	val catalog: HideCatalog = HideCatalog.bundled(),
 	val dataRoot: String = "/data",

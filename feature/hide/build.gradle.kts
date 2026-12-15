@@ -15,6 +15,7 @@ dependencies {
 	implementation(project(":ui"))
 	implementation(libs.okhttp)
 	implementation(libs.androidx.activity.compose)
+	implementation(libs.androidx.lifecycle.runtime.compose)
 	implementation(libs.androidx.lifecycle.viewmodel.compose)
 
 	testImplementation(platform(libs.androidx.compose.bom))

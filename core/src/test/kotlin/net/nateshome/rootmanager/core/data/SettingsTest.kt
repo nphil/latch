@@ -41,3 +41,29 @@ class SettingsTest {
         assertEquals(setOf("encore"), s.ignoredModuleUpdates)
     }
 }
+
+class SettingsLayoutTest {
+    private val dir: File = Files.createTempDirectory("settings-layout").toFile()
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val settings = Settings.create(File(dir, "s.preferences_pb"), scope)
+
+    @After fun cleanup() {
+        scope.cancel()
+        dir.deleteRecursively()
+    }
+
+    @Test fun labelsAreOnAndPaneIsUnsetByDefault() = runBlocking {
+        val s = settings.flow.first()
+        assertTrue(s.showLabels)
+        assertEquals(null, s.listPaneFraction)
+    }
+
+    @Test fun paneFractionAndLabelsPersistAndResetClearsTheFraction() = runBlocking {
+        settings.update { it.copy(listPaneFraction = 0.45f, showLabels = false) }
+        val s = settings.flow.first()
+        assertEquals(0.45f, s.listPaneFraction)
+        assertEquals(false, s.showLabels)
+        settings.update { it.copy(listPaneFraction = null) }
+        assertEquals(null, settings.flow.first().listPaneFraction)
+    }
+}

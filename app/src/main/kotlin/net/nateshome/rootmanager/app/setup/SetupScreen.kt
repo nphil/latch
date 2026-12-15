@@ -60,7 +60,7 @@ fun SetupScreen(
 				ScreenHeader(
 					"Setup checks",
 					onBack = actions.onBack,
-					actions = { HeaderAction(AppIcons.Refresh, "Check again", actions.onRefresh) }
+					actions = { HeaderAction(AppIcons.Refresh, "Refresh", actions.onRefresh) }
 				)
 				if (extras.message != null) Banner(extras.message)
 				val groups = listOf(

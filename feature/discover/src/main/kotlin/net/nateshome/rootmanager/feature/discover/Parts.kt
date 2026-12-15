@@ -13,6 +13,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import net.nateshome.rootmanager.ui.components.LabelTip
+import net.nateshome.rootmanager.ui.components.LocalShowLabels
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextField
@@ -38,7 +40,8 @@ import net.nateshome.rootmanager.ui.theme.tones
 /** A glyph-only button at the 48 dp touch size. */
 @Composable
 internal fun GlyphButton(glyph: ImageVector, description: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true) {
-	IconButton(onClick = onClick, modifier.size(Space.Target), enabled = enabled) { Icon(glyph, description, Modifier.size(24.dp)) }
+	val button: @Composable () -> Unit = { IconButton(onClick = onClick, modifier.size(Space.Target), enabled = enabled) { Icon(glyph, description, Modifier.size(24.dp)) } }
+	if (LocalShowLabels.current) button() else LabelTip(description, content = button)
 }
 
 /** A module or repository picture: the address when allowed and shown, else a neutral glyph. */

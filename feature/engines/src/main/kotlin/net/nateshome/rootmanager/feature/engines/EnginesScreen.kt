@@ -11,7 +11,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import net.nateshome.rootmanager.core.registry.PluginKind
 import net.nateshome.rootmanager.ui.components.ActionButton
 import net.nateshome.rootmanager.ui.components.ActionStyle
 import net.nateshome.rootmanager.ui.components.Banner
@@ -34,9 +33,9 @@ data class OverviewActions(
 	val onRefresh: () -> Unit = {},
 	/** Restarts the device so an installed update takes effect. */
 	val onReboot: () -> Unit = {},
-	/** The framework card's own pages, when the host has them. */
-	val onOpenFrameworkLogs: (() -> Unit)? = null,
-	val onOpenFrameworkSettings: (() -> Unit)? = null
+	/** An engine's own settings and logs pages; null hides the row. */
+	val onOpenSettings: ((PluginCard) -> Unit)? = null,
+	val onOpenLogs: ((PluginCard) -> Unit)? = null
 )
 
 /**
@@ -51,7 +50,7 @@ fun EnginesScreen(
 	actions: OverviewActions = OverviewActions()
 ) {
 	PageColumn(modifier) {
-		ScreenHeader("Engines", actions = { HeaderAction(AppIcons.Refresh, "Check for updates", actions.onRefresh) })
+		ScreenHeader("Engines", actions = { HeaderAction(AppIcons.Refresh, "Refresh", actions.onRefresh) })
 		LoadableContent(cards, loadingLabel = "Reading engines", onRetry = actions.onRefresh) { list, _ ->
 			list.forEach { PluginCardView(it, nowMillis, actions) }
 		}
@@ -104,11 +103,11 @@ private fun PluginCardView(card: PluginCard, nowMillis: Long, actions: OverviewA
 				"Update to ${card.latest?.version.orEmpty()}", { actions.onUpdate(card) },
 				Modifier.fillMaxWidth(), ActionStyle.Primary, AppIcons.Download
 			)
-			card.canManage -> NavRow("Install options", { actions.onManage(card) }, glyph = AppIcons.Settings)
+			card.canManage -> NavRow("Install options", { actions.onManage(card) })
 		}
-		if (card.kind == PluginKind.FRAMEWORK && card.installed) {
-			actions.onOpenFrameworkLogs?.let { NavRow("${card.name} logs", it, glyph = AppIcons.Hooks) }
-			actions.onOpenFrameworkSettings?.let { NavRow("${card.name} settings", it, glyph = AppIcons.Settings) }
+		if (card.installed) {
+			actions.onOpenSettings?.let { open -> NavRow("Settings", { open(card) }) }
+			actions.onOpenLogs?.let { open -> NavRow("Logs", { open(card) }) }
 		}
 	}
 }
@@ -122,6 +121,6 @@ private fun FeedLine(feed: Feed, nowMillis: Long, onRefresh: () -> Unit) {
 		}
 		is Feed.Fresh -> Unit
 		is Feed.Stale -> StaleBanner("Release list from ${ageText(nowMillis, feed.fetchedAtMillis)}", onRefresh = onRefresh)
-		is Feed.Offline -> Banner("Can't check for updates", kind = BannerKind.Caution, glyph = AppIcons.Clock, actionLabel = "Retry", onAction = onRefresh)
+		is Feed.Offline -> Banner("Can't check for updates", kind = BannerKind.Caution, glyph = AppIcons.Clock, actionLabel = "Refresh", onAction = onRefresh)
 	}
 }

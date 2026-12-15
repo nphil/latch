@@ -98,7 +98,6 @@ data class ModulesState(
 	val canUpdate: Boolean = false,
 	val canOpenWebUi: Boolean = false,
 	val canOpenScope: Boolean = false,
-	val canBrowse: Boolean = false,
 	/** One short failure to show once. */
 	val message: String? = null,
 	val sort: ModuleSort = ModuleSort.GROUPED,
@@ -212,7 +211,6 @@ fun interface ZipFetcher {
 data class ModulesCallbacks(
 	val onOpenWebUi: ((moduleId: String) -> Unit)? = null,
 	val onOpenScope: ((packageName: String) -> Unit)? = null,
-	val onBrowse: (() -> Unit)? = null,
 	val onReboot: (() -> Unit)? = null,
 	/** Result-card next step after an install; [kind] is "module", "xposed" or "engine", [key] its id or package. */
 	val onInstallResult: ((kind: String, key: String) -> Unit)? = null,

@@ -53,6 +53,7 @@ class SettingsViewModel(private val graph: AppGraph, private val facts: AndroidD
 
 	fun setTheme(mode: ThemeMode) = change { it.copy(themeMode = mode) }
 	fun setDynamicColor(on: Boolean) = change { it.copy(dynamicColor = on) }
+	fun setShowLabels(on: Boolean) = change { it.copy(showLabels = on) }
 	fun setUpdateChannel(channel: UpdateChannel) = change { it.copy(updateChannel = channel) }
 	fun setRequireAuth(on: Boolean) {
 		viewModelScope.launch {

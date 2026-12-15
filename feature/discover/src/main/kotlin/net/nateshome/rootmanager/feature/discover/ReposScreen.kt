@@ -54,7 +54,7 @@ import net.nateshome.rootmanager.ui.icons.AppIcons
 /** MM-01..MM-05, MM-39: the repository list with the add field, suggestions, catalogue and blacklist switch; a repository's page is the detail pane. */
 @Composable
 internal fun ReposScreen(ui: ReposUi, actions: DiscoverActions, modifier: Modifier = Modifier) {
-	val placeholder = PanePlaceholder("Pick a repository", Glyphs.Repo)
+	val placeholder = PanePlaceholder("Pick a repository", AppIcons.Sources)
 	PaneHost(
 		selected = ui.selectedUrl, onSelect = actions.onSelectRepo, placeholder = placeholder,
 		list = { open -> RepoList(ui, open, actions) },
@@ -78,7 +78,7 @@ private fun RepoList(ui: ReposUi, open: (String) -> Unit, actions: DiscoverActio
 		}
 		if (ui.refreshing) item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
 		if (ui.repos.isEmpty()) {
-			item { EmptyState("No repositories", icon = Glyphs.Repo) }
+			item { EmptyState("No repositories", icon = AppIcons.Sources) }
 		}
 		items(ui.repos, key = { it.repo.url }) { state ->
 			RepoRow(state, ui.nowMillis, selected = state.repo.url == ui.selectedUrl, onClick = { open(state.repo.url) })
@@ -192,7 +192,7 @@ private fun RepoRow(state: RepoState, nowMillis: Long, selected: Boolean, onClic
 	val repo = state.repo
 	SelectableCard(selected = selected, onClick = onClick) {
 		Row(Modifier.padding(Space.S4), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.S4)) {
-			Picture(state.index?.cover, Glyphs.Repo)
+			Picture(state.index?.cover, AppIcons.Sources)
 			Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.S1)) {
 				Text(repo.title, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
 				Text(

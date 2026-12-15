@@ -65,6 +65,43 @@ class HideRulesTest {
 		assertFalse(java.io.File(dir, "config.json").exists())
 	}
 
+	/** What HMA-OSS writes when the user adds an app inside it: an entry of its own, none of our template. */
+	private val madeInHma = text.replace(
+		"\"scope\":{",
+		"\"scope\":{\"com.example.mail\":{\"useWhitelist\":false,\"hideInstallationSource\":true,\"applyTemplates\":[],\"applyPresets\":[\"xposed\"]},"
+	)
+
+	@Test fun `an app added inside HMA-OSS counts as hidden there, shows what is missing, and one tap completes it`() = blocking {
+		val r = rig(config = madeInHma)
+		val row = r.rules.apps().rows.first { it.app == mail }
+		assertEquals(HmaRule.SCOPED, row.hma)
+		assertTrue(row.any); assertTrue(row.partial); assertFalse(row.hidden)
+		assertEquals(HideGap.APP_LIST_ONLY, row.gap)
+		assertTrue(denied(r).isEmpty())
+		assertTrue(r.rules.setHidden(mail, true).isOk)
+		val done = r.rules.apps().rows.first { it.app == mail }
+		assertTrue(done.hidden); assertNull(done.gap)
+		assertEquals(setOf(DenyEntry(mail.packageName, "com.example.mail")), denied(r))
+		// His other settings for the app stay; only our template is added to it.
+		val scope = root(r)["scope"] as kotlinx.serialization.json.JsonObject
+		val entry = scope["com.example.mail"] as kotlinx.serialization.json.JsonObject
+		fun names(key: String) = (entry[key] as kotlinx.serialization.json.JsonArray).map { (it as kotlinx.serialization.json.JsonPrimitive).content }
+		assertEquals(listOf("xposed"), names("applyPresets"))
+		assertEquals(listOf("Hide root tools"), names("applyTemplates"))
+		assertEquals(kotlinx.serialization.json.JsonPrimitive(true), entry["hideInstallationSource"])
+	}
+
+	@Test fun `the other half is shown too, and turning off leaves an HMA-OSS rule it did not write`() = blocking {
+		val r = rig(config = madeInHma)
+		r.engine.addDeny(DenyEntry(bank.packageName, "com.example.bank"))
+		assertEquals(HideGap.SOME_PROCESSES, r.rules.apps().rows.first { it.app == bank }.gap)
+		r.engine.addDeny(DenyEntry(bank.packageName, "com.example.bank:service"))
+		assertEquals(HideGap.TRACES_ONLY, r.rules.apps().rows.first { it.app == bank }.gap)
+		val off = r.rules.setHidden(mail, false) as Outcome.Ok
+		assertTrue(off.value!!.contains("own rule"))
+		assertEquals(HmaRule.SCOPED, HmaConfig.rule(root(r), mail.packageName))
+	}
+
 	@Test fun `hiding an app adds it to the DenyList and to HMA-OSS together`() = blocking {
 		val r = rig()
 		assertTrue(r.rules.setHidden(bank, true).isOk)

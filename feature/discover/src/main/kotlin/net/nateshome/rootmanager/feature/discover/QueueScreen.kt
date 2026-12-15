@@ -63,6 +63,15 @@ private fun QueueList(ui: QueueUi, open: (String) -> Unit, actions: DiscoverActi
 		verticalArrangement = Arrangement.spacedBy(Space.S3)
 	) {
 		if (ui.checking) item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
+		item {
+			Row(Modifier.fillMaxWidth().heightIn(min = Space.Target), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.S3)) {
+				Text(
+					if (ui.lastCheckedMillis > 0) "Checked " + Format.ago(ui.nowMillis, ui.lastCheckedMillis) else "Not checked yet",
+					Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis
+				)
+				ActionButton("Refresh", { actions.onRefresh(true) }, glyph = AppIcons.Refresh, enabled = !ui.checking)
+			}
+		}
 		// One status row: blacklisted installed modules first, then lists that could not be read.
 		val notes = listOfNotNull(
 			ui.flagged.takeIf { it.isNotEmpty() }?.let { f ->

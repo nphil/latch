@@ -55,8 +55,6 @@ class DiscoverEnvironment(
 /** A short note with an optional one-tap next step, shown as a snackbar. */
 class Notice(val text: String, val actionLabel: String? = null, val onAction: () -> Unit = {})
 
-enum class DiscoverTab { BROWSE, REPOS, UPDATES, XPOSED }
-
 sealed interface CatalogueUi {
 	data object Closed : CatalogueUi
 	data object Loading : CatalogueUi

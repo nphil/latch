@@ -23,15 +23,6 @@ internal object Glyphs {
 			}
 		}.build()
 
-	/** A stack of records: a repository. */
-	val Repo by lazy {
-		glyph(
-			"Repo",
-			"M5 6c0 -1.7 3.1 -3 7 -3s7 1.3 7 3s-3.1 3 -7 3s-7 -1.3 -7 -3Z",
-			"M5 6v12c0 1.7 3.1 3 7 3s7 -1.3 7 -3V6",
-			"M5 12c0 1.7 3.1 3 7 3s7 -1.3 7 -3"
-		)
-	}
 	val Star by lazy { glyph("Star", "M12 4l2.5 5l5.5 0.8l-4 3.9l1 5.5L12 16.6L7 19.2l1 -5.5l-4 -3.9L9.5 9Z") }
 	val Image by lazy { glyph("Image", "M4 5h16v14H4Z", "M4 16l5 -5l4 4l3 -3l4 4", "M9 9v0.01") }
 	val Verified by lazy { glyph("Verified", "M12 3l7 3v5c0 5 -3 8 -7 10c-4 -2 -7 -5 -7 -10V6Z", "M9 12l2.2 2.2L15.5 10") }

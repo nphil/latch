@@ -1,5 +1,9 @@
 package net.nateshome.rootmanager.app
 
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.stateIn
+import net.nateshome.rootmanager.ui.components.PaneSizeStore
 import android.app.Application
 import android.content.Intent
 import android.net.Uri
@@ -103,7 +107,7 @@ class AppGraph(private val app: Application, val demo: Boolean = false) : AskHos
 	val audit = AuditLog(File(stateDir, "audit.log"))
 
 	/** Settings as they were at start-up, for the few things fixed when an object is built. */
-	private val startup: AppSettings = runBlocking(Dispatchers.IO) { settings.flow.first() }
+	val startup: AppSettings = runBlocking(Dispatchers.IO) { settings.flow.first() }
 
 	@Volatile
 	private var randomizeNames = startup.randomizeOutputNames
@@ -198,13 +202,18 @@ class AppGraph(private val app: Application, val demo: Boolean = false) : AskHos
 
 	// ---- Feature environments ----
 
+	/** The list pane width, kept in Settings. Seeded from the settings read at start, so the first frame is already right. */
+	val paneSizes: PaneSizeStore = object : PaneSizeStore {
+		override val fraction: StateFlow<Float?> = settings.flow.map { it.listPaneFraction }.stateIn(ioScope, SharingStarted.Eagerly, startup.listPaneFraction)
+		override suspend fun save(fraction: Float?) { settings.update { it.copy(listPaneFraction = fraction) } }
+	}
+
 	val modules: ModulesViewModel by lazy {
 		ModulesViewModel(
 			engine, framework, audit, app.cacheDir, scope,
 			callbacks = ModulesCallbacks(
 				onOpenWebUi = { id -> WebUi.launch(app, id) },
 				onOpenScope = { pkg -> navigator.open(Dest.SCOPE, pkg) },
-				onBrowse = { navigator.open(Dest.DISCOVER) },
 				onInstallResult = ::onInstallResult,
 				onInstallStarted = { id -> feed.installStarted(id) },
 				onInstallFinished = { id, ok, reason ->
@@ -274,7 +283,9 @@ class AppGraph(private val app: Application, val demo: Boolean = false) : AskHos
 			authenticate = { pickers?.authenticate("Confirm boot image change") == true },
 			health = ShellHealthProbe(shell)::read,
 			exporter = AndroidImageExporter(app, folder = { downloadDir }, randomize = { randomizeNames }, token = ::randomToken),
-			pending = pendingInstalls
+			pending = pendingInstalls,
+			onOpenSettings = { id -> navigator.open(if (id == framework.id) Dest.XPOSED_SETTINGS else Dest.ENGINE_SETTINGS) },
+			onOpenLogs = { id -> navigator.open(if (id == framework.id) Dest.XPOSED_LOGS else Dest.ENGINE_LOGS) }
 		)
 	}
 
@@ -283,6 +294,7 @@ class AppGraph(private val app: Application, val demo: Boolean = false) : AskHos
 			engine, shell, apps, audit, hideUpdates, app.packageName,
 			onInstallModule = ::installHideModule,
 			onOpenDenyList = { navigator.open(Dest.DENYLIST) },
+			onOpenEngines = { navigator.open(Dest.ENGINES) },
 			openUrl = ::openUrl
 		)
 	}

@@ -52,6 +52,7 @@ data class SettingsInfo(
 data class SettingsActions(
 	val onThemeMode: (ThemeMode) -> Unit = {},
 	val onDynamicColor: (Boolean) -> Unit = {},
+	val onShowLabels: (Boolean) -> Unit = {},
 	val onUpdateChannel: (UpdateChannel) -> Unit = {},
 	val onRequireAuth: (Boolean) -> Unit = {},
 	val onRootUseNotice: (RootUseNotice) -> Unit = {},
@@ -60,10 +61,7 @@ data class SettingsActions(
 	val onPickDownloadFolder: () -> Unit = {},
 	val onResetDownloadFolder: () -> Unit = {},
 	val onRequestNotifications: () -> Unit = {},
-	val onOpenRepositories: () -> Unit = {},
-	val onOpenEngines: () -> Unit = {},
 	val onOpenSetup: () -> Unit = {},
-	val onOpenHide: () -> Unit = {},
 	val onOpenAudit: () -> Unit = {},
 	val onBackup: () -> Unit = {},
 	val onRestore: () -> Unit = {},
@@ -75,7 +73,7 @@ data class SettingsActions(
 private val WIDE_AT = 720.dp
 
 /**
- * Settings: Appearance, Root requests, Updates and sources, Backup and About, in one column
+ * Settings: Appearance, Root requests, Updates and downloads, Data, Diagnostics and About, in one column
  * that stops at 840 dp and is centred on wide screens.
  */
 @Composable
@@ -98,6 +96,7 @@ fun SettingsScreen(
 				RootRequestsSection(settings, info, actions)
 				UpdatesSection(settings, actions)
 				DataSection(actions)
+				DiagnosticsSection(actions)
 				AboutSection(info, actions)
 			}
 		}
@@ -108,6 +107,7 @@ fun SettingsScreen(
 private fun AppearanceSection(settings: AppSettings, info: SettingsInfo, actions: SettingsActions) {
 	SectionCard("Appearance") {
 		val modes = listOf(ThemeMode.SYSTEM to "System", ThemeMode.LIGHT to "Light", ThemeMode.DARK to "Dark")
+		ToggleRow("Show labels", settings.showLabels, actions.onShowLabels, glyph = AppIcons.Info, caption = "Name every button, not only its glyph")
 		FilterChipRow(
 			modes.map { (mode, label) -> ChipOption(mode.name, label) },
 			setOf(settings.themeMode.name),
@@ -150,23 +150,18 @@ private fun RootRequestsSection(settings: AppSettings, info: SettingsInfo, actio
 			onToggle = { name -> notices.firstOrNull { it.first.name == name }?.let { actions.onRootUseNotice(it.first) } }
 		)
 		ToggleRow("Confirm grants with device lock", settings.requireAuthForGrants, actions.onRequireAuth, glyph = AppIcons.Root)
-		NavRow("Hide root", actions.onOpenHide, glyph = AppIcons.Hooks)
-		NavRow("Setup checks", actions.onOpenSetup, glyph = AppIcons.Check)
-		NavRow("Audit log", actions.onOpenAudit, glyph = AppIcons.Clock)
 	}
 }
 
 @Composable
 private fun UpdatesSection(settings: AppSettings, actions: SettingsActions) {
-	SectionCard("Updates and sources") {
+	SectionCard("Updates and downloads") {
 		val channels = listOf(UpdateChannel.STABLE to "Stable", UpdateChannel.BETA to "Beta")
 		FilterChipRow(
 			channels.map { (channel, label) -> ChipOption(channel.name, label) },
 			setOf(if (settings.updateChannel == UpdateChannel.BETA) UpdateChannel.BETA.name else UpdateChannel.STABLE.name),
 			onToggle = { name -> channels.firstOrNull { it.first.name == name }?.let { actions.onUpdateChannel(it.first) } }
 		)
-		NavRow("Engines", actions.onOpenEngines, glyph = AppIcons.Hooks)
-		NavRow("Repositories", actions.onOpenRepositories, glyph = AppIcons.Discover)
 		ToggleRow("DNS over HTTPS", settings.dnsOverHttps, actions.onDnsOverHttps, glyph = AppIcons.Info, caption = "Look up download addresses privately")
 		NavRow("Download folder", actions.onPickDownloadFolder, glyph = AppIcons.Download, value = DownloadFolder.label(settings.downloadDir))
 		if (settings.downloadDir.isNotEmpty()) {
@@ -178,11 +173,19 @@ private fun UpdatesSection(settings: AppSettings, actions: SettingsActions) {
 
 @Composable
 private fun DataSection(actions: SettingsActions) {
-	SectionCard("Backup") {
+	SectionCard("Data") {
 		EqualButtonRow(
 			{ ActionButton("Back up", actions.onBackup, it, ActionStyle.Tonal, AppIcons.Download) },
 			{ ActionButton("Restore", actions.onRestore, it, ActionStyle.Tonal, AppIcons.Refresh) }
 		)
+	}
+}
+
+@Composable
+private fun DiagnosticsSection(actions: SettingsActions) {
+	SectionCard("Diagnostics") {
+		NavRow("Setup checks", actions.onOpenSetup, glyph = AppIcons.Diagnostics)
+		NavRow("Audit log", actions.onOpenAudit, glyph = AppIcons.Clock)
 	}
 }
 

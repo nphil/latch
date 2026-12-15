@@ -34,7 +34,7 @@ object Devices {
 	const val TABLET_PORTRAIT = "w906dp-h1358dp-xhdpi"
 }
 
-private fun card(
+internal fun card(
 	entry: PluginEntry,
 	version: String,
 	latest: String?,
@@ -94,7 +94,7 @@ abstract class EnginesScreenshots(private val device: String) {
 		EnginesScreen(
 			Loadable.Ready(listOf(card(magiskEntry, "31.1", "31.1", facts = magiskFacts), card(vectorEntry, "2.2", "2.2", facts = vectorFacts, health = healthy))),
 			NOW,
-			actions = OverviewActions(onOpenFrameworkLogs = {}, onOpenFrameworkSettings = {})
+			actions = OverviewActions(onOpenSettings = {}, onOpenLogs = {})
 		)
 	}
 
@@ -129,7 +129,7 @@ abstract class EnginesScreenshots(private val device: String) {
 		EnginesScreen(
 			Loadable.Ready(listOf(card(vectorEntry, "2.1", "2.2", facts = vectorFacts, health = healthy))),
 			NOW,
-			actions = OverviewActions(onOpenFrameworkLogs = {}, onOpenFrameworkSettings = {})
+			actions = OverviewActions(onOpenSettings = {}, onOpenLogs = {})
 		)
 	}
 

@@ -11,11 +11,14 @@ import net.nateshome.rootmanager.core.shell.Quote
 
 /** How HMA-OSS's config treats one app. */
 enum class HmaRule {
-	/** The root tools template is not applied (the app may still have rules of its own). */
+	/** HMA-OSS has no entry for the app. */
 	NONE,
 
 	/** The rule this app writes: the root tools template is applied. */
 	HIDDEN,
+
+	/** The app has an entry in HMA-OSS (made there, say) but this app's root tools template is not applied to it. */
+	SCOPED,
 
 	/** The user's own allow-list rule. Left alone; edit it in HMA-OSS. */
 	CUSTOM
@@ -77,7 +80,7 @@ internal object HmaConfig {
 	fun rule(root: JsonObject, pkg: String): HmaRule {
 		val entry = root.obj("scope")[pkg] as? JsonObject ?: return HmaRule.NONE
 		if ((entry["useWhitelist"] as? JsonPrimitive)?.booleanOrNull == true) return HmaRule.CUSTOM
-		return if (TEMPLATE in entry.strings("applyTemplates")) HmaRule.HIDDEN else HmaRule.NONE
+		return if (TEMPLATE in entry.strings("applyTemplates")) HmaRule.HIDDEN else HmaRule.SCOPED
 	}
 
 	/** Apps this app hides root from, per the config. */

@@ -34,16 +34,40 @@ object ModulesDestinations {
 	/** The shell destination id this screen fills. */
 	const val ID = Destinations.MODULES
 
+	/**
+	 * The file picker and its confirm dialog for installing modules from zip files. Returns the action for the app's
+	 * header (the one place Install lives), or null while the engine cannot install. Call it where the Modules tab is composed.
+	 */
 	@Composable
-	fun Content(viewModel: ModulesViewModel, modifier: Modifier = Modifier, initialKey: String? = null) {
+	fun rememberInstallFromFile(viewModel: ModulesViewModel): (() -> Unit)? {
+		val state by viewModel.state.collectAsState()
+		val resolver = LocalContext.current.contentResolver
+		var picked by remember { mutableStateOf<List<Uri>>(emptyList()) }
+		val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { picked = it }
+		if (picked.isNotEmpty()) {
+			val sources = remember(picked) { picked.map { zipSource(resolver, it) } }
+			AlertDialog(
+				onDismissRequest = { picked = emptyList() },
+				icon = { Icon(AppIcons.Download, null) },
+				title = { Text(if (sources.size == 1) "Install module?" else "Install ${sources.size} modules?") },
+				text = { Text(sources.joinToString("\n") { it.name }) },
+				confirmButton = {
+					TextButton(onClick = { viewModel.enqueueInstall(sources); picked = emptyList() }) { Text("Install") }
+				},
+				dismissButton = { TextButton(onClick = { picked = emptyList() }) { Text("Cancel") } },
+			)
+		}
+		return if ((state as? Loadable.Ready)?.value?.canInstall == true) ({ picker.launch(ZIP_TYPES) }) else null
+	}
+
+	/** The installed modules: filters, sort, list and detail, and the install console on top. Header-less; the app supplies the header and tabs. */
+	@Composable
+	fun Installed(viewModel: ModulesViewModel, modifier: Modifier = Modifier, initialKey: String? = null) {
 		val state by viewModel.state.collectAsState()
 		val console by viewModel.console.collectAsState()
-		val context = LocalContext.current
-		val resolver = context.contentResolver
+		val resolver = LocalContext.current.contentResolver
 		val scope = rememberCoroutineScope()
-		var picked by remember { mutableStateOf<List<Uri>>(emptyList()) }
 
-		val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { picked = it }
 		val saver = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/plain")) { uri ->
 			if (uri != null) {
 				val text = viewModel.logText()
@@ -67,9 +91,7 @@ object ModulesDestinations {
 				onOpenWebUi = viewModel::openWebUi,
 				onOpenScope = viewModel::openScope,
 				onChooseApps = viewModel::chooseApps,
-				onInstallFromFile = { picker.launch(ZIP_TYPES) },
 				onRetry = viewModel::retryFailed,
-				onBrowse = viewModel::browse,
 				onRefresh = viewModel::refresh,
 				onReboot = viewModel::reboot,
 				onDismissMessage = viewModel::dismissMessage,
@@ -88,20 +110,6 @@ object ModulesDestinations {
 				onSaveLog = { saver.launch(viewModel.logFileName()) },
 			),
 		)
-
-		if (picked.isNotEmpty()) {
-			val sources = remember(picked) { picked.map { zipSource(resolver, it) } }
-			AlertDialog(
-				onDismissRequest = { picked = emptyList() },
-				icon = { Icon(AppIcons.Download, null) },
-				title = { Text(if (sources.size == 1) "Install module?" else "Install ${sources.size} modules?") },
-				text = { Text(sources.joinToString("\n") { it.name }) },
-				confirmButton = {
-					TextButton(onClick = { viewModel.enqueueInstall(sources); picked = emptyList() }) { Text("Install") }
-				},
-				dismissButton = { TextButton(onClick = { picked = emptyList() }) { Text("Cancel") } },
-			)
-		}
 	}
 
 	private val ZIP_TYPES = arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream")

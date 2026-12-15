@@ -45,8 +45,8 @@ private fun card(entry: HideModuleEntry, id: String?, version: String, status: M
 
 private fun overview(
 	hma: ModuleCard, pif: ModuleCard, deny: Int? = 3, enforced: Boolean = true, zygisk: Boolean = true,
-	hmaEditable: Boolean = true, hmaNote: String? = null, hmaSetup: Boolean = false
-) = HideOverview(hma, pif, deny, enforced, zygisk, canInstall = true, canRefreshFingerprint = true, canSetZygisk = true, hmaEditable = hmaEditable, hmaNote = hmaNote, hmaSetup = hmaSetup)
+	hmaEditable: Boolean = true, hmaNote: String? = null, hmaSetup: Boolean = false, hidden: Int = 3, unfinished: Int = 1
+) = HideOverview(hma, pif, deny, enforced, zygisk, canInstall = true, canRefreshFingerprint = true, hmaEditable = hmaEditable, hmaNote = hmaNote, hmaSetup = hmaSetup, hiddenCount = hidden, unfinishedCount = unfinished)
 
 private val mixed = overview(
 	card(hmaEntry, "hma_oss_zygisk", "oss-177", ModuleStatus.ACTIVE, latest = "oss-179"),
@@ -56,19 +56,19 @@ private val mixed = overview(
 private val fresh = overview(
 	card(hmaEntry, null, "", ModuleStatus.NOT_INSTALLED, latest = "oss-179"),
 	card(pifEntry, null, "", ModuleStatus.NOT_INSTALLED, latest = "v19"),
-	deny = 0, enforced = false, zygisk = false, hmaEditable = false
+	deny = 0, enforced = false, zygisk = false, hmaEditable = false, hidden = 0, unfinished = 0
 )
 
 private val reboot = overview(
 	card(hmaEntry, "hma_oss_zygisk", "oss-179", ModuleStatus.NEEDS_REBOOT, latest = "oss-179"),
 	card(pifEntry, "playintegrityfork", "v18", ModuleStatus.INSTALLED, latest = "v19"),
-	deny = 1, enforced = true, hmaEditable = false, hmaNote = "Reboot once so HMA-OSS can start"
+	deny = 1, enforced = true, hmaEditable = false, hmaNote = "Reboot once so HMA-OSS can start", hidden = 1, unfinished = 1
 )
 
 private val setup = overview(
 	card(hmaEntry, "hma_oss_zygisk", "oss-179", ModuleStatus.ACTIVE, latest = "oss-179"),
 	card(pifEntry, "playintegrityfix", "v19", ModuleStatus.ACTIVE, latest = "v19"),
-	hmaEditable = false, hmaNote = "HMA-OSS has not saved any settings yet. Open it once and change one setting", hmaSetup = true
+	hmaEditable = false, hmaNote = "HMA-OSS has not saved any settings yet. Open it once and change one setting", hmaSetup = true, hidden = 0, unfinished = 0
 )
 
 private fun app(pkg: String, label: String, uid: Int = 10400) = AppInfo(pkg, label, uid)
@@ -80,6 +80,7 @@ private val rows = listOf(
 	row(app("com.example.bank", "Bank"), deny = true, hma = HmaRule.HIDDEN),
 	row(app("com.example.wallet", "Wallet"), deny = true, hma = HmaRule.HIDDEN),
 	row(app("com.example.game", "Arena Online"), deny = false, hma = HmaRule.NONE, someProcesses = true),
+	row(app("com.anthropic.claude", "Claude"), deny = false, hma = HmaRule.SCOPED),
 	row(app("com.example.mail", "Mail"), deny = false, hma = HmaRule.NONE),
 	row(app("com.example.maps", "Maps"), deny = false, hma = HmaRule.NONE),
 	row(app("com.example.shell", "Shell Tools"), deny = false, hma = HmaRule.NONE, root = true),

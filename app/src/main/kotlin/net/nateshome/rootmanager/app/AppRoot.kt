@@ -15,10 +15,14 @@ import kotlin.coroutines.cancellation.CancellationException
 import net.nateshome.rootmanager.ui.theme.Motion
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import net.nateshome.rootmanager.ui.components.LocalPaneSizeStore
+import net.nateshome.rootmanager.ui.components.LocalShowLabels
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.key
 import androidx.compose.runtime.getValue
@@ -46,12 +50,20 @@ import net.nateshome.rootmanager.app.setup.SetupViewModel
 import net.nateshome.rootmanager.core.Brand
 import net.nateshome.rootmanager.core.data.AuditEntry
 import net.nateshome.rootmanager.feature.discover.DiscoverDestinations
-import net.nateshome.rootmanager.feature.discover.DiscoverTab
 import net.nateshome.rootmanager.feature.engines.EnginesDestinations
 import net.nateshome.rootmanager.feature.hide.HideDestinations
 import net.nateshome.rootmanager.feature.modules.ModulesDestinations
 import net.nateshome.rootmanager.feature.root.RootDestinations
-import net.nateshome.rootmanager.feature.root.RootSection
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.runtime.saveable.rememberSaveable
+import net.nateshome.rootmanager.ui.components.HeaderAction
+import net.nateshome.rootmanager.ui.components.ScreenHeader
+import net.nateshome.rootmanager.ui.components.SectionTab
+import net.nateshome.rootmanager.ui.components.SectionTabs
+import net.nateshome.rootmanager.ui.components.Space
+import net.nateshome.rootmanager.ui.components.contentWidth
+import net.nateshome.rootmanager.ui.icons.AppIcons
 import net.nateshome.rootmanager.feature.xposed.XposedDestinations
 import net.nateshome.rootmanager.ui.screens.AskPhase
 import net.nateshome.rootmanager.ui.screens.AskRequest
@@ -81,6 +93,8 @@ fun AppRoot(graph: AppGraph) {
 	}
 	val offsetPx = Motion.rememberAxisOffset()
 	val states = rememberSaveableStateHolder()
+	val settings by graph.settings.flow.collectAsState(initial = graph.startup)
+	CompositionLocalProvider(LocalShowLabels provides settings.showLabels, LocalPaneSizeStore provides graph.paneSizes) {
 	AdaptiveShell(Destinations.all, nav.tab, onSelect = nav::selectTab, Modifier.fillMaxSize()) {
 		transition.AnimatedContent(
 			Modifier.fillMaxSize(),
@@ -95,6 +109,7 @@ fun AppRoot(graph: AppGraph) {
 			states.SaveableStateProvider(r.dest + "/" + r.arg) { Screen(graph, r, Modifier.fillMaxSize()) }
 		}
 	}
+	}
 }
 
 @Composable
@@ -102,23 +117,17 @@ private fun Screen(graph: AppGraph, route: Route, fill: Modifier) {
 	val nav = graph.navigator
 	when (route.dest) {
 		Dest.HOME -> HomePage(graph, fill)
-		Dest.ROOT, Dest.DENYLIST -> key(route) {
-			RootDestinations.Content(
-				graph.rootEnv, fill,
-				initialUid = route.arg?.toIntOrNull(),
-				initialScreen = if (route.dest == Dest.DENYLIST) RootSection.DENYLIST else RootSection.ROOT
-			)
-		}
-		Dest.MODULES -> key(route) { ModulesDestinations.Content(graph.modules, fill, initialKey = route.arg) }
+		Dest.ROOT -> key(route) { RootDestinations.Content(graph.rootEnv, fill, initialUid = route.arg?.toIntOrNull()) }
+		Dest.DENYLIST -> RootDestinations.DenyList(graph.rootEnv, nav::back, fill)
+		Dest.MODULES, Dest.DISCOVER -> key(route) { ModulesHub(graph, route, fill) }
+		Dest.SOURCES -> DiscoverDestinations.Sources(graph.discover, nav::back, fill)
+		Dest.XPOSED_STORE -> DiscoverDestinations.XposedStore(graph.discover, nav::back, fill)
 		Dest.SCOPE -> XposedDestinations.ScopePicker(graph.xposedEnv, route.arg.orEmpty(), nav::back, fill)
 		Dest.XPOSED_LOGS -> XposedDestinations.Logs(graph.xposedEnv, nav::back, fill)
 		Dest.XPOSED_SETTINGS -> XposedDestinations.Settings(graph.xposedEnv, nav::back, fill)
-		Dest.DISCOVER -> DiscoverDestinations.Content(graph.discover, fill, initialTab = discoverTab(route.arg))
-		Dest.ENGINES -> EnginesDestinations.Content(
-			graph.enginesEnv, fill,
-			onOpenXposedLogs = { nav.open(Dest.XPOSED_LOGS) },
-			onOpenXposedSettings = { nav.open(Dest.XPOSED_SETTINGS) }
-		)
+		Dest.ENGINE_LOGS -> RootDestinations.Logs(graph.rootEnv, nav::back, fill)
+		Dest.ENGINE_SETTINGS -> RootDestinations.EngineSettings(graph.rootEnv, nav::back, fill)
+		Dest.ENGINES -> EnginesDestinations.Content(graph.enginesEnv, fill)
 		Dest.HIDE -> HideDestinations.Content(graph.hideEnv, fill)
 		Dest.SETUP -> SetupPage(graph, fill)
 		Dest.AUDIT -> AuditPage(graph, fill)
@@ -127,7 +136,54 @@ private fun Screen(graph: AppGraph, route: Route, fill: Modifier) {
 	}
 }
 
-private fun discoverTab(arg: String?): DiscoverTab = DiscoverTab.entries.firstOrNull { it.name.equals(arg, ignoreCase = true) } ?: DiscoverTab.BROWSE
+/** The three segments of the Modules tab. */
+private enum class ModulesSegment(val id: String, val label: String) {
+	INSTALLED("installed", "Installed"), UPDATES("updates", "Updates"), BROWSE("browse", "Browse");
+
+	companion object {
+		fun of(id: String?) = entries.firstOrNull { it.id == id }
+	}
+}
+
+/**
+ * Modules: Installed, Updates and Browse as segments under one title. The open segment survives rotation and
+ * is where a deep link or Home's update row lands; switching fades through. Install sits on Installed,
+ * Sources and the Xposed store on Browse.
+ */
+@Composable
+private fun ModulesHub(graph: AppGraph, route: Route, modifier: Modifier) {
+	val nav = graph.navigator
+	val start = if (route.dest == Dest.DISCOVER) ModulesSegment.of(route.arg) ?: ModulesSegment.BROWSE else ModulesSegment.INSTALLED
+	var selected by rememberSaveable { mutableStateOf(start.id) }
+	val segment = ModulesSegment.of(selected) ?: ModulesSegment.INSTALLED
+	val updates by graph.feed.updates.collectAsState()
+	val install = ModulesDestinations.rememberInstallFromFile(graph.modules)
+	Column(modifier) {
+		Column(Modifier.contentWidth().padding(horizontal = Space.S4), verticalArrangement = Arrangement.spacedBy(Space.S3)) {
+			ScreenHeader("Modules", actions = {
+				when (segment) {
+					ModulesSegment.INSTALLED -> if (install != null) HeaderAction(AppIcons.AddApp, "Install", install)
+					ModulesSegment.BROWSE -> {
+						HeaderAction(AppIcons.Sources, "Sources") { nav.open(Dest.SOURCES) }
+						HeaderAction(AppIcons.Xposed, "Xposed store") { nav.open(Dest.XPOSED_STORE) }
+					}
+					ModulesSegment.UPDATES -> {}
+				}
+			})
+			SectionTabs(
+				ModulesSegment.entries.map { SectionTab(it.id, it.label, if (it == ModulesSegment.UPDATES && updates.isNotEmpty()) updates.size.toString() else null) },
+				selected, { selected = it }
+			)
+		}
+		AnimatedContent(segment, Modifier.weight(1f).fillMaxWidth(), transitionSpec = { Motion.fadeThrough() }, label = "modules-segment") { seg ->
+			when (seg) {
+				ModulesSegment.INSTALLED -> ModulesDestinations.Installed(graph.modules, Modifier.fillMaxSize(), initialKey = route.arg.takeIf { route.dest == Dest.MODULES })
+				ModulesSegment.UPDATES -> DiscoverDestinations.Updates(graph.discover, Modifier.fillMaxSize(), onShowBrowse = { selected = ModulesSegment.BROWSE.id })
+				ModulesSegment.BROWSE -> DiscoverDestinations.Browse(graph.discover, Modifier.fillMaxSize(), onOpenSources = { nav.open(Dest.SOURCES) })
+			}
+		}
+	}
+}
 
 @Composable
 private fun HomePage(graph: AppGraph, modifier: Modifier) {
@@ -146,7 +202,6 @@ private fun HomePage(graph: AppGraph, modifier: Modifier) {
 			onOpenModules = { nav.selectTab(Dest.MODULES) },
 			onOpenUpdates = { nav.open(Dest.DISCOVER, "updates") },
 			onOpenRoot = { nav.selectTab(Dest.ROOT) },
-			onOpenHide = { nav.open(Dest.HIDE) },
 			onOpenSetup = { nav.open(Dest.SETUP) },
 			onReboot = vm::reboot,
 			onRefresh = vm::refresh,
@@ -177,6 +232,7 @@ private fun SettingsPage(graph: AppGraph, modifier: Modifier) {
 		SettingsActions(
 			onThemeMode = vm::setTheme,
 			onDynamicColor = vm::setDynamicColor,
+			onShowLabels = vm::setShowLabels,
 			onUpdateChannel = vm::setUpdateChannel,
 			onRequireAuth = vm::setRequireAuth,
 			onRootUseNotice = vm::setRootUseNotice,
@@ -185,10 +241,7 @@ private fun SettingsPage(graph: AppGraph, modifier: Modifier) {
 			onPickDownloadFolder = vm::pickDownloadFolder,
 			onResetDownloadFolder = vm::resetDownloadFolder,
 			onRequestNotifications = vm::requestNotifications,
-			onOpenRepositories = { nav.open(Dest.DISCOVER, "repos") },
-			onOpenEngines = { nav.open(Dest.ENGINES) },
 			onOpenSetup = { nav.open(Dest.SETUP) },
-			onOpenHide = { nav.open(Dest.HIDE) },
 			onOpenAudit = { nav.open(Dest.AUDIT) },
 			onBackup = vm::backup,
 			onRestore = vm::restore,

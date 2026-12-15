@@ -345,10 +345,8 @@ class ViewModelTests {
 		val vm = settings(engine)
 		vm.setMountNamespace(MountNamespace.ISOLATE); vm.sync()
 		vm.setRestrictNew(true); vm.sync()
-		vm.setDenylistEnforced(true); vm.sync()
 		assertEquals(MountNamespace.ISOLATE, vm.d().mountNamespace)
 		assertTrue(vm.d().restrictNew)
-		assertTrue(vm.d().denylistEnforced)
 		vm.createHosts(); vm.sync()
 		assertTrue(vm.d().hostsCreated)
 
@@ -356,7 +354,6 @@ class ViewModelTests {
 		val lv = settings(limited)
 		lv.setZygisk(true); lv.sync()
 		lv.setRestrictNew(true); lv.sync()
-		lv.setDenylistEnforced(true); lv.sync()
 		lv.createHosts(); lv.sync()
 		assertTrue(limited.operations.isEmpty())
 		assertTrue(lv.d().values.isEmpty())

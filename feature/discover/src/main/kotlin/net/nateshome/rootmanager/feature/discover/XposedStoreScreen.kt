@@ -64,7 +64,7 @@ class XposedActions(
 /** The public Xposed module catalogue: a list, and the module page beside it or on top. */
 @Composable
 internal fun XposedStoreScreen(ui: XposedStoreUi, actions: XposedActions, modifier: Modifier = Modifier) {
-	val placeholder = PanePlaceholder("Pick a module", AppIcons.Hooks)
+	val placeholder = PanePlaceholder("Pick a module", AppIcons.Xposed)
 	PaneHost(
 		selected = ui.selectedPackage, onSelect = actions.onSelect, placeholder = placeholder,
 		list = { open -> XList(ui, open, actions) },
@@ -116,7 +116,7 @@ private fun XList(ui: XposedStoreUi, open: (String) -> Unit, actions: XposedActi
 			val e = row.entry
 			SelectableCard(selected = e.name == ui.selectedPackage, onClick = { open(e.name) }) {
 				Row(Modifier.padding(Space.S4), horizontalArrangement = Arrangement.spacedBy(Space.S4), verticalAlignment = Alignment.CenterVertically) {
-					Picture(null, AppIcons.Hooks)
+					Picture(null, AppIcons.Xposed)
 					Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.S1)) {
 						Text(e.title, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
 						Text(

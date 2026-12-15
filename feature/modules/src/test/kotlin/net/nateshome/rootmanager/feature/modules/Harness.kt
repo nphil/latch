@@ -37,7 +37,7 @@ object Fixtures {
 
 	fun state(filter: ModuleFilter = ModuleFilter.ALL, rebootPending: Boolean = false) = ModulesState(
 		items = items(), filter = filter, hasFramework = true, rebootPending = rebootPending,
-		canUpdate = true, canOpenWebUi = true, canOpenScope = true, canBrowse = true,
+		canUpdate = true, canOpenWebUi = true, canOpenScope = true,
 	)
 
 	private fun lines(vararg raw: String, error: Boolean = false): List<AnsiLine> {

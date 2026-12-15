@@ -44,7 +44,7 @@ fun GrantPickerScreen(
 			contentPadding = PaddingValues(Space.S4),
 			verticalArrangement = Arrangement.spacedBy(Space.S4)
 		) {
-			item { ScreenHeader("Add an app", onBack = actions.onBack) }
+			item { ScreenHeader("Add app", onBack = actions.onBack) }
 			item { SearchField(s.query, actions.onQuery) }
 			item {
 				FilterChipRow(

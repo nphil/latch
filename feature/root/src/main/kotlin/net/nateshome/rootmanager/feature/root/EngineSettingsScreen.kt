@@ -39,7 +39,6 @@ import net.nateshome.rootmanager.ui.icons.AppIcons
 
 data class SettingsActions(
 	val onZygisk: (Boolean) -> Unit = {},
-	val onDenylistEnforced: (Boolean) -> Unit = {},
 	val onRootAccess: (RootAccess) -> Unit = {},
 	val onMultiuser: (MultiuserMode) -> Unit = {},
 	val onMountNamespace: (MountNamespace) -> Unit = {},
@@ -82,14 +81,8 @@ fun EngineSettingsScreen(state: Loadable<SettingsData>, modifier: Modifier = Mod
 			if (d.zygiskNeedsReboot && Capability.ZYGISK in caps) {
 				Banner("Reboot to apply", kind = BannerKind.Caution, glyph = AppIcons.Power, actionLabel = "Reboot", onAction = actions.onReboot)
 			}
-			if (Capability.ZYGISK in caps || Capability.DENYLIST in caps) {
-				SectionCard {
-					if (Capability.ZYGISK in caps) ToggleRow("Zygisk", d.zygisk, actions.onZygisk, caption = "Lets modules run inside apps")
-					if (Capability.DENYLIST in caps && Capability.ZYGISK in caps) {
-						HorizontalDivider()
-						ToggleRow("Enforce DenyList", d.denylistEnforced, actions.onDenylistEnforced, caption = "Hide root from the apps on the DenyList")
-					}
-				}
+			if (Capability.ZYGISK in caps) {
+				SectionCard { ToggleRow("Zygisk", d.zygisk, actions.onZygisk, caption = "Lets modules run inside apps") }
 			}
 			if (Capability.SU_SETTINGS in caps) {
 				SectionCard {

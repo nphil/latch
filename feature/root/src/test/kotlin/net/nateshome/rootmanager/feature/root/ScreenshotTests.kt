@@ -60,7 +60,7 @@ abstract class RootScreenshots(private val device: String) {
 		val engine = FakeEngine()
 		val vm = rootVm(engine)
 		engine.emitRefused(10400)
-		shoot("list", dark) { RootScreen(vm.state.value) }
+		shoot("list", dark) { RootScreen(vm.state.value, actions = RootActions(onOpenHide = {})) }
 	}
 
 	private fun detail(dark: Boolean) {
