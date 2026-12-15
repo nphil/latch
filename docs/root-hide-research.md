@@ -39,3 +39,8 @@
 - Secondary sources used: droidrooter.com, thecustomrom.com, magisk.dev, privacyportal.co.uk.
 
 **Next step:** nothing needed from you yet. Tell me if you want me to read Latch's root screen next.
+## How the app does it now (2026-12-15)
+- HMA-OSS status comes from `/data/misc/hide_my_applist_*/status.json` (`workMode` 1 = active), never from `config.json`.
+- `config.json` only exists after HMA-OSS's own app saves a setting; its service watches that path, so a file created by anyone else is ignored until a reboot. The Hide root screen therefore shows "Open HMA-OSS once to finish setup" and edits the config only once it exists (hash check, one-time backup, read-back).
+- "Needs reboot" is shown only for a pending `modules_update/<id>` or a remove flag.
+- Until the config exists, the per-app switch changes the Magisk DenyList only.
