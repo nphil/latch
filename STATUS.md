@@ -1,6 +1,6 @@
 # Latch status
 
-Updated 2026-12-15 13:25 EST. Resume point: **Phase 5 trial**. v0.1.5 released (HMA status fix). Open: Nitin opens HMA-OSS once and saves a setting, then test Hide root per-app switches on the tablet (config edit path is untested on device); Play Integrity Fork not installed (not needed unless an app demands it).
+Updated 2026-12-15 18:30 EST. Resume point: **v0.1.6 pre-release checks on the tablet** (needs it unlocked + Nitin's "go"): screenshots of home, root, hide, modules, discover/updates, engines, settings; rerun `tools/e2e-update.sh` (Updates now under Modules; "Refresh"); then G3. Tablet has test build 0.1.6-rc2 (code 36). Batch: IA cleanup (`docs/ia-plan.md`), Show labels, resizable list pane, Hide root live HMA state + queued toggles, root shell subshell wrapper.
 
 ## Done
 - G1 granted; Phase 0 (refs, scaffold, fixtures, parity maps).
