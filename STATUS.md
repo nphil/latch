@@ -1,18 +1,18 @@
 # Latch status
 
-Updated 2026-12-15 02:25 EST. Resume point: **v0.1.4 pre-release checks on the tablet** (needs it unlocked): 1) `tools/e2e-update.sh` (update pipeline end to end), 2) see a root-use toast on screen, 3) look at the new theme on device, then ask G3 for v0.1.4.
+Updated 2026-12-15 11:45 EST. Resume point: **Phase 5 trial**. v0.1.4 released (G3 11:25): root-use notices, update flow, Hide root, Calm Lucent look. After Nitin updates + reboots: delete /data/local/tmp/h14 on the tablet, confirm helper 1.4 runs from the module dir and Home no longer says helper not running; Hide root tools not yet installed/tested on device (his tap).
 
 ## Done
 - G1 granted; Phase 0 (refs, scaffold, fixtures, parity maps).
 - Phase 1 + G2: icon A; look approved with changes (one-row Install/Browse, simplicity, glyphs, Material You). Rules in `ui/DESIGN.md`.
 - Phase 2: all slices S1-S10 built; full build, unit tests, lint, brand check green (commit a520532). Parity status column in `docs/parity/*`.
 
-## v0.1.4 batch (built 2026-12-14/15, unreleased)
+## v0.1.4 batch (released 2026-12-15, versionCode 29)
 - Root-use notices: helper 1.4 (inotify on the recorder log, drops a copy into the app cache, broadcast) + `RootUseReceiver` (no root); global Toast/Notification/Off + per-app switch. Verified on tablet while locked: toasts posted, su latency normal. Helper 1.3 had a feedback loop (never released).
 - Update flow: install ledger, pending-reboot = installed, sha-keyed download cache, Update all with one summary, Try again; details in Decisions.
 - Hide root (`feature/hide`): HMA-OSS + Play Integrity Fork + DenyList, per-app switch, self-test, updates via `UpdateFeed.addSource`. Research: `docs/root-hide-research.md`. Nothing installed on the tablet yet (user-tapped only).
 - Look: "Calm Lucent" + subtle colour (Nitin's pick 2026-12-14), rules in `ui/DESIGN.md`.
-- Tablet now: test build 0.1.4-rc2 (versionCode 26, release key) installed; helper 1.4 running from /data/local/tmp/h14 until reboot, and installed for next boot (after a reboot delete /data/local/tmp/h14).
+- Device checks before release: `tools/e2e-update.sh` 37/37, toast seen on screen, no shadows (NoShadowTest), real icons. Tablet had test build rc3 (27); helper 1.4 running from /data/local/tmp/h14 until reboot, and installed for next boot (after a reboot delete /data/local/tmp/h14).
 
 ## Switch-over (G4, 2026-12-06 17:25)
 - Removed on the tablet: Magisk app, MMRL, WebUI X. Magisk engine 31.1 untouched. Undo: `Download/Magisk-v31.1.apk` (sha256 89cefac0...c6e7).
