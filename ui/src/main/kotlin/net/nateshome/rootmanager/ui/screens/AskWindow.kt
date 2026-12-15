@@ -1,6 +1,5 @@
 package net.nateshome.rootmanager.ui.screens
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -21,7 +20,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
@@ -51,12 +49,14 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import net.nateshome.rootmanager.ui.components.ActionButton
 import net.nateshome.rootmanager.ui.components.ActionStyle
-import net.nateshome.rootmanager.ui.components.EqualButtonRow
+import net.nateshome.rootmanager.ui.components.IconTile
+import net.nateshome.rootmanager.ui.components.TileTone
 import net.nateshome.rootmanager.ui.components.Space
 import net.nateshome.rootmanager.ui.components.Tokens
 import net.nateshome.rootmanager.ui.icons.AppIcons
 import net.nateshome.rootmanager.ui.theme.MonoTextStyle
 import net.nateshome.rootmanager.ui.theme.status
+import net.nateshome.rootmanager.ui.theme.tones
 
 /**
  * What the person chose. [ALLOW_10_MIN] is "Allow this time" (a ten-minute grant; the window says "Lasts 10 minutes");
@@ -92,10 +92,10 @@ sealed interface AskPhase {
 private val Gutter = 64.dp
 
 /**
- * The Ask window, a plain M3 dialog: an app tried to use root and was refused. Stateless; the Ask
+ * The Ask window, a raised 32 dp dialog: an app tried to use root and was refused. Stateless; the Ask
  * activity owns the countdown and the remember flag (ticked by default, so the buttons read
  * "Always allow" / "Always deny"). One left text column (the header text, Details, the countdown
- * and Remember all start on it) and one right edge for the buttons.
+ * and Remember all start on it) and one right edge for the buttons, which span the full inner width.
  * The requesting app's own icon is the only picture.
  */
 @Composable
@@ -112,9 +112,9 @@ fun AskWindow(
 	val colors = MaterialTheme.colorScheme
 	Surface(
 		modifier.widthIn(max = 400.dp).fillMaxWidth(),
-		shape = RoundedCornerShape(28.dp),
-		color = colors.surfaceContainerHigh,
-		shadowElevation = 6.dp
+		shape = Tokens.CardShape,
+		color = MaterialTheme.tones.raised,
+		shadowElevation = 14.dp
 	) {
 		Column(Modifier.padding(Space.S6)) {
 			// TalkBack order: who is asking, then the countdown, Remember, and the buttons.
@@ -144,12 +144,13 @@ fun AskWindow(
 					is AskPhase.Asking -> AskingFields(phase, remember, onRememberChange)
 					is AskPhase.Allowed -> AllowedStatus(phase)
 				}
-				Spacer(Modifier.height(Space.S6))
-				Box(Modifier.traversalSlot(3f)) {
-					when (phase) {
-						is AskPhase.Asking -> AskingButtons(remember, onChoice)
-						is AskPhase.Allowed -> AllowedButtons(phase, onReopen, onClose)
-					}
+			}
+			// The buttons own the full inner width (the right edge is the dialog's), so the glyph-led pair stays on one line.
+			Spacer(Modifier.height(Space.S6))
+			Box(Modifier.traversalSlot(3f)) {
+				when (phase) {
+					is AskPhase.Asking -> AskingButtons(remember, onChoice)
+					is AskPhase.Allowed -> AllowedButtons(phase, onReopen, onClose)
 				}
 			}
 		}
@@ -192,7 +193,7 @@ private fun Details(packageText: String) {
 					Surface(
 						onClick = { listAll = !listAll },
 						shape = Tokens.ChipShape,
-						color = colors.secondaryContainer,
+						color = colors.surfaceContainerHighest,
 						modifier = Modifier.minimumInteractiveComponentSize().semantics {
 							contentDescription = "${all.size - 1} more packages"
 							stateDescription = if (listAll) "Expanded" else "Collapsed"
@@ -202,7 +203,7 @@ private fun Details(packageText: String) {
 							"+${all.size - 1}",
 							Modifier.heightIn(min = Tokens.ChipHeight).padding(horizontal = Space.S3, vertical = Space.S1),
 							style = MaterialTheme.typography.labelLarge,
-							color = colors.onSecondaryContainer,
+							color = colors.onSurfaceVariant,
 							maxLines = 1
 						)
 					}
@@ -232,11 +233,7 @@ private fun AppIconSlot(request: AskRequest) {
 	if (request.icon != null) {
 		Image(request.icon, contentDescription = null, Modifier.size(48.dp))
 	} else {
-		Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.primary, modifier = Modifier.size(48.dp)) {
-			Box(contentAlignment = Alignment.Center) {
-				Icon(request.glyph ?: AppIcons.Modules, null, Modifier.size(24.dp), tint = MaterialTheme.colorScheme.onPrimary)
-			}
-		}
+		IconTile(request.glyph ?: AppIcons.Modules, tone = TileTone.Neutral, size = 48.dp, glyphSize = 24.dp)
 	}
 }
 
@@ -281,7 +278,7 @@ private fun AskingFields(phase: AskPhase.Asking, remember: Boolean, onRememberCh
 @Composable
 private fun AskingButtons(remember: Boolean, onChoice: (AskChoice) -> Unit) {
 	Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(Space.S2)) {
-		// Text-only pair, right-aligned inside the text column; wraps onto two right-aligned lines at large text.
+		// A glyph-led pair on the dialog's right edge; wraps onto two right-aligned lines at large text.
 		FlowRow(
 			Modifier.fillMaxWidth(),
 			horizontalArrangement = Arrangement.spacedBy(Space.S2, Alignment.End),
@@ -290,12 +287,12 @@ private fun AskingButtons(remember: Boolean, onChoice: (AskChoice) -> Unit) {
 			ActionButton(
 				if (remember) "Always deny" else "Deny this time",
 				{ onChoice(if (remember) AskChoice.ALWAYS_DENY else AskChoice.DENY) },
-				style = ActionStyle.DangerTonal
+				style = ActionStyle.DangerTonal, glyph = AppIcons.Close
 			)
 			ActionButton(
 				if (remember) "Always allow" else "Allow this time",
 				{ onChoice(if (remember) AskChoice.ALWAYS_ALLOW else AskChoice.ALLOW_10_MIN) },
-				style = ActionStyle.Primary, height = Tokens.ButtonHeight
+				style = ActionStyle.Primary, glyph = AppIcons.Check, height = Tokens.ButtonHeight
 			)
 		}
 		// "Allow this time" is not one request: the app may use root freely for the whole grant.
@@ -330,7 +327,7 @@ private fun AllowedButtons(phase: AskPhase.Allowed, onReopen: () -> Unit, onClos
 		horizontalArrangement = Arrangement.spacedBy(Space.S2, Alignment.End),
 		verticalArrangement = Arrangement.spacedBy(Space.S2)
 	) {
-		if (phase.canReopen) ActionButton("Reopen", onReopen, style = ActionStyle.Tonal)
+		if (phase.canReopen) ActionButton("Reopen", onReopen, style = ActionStyle.Tonal, glyph = AppIcons.OpenOut)
 		ActionButton("Done", onClose, style = ActionStyle.Tonal)
 	}
 }

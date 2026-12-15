@@ -69,7 +69,8 @@ fun moduleItems(
 			key = "root:${it.id}", id = it.id, kind = ModuleKind.ROOT, name = it.name, version = it.version,
 			author = it.author, description = it.description, enabled = it.enabled,
 			pendingRemove = it.pendingRemove, pendingUpdate = it.pendingUpdate,
-			hasAction = it.hasAction, hasWebUi = it.hasWebUi, update = updates[it.id],
+			// An update that is installed and waits for a reboot counts as installed: no "Update" next to it.
+			hasAction = it.hasAction, hasWebUi = it.hasWebUi, update = updates[it.id].takeUnless { _ -> it.pendingUpdate },
 		)
 	}.sortedBy { it.name.lowercase() }
 	val xItems = xposed.map {
@@ -143,7 +144,28 @@ data class ConsoleJob(
 	val phase: JobPhase,
 	val lines: List<AnsiLine> = emptyList(),
 	val xposedPackage: String? = null,
-)
+	/** The root module this install updates, when it came from an update list. */
+	val moduleId: String? = null,
+) {
+	/** A failed install can be run again from the same source. */
+	val retryable: Boolean get() = kind == JobKind.INSTALL && phase is JobPhase.Failed
+
+	/** Why a failed job failed: the exception, else the last error line, else the exit code. */
+	val failure: String?
+		get() = (phase as? JobPhase.Failed)?.let { f ->
+			f.reason ?: lines.lastOrNull { it.error && it.text.isNotBlank() }?.text?.trim()?.trimStart('!', ' ') ?: "The install stopped (exit code ${f.exitCode ?: "unknown"})"
+		}
+}
+
+/** How a run of installs ended, once none is left: "3 updated, reboot to apply". */
+data class InstallSummary(val done: Int, val failed: Int, val updates: Boolean, val reboot: Boolean) {
+	val text: String
+		get() = buildString {
+			append(done).append(if (updates) " updated" else " installed")
+			if (failed > 0) append(", ").append(failed).append(" failed")
+			if (reboot) append(", reboot to apply")
+		}
+}
 
 data class ConsoleState(
 	val jobs: List<ConsoleJob> = emptyList(),
@@ -153,15 +175,34 @@ data class ConsoleState(
 	/** Something is queued or running, so leaving the screen needs a warning. */
 	val running: Boolean get() = jobs.any { !it.phase.finished }
 	val current: ConsoleJob? get() = jobs.getOrNull(selected)
+
+	/** Install jobs that failed, oldest first. */
+	val failedInstalls: List<ConsoleJob> get() = jobs.filter { it.retryable }
+
+	/** The one result line for two or more installs once all of them ended; null otherwise. [rebootPending] is the Modules state's flag. */
+	fun summary(rebootPending: Boolean): InstallSummary? {
+		val installs = jobs.filter { it.kind == JobKind.INSTALL }
+		if (installs.size < 2 || running) return null
+		val ok = installs.filter { it.phase == JobPhase.Done }
+		return InstallSummary(
+			done = ok.size, failed = installs.size - ok.size,
+			updates = ok.isNotEmpty() && ok.all { it.moduleId != null },
+			reboot = rebootPending && ok.any { it.xposedPackage == null },
+		)
+	}
 }
 
-/** A zip to install: [copyTo] writes it to a cache file (from a content URI or a download). */
-/** [xposedPackage] is set when the file installs an Xposed module, so the result card can offer "Turn on and choose apps". */
-class ZipSource(val name: String, val xposedPackage: String? = null, val copyTo: suspend (File) -> Outcome<Unit>)
+/**
+ * A zip to install: [copyTo] writes it to a cache file (from a content URI or a download).
+ * [xposedPackage] is set when the file installs an Xposed module, so the result card can offer "Turn on and choose apps".
+ * [moduleId] is set when the zip updates an installed root module: the install is then reported back
+ * through [ModulesCallbacks.onInstallFinished], and the same module is never queued twice.
+ */
+class ZipSource(val name: String, val xposedPackage: String? = null, val moduleId: String? = null, val copyTo: suspend (File) -> Outcome<Unit>)
 
-/** Downloads a module update zip. The app wires this to the discover feature's downloader. */
+/** Gets a module update's zip into [dest]. The app wires this to the Discover feature's download cache, so a zip fetched once is never fetched again. */
 fun interface ZipFetcher {
-	suspend fun fetch(url: String, dest: File): Outcome<Unit>
+	suspend fun fetch(id: String, update: Update, dest: File): Outcome<Unit>
 }
 
 /**
@@ -175,4 +216,8 @@ data class ModulesCallbacks(
 	val onReboot: (() -> Unit)? = null,
 	/** Result-card next step after an install; [kind] is "module", "xposed" or "engine", [key] its id or package. */
 	val onInstallResult: ((kind: String, key: String) -> Unit)? = null,
+	/** An update install for [moduleId] was queued: the update list stops offering it. */
+	val onInstallStarted: ((moduleId: String) -> Unit)? = null,
+	/** An update install for [moduleId] ended; [reason] says why it failed. The update lists refresh from this. */
+	val onInstallFinished: ((moduleId: String, ok: Boolean, reason: String?) -> Unit)? = null,
 )

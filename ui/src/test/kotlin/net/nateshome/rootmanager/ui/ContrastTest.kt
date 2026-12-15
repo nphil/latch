@@ -8,7 +8,10 @@ import androidx.compose.ui.graphics.luminance
 import net.nateshome.rootmanager.core.Brand
 import net.nateshome.rootmanager.ui.theme.AppPalettes
 import net.nateshome.rootmanager.ui.theme.StatusColors
+import net.nateshome.rootmanager.ui.theme.SOFT_TINT
 import net.nateshome.rootmanager.ui.theme.brandPalette
+import net.nateshome.rootmanager.ui.theme.softInk
+import net.nateshome.rootmanager.ui.theme.tonesFor
 import net.nateshome.rootmanager.ui.theme.toDarkScheme
 import net.nateshome.rootmanager.ui.theme.toLightScheme
 import org.junit.Assert.assertTrue
@@ -82,5 +85,68 @@ class ContrastTest {
 		}
 		println("contrast: $checked pairs, worst ${"%.2f".format(worst)}")
 		assertTrue("Below 4.5:1:\n" + failures.joinToString("\n"), failures.isEmpty())
+	}
+
+	/**
+	 * The Calm Lucent look as drawn: tone tiers, tinted tiles and pills, the raised open row, the rail's wash.
+	 * Text pairs need 4.5:1, glyph pairs 3:1, in every palette, light and dark.
+	 */
+	@Test fun `calm lucent pairs hold in every palette and variant`() {
+		val failures = mutableListOf<String>()
+		var checked = 0
+		for (p in AppPalettes + brandPalette(Color(Brand.seedColor))) {
+			for (dark in listOf(false, true)) {
+				val spec = if (dark) p.dark else p.light
+				val cs = if (dark) spec.toDarkScheme() else spec.toLightScheme()
+				val st = if (dark) StatusColors.Dark else StatusColors.Light
+				val t = tonesFor(cs)
+				val where = "${p.id} ${if (dark) "dark" else "light"}"
+				fun check(what: String, fg: Color, bg: Color, min: Double = 4.5) {
+					checked++
+					val r = ratio(fg.compositeOver(bg), bg)
+					if (r < min) failures += "$where: $what = ${"%.2f".format(r)} < $min"
+				}
+				val inks = listOf("ok" to st.ok, "warn" to st.warn, "info" to st.info, "bad" to st.bad, "off" to st.off)
+				val tiers = listOf("canvas" to cs.surface, "card" to t.card, "raised" to t.raised, "well" to t.well)
+				for ((n, bg) in tiers) {
+					check("onSurface on $n", cs.onSurface, bg)
+					check("onSurfaceVariant on $n", cs.onSurfaceVariant, bg)
+					check("primary glyph on $n", cs.primary, bg, 3.0)
+					check("error glyph on $n", cs.error, bg, 3.0)
+					for ((kn, ink) in inks) {
+						check("$kn glyph on $n", ink, bg, 3.0)
+						// A status pill: soft ink over the ink's own 18% tint.
+						check("$kn pill text on $n", cs.softInk(ink), ink.copy(alpha = SOFT_TINT).compositeOver(bg))
+					}
+					// DangerTonal button and the hold button (tint, and the hold wash on top of it).
+					val danger = cs.error.copy(alpha = SOFT_TINT).compositeOver(bg)
+					check("danger button text on $n", cs.softInk(cs.error), danger)
+					check("hold button text mid-hold on $n", cs.softInk(cs.error), cs.error.copy(alpha = 0.12f).compositeOver(danger))
+					// Tinted icon tiles: container role at 60%.
+					check("primary tile glyph on $n", cs.onPrimaryContainer, cs.primaryContainer.copy(alpha = 0.6f).compositeOver(bg))
+					check("secondary tile glyph on $n", cs.onSecondaryContainer, cs.secondaryContainer.copy(alpha = 0.6f).compositeOver(bg))
+					check("tertiary tile glyph on $n", cs.onTertiaryContainer, cs.tertiaryContainer.copy(alpha = 0.6f).compositeOver(bg))
+					check("error tile glyph on $n", cs.onErrorContainer, cs.errorContainer.copy(alpha = 0.6f).compositeOver(bg))
+				}
+				check("neutral tile glyph", cs.onSurfaceVariant, t.well)
+				// Home status pills: a faint container wash over the card.
+				for ((n, c) in listOf("primary" to cs.primaryContainer, "tertiary" to cs.tertiaryContainer)) {
+					val wash = c.copy(alpha = 0.4f).compositeOver(t.card)
+					check("onSurface on $n pill wash", cs.onSurface, wash)
+					check("onSurfaceVariant glyph on $n pill wash", cs.onSurfaceVariant, wash)
+					for ((kn, ink) in inks) check("$kn tick on $n pill wash", ink, wash, 3.0)
+				}
+				// Open rail item and bottom-bar item: raised, plus the primaryContainer wash.
+				check("rail glyph on open item", cs.onPrimaryContainer, cs.primaryContainer.copy(alpha = 0.55f).compositeOver(t.raised))
+				check("open label on bar", cs.onSurface, t.card)
+				// Open filter/tab segment and its badge.
+				check("badge on open tab", cs.onPrimaryContainer, cs.primaryContainer)
+				check("badge on rest tab", cs.onSurfaceVariant, t.well)
+				// Info banner glyph (soft info on the card) and the warn glyph of the attention card.
+				check("info banner glyph", cs.softInk(st.info), t.card, 3.0)
+			}
+		}
+		println("calm lucent contrast: $checked pairs")
+		assertTrue("Below threshold:\n" + failures.joinToString("\n"), failures.isEmpty())
 	}
 }

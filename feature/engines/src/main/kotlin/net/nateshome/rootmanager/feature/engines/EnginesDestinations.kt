@@ -54,6 +54,7 @@ object EnginesDestinations {
 					onUpdate = { vm.openPackage(it.id, update = true) },
 					onManage = { vm.openPackage(it.id, update = false) },
 					onRefresh = vm::refresh,
+					onReboot = { vm.reboot(soft = false) },
 					onOpenFrameworkLogs = onOpenXposedLogs,
 					onOpenFrameworkSettings = onOpenXposedSettings
 				)
@@ -73,7 +74,7 @@ object EnginesDestinations {
 				)
 			)
 			is Page.ConfirmWrite -> BootWriteScreen(page, Modifier.fillMaxSize(), onCancel = vm::cancelWrite, onConfirm = vm::confirmWrite)
-			is Page.Console -> ConsoleScreen(page, Modifier.fillMaxSize(), ConsoleActions(onDone = vm::back, onReboot = vm::reboot, onSaveLog = { saver.launch(logName(page)) }))
+			is Page.Console -> ConsoleScreen(page, Modifier.fillMaxSize(), ConsoleActions(onDone = vm::back, onReboot = vm::reboot, onSaveLog = { saver.launch(logName(page)) }, onRetry = vm::retry))
 		} }
 	}
 }

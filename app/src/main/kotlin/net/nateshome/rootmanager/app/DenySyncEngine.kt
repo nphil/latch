@@ -16,14 +16,21 @@ import net.nateshome.rootmanager.feature.ask.HelperState
 class DenySyncEngine(
 	private val inner: RootEngine,
 	private val shell: RootShell,
-	private val nowSeconds: () -> Long = { System.currentTimeMillis() / 1000 }
+	private val nowSeconds: () -> Long = { System.currentTimeMillis() / 1000 },
+	/** Runs after any grant changed (Hide root keeps its list of root tools in step). Must not wait for long. */
+	private val onGrantsChanged: () -> Unit = {}
 ) : RootEngine by inner {
-	override suspend fun setGrant(grant: Grant): Outcome<Unit> = inner.setGrant(grant).also { if (it.isOk) sync() }
+	override suspend fun setGrant(grant: Grant): Outcome<Unit> = inner.setGrant(grant).also { if (it.isOk) changed() }
 
 	override suspend fun updateGrant(expected: Grant, next: Grant): Outcome<Unit> =
-		inner.updateGrant(expected, next).also { if (it.isOk) sync() }
+		inner.updateGrant(expected, next).also { if (it.isOk) changed() }
 
-	override suspend fun revokeGrant(uid: Int): Outcome<Unit> = inner.revokeGrant(uid).also { if (it.isOk) sync() }
+	override suspend fun revokeGrant(uid: Int): Outcome<Unit> = inner.revokeGrant(uid).also { if (it.isOk) changed() }
+
+	private suspend fun changed() {
+		sync()
+		onGrantsChanged()
+	}
 
 	override suspend fun setSetting(key: String, value: Int): Outcome<Unit> =
 		inner.setSetting(key, value).also { if (it.isOk && key == SettingKey.MULTIUSER_MODE) sync() }

@@ -68,6 +68,7 @@ object ModulesDestinations {
 				onOpenScope = viewModel::openScope,
 				onChooseApps = viewModel::chooseApps,
 				onInstallFromFile = { picker.launch(ZIP_TYPES) },
+				onRetry = viewModel::retryFailed,
 				onBrowse = viewModel::browse,
 				onRefresh = viewModel::refresh,
 				onReboot = viewModel::reboot,

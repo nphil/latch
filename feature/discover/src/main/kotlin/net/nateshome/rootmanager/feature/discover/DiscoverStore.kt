@@ -65,8 +65,11 @@ class DiscoverStore(private val store: DataStore<Preferences>, private val polic
 	/** Module ids whose updates the user muted. */
 	val ignored: Flow<Set<String>> = store.data.map { it[IGNORED].orEmpty() }
 
-	/** Module id to the address of the repository the user trusts for its updates. */
-	val origins: Flow<Map<String, String>> = store.data.map { readOrigins(it) }
+	/** Module id to the addresses of the repositories the user trusts for its updates. */
+	val origins: Flow<Map<String, Set<String>>> = store.data.map { readOrigins(it) }
+
+	/** Releases that proved to hold an older version than their catalogue entry says; see [UpdateMerge.overstatedKey]. */
+	val overstated: Flow<Set<String>> = store.data.map { it[OVERSTATED].orEmpty() }
 
 	/** Warn about modules on the blacklist (MM-39). On by default, as in MMRL. */
 	val blacklistAlerts: Flow<Boolean> = store.data.map { it[BLACKLIST_ALERTS] ?: true }
@@ -109,9 +112,20 @@ class DiscoverStore(private val store: DataStore<Preferences>, private val polic
 		}
 	}
 
-	/** Trusts [repoUrl] for updates of [moduleId]; replaces an earlier choice. */
-	suspend fun setOrigin(moduleId: String, repoUrl: String) {
-		store.edit { p -> p[ORIGINS] = encodeOrigins(readOrigins(p) + (moduleId to repoUrl)) }
+	/**
+	 * Trusts [repoUrl] for updates of [moduleId] from now on. Earlier choices stay: trusting a second
+	 * repository does not make the first one ask again.
+	 */
+	suspend fun trustOrigin(moduleId: String, repoUrl: String) {
+		store.edit { p ->
+			val all = readOrigins(p)
+			p[ORIGINS_V2] = encodeOrigins(all + (moduleId to all[moduleId].orEmpty() + repoUrl))
+		}
+	}
+
+	/** Remembers that a catalogue entry promised more than its zip holds, so the same entry is not offered again. */
+	suspend fun markOverstated(moduleId: String, zipUrl: String, versionCode: Long) {
+		store.edit { p -> p[OVERSTATED] = p[OVERSTATED].orEmpty() + UpdateMerge.overstatedKey(moduleId, zipUrl, versionCode) }
 	}
 
 	suspend fun setBlacklistAlerts(on: Boolean) {
@@ -141,17 +155,29 @@ class DiscoverStore(private val store: DataStore<Preferences>, private val polic
 		}
 	}
 
-	private fun readOrigins(p: Preferences): Map<String, String> {
-		val raw = p[ORIGINS] ?: return emptyMap()
-		return try {
-			RepoJson.json.decodeFromString(MapSerializer(String.serializer(), String.serializer()), raw)
+	/** The older single-repository choices and the newer lists, merged; a module can trust several repositories. */
+	private fun readOrigins(p: Preferences): Map<String, Set<String>> {
+		val out = LinkedHashMap<String, Set<String>>()
+		try {
+			p[ORIGINS]?.let { raw ->
+				RepoJson.json.decodeFromString(MapSerializer(String.serializer(), String.serializer()), raw).forEach { (id, url) -> out[id] = setOf(url) }
+			}
 		} catch (e: Exception) {
-			emptyMap()
+			// an unreadable old record means no old choices
 		}
+		try {
+			p[ORIGINS_V2]?.let { raw ->
+				RepoJson.json.decodeFromString(MapSerializer(String.serializer(), ListSerializer(String.serializer())), raw)
+					.forEach { (id, urls) -> out[id] = out[id].orEmpty() + urls }
+			}
+		} catch (e: Exception) {
+			// an unreadable record means no choices; the user is asked again rather than trusted blindly
+		}
+		return out
 	}
 
-	private fun encodeOrigins(map: Map<String, String>): String =
-		RepoJson.json.encodeToString(MapSerializer(String.serializer(), String.serializer()), map)
+	private fun encodeOrigins(map: Map<String, Set<String>>): String =
+		RepoJson.json.encodeToString(MapSerializer(String.serializer(), ListSerializer(String.serializer())), map.mapValues { it.value.toList() })
 
 	private fun encodeRepos(list: List<Repo>): String = RepoJson.json.encodeToString(ListSerializer(Repo.serializer()), list)
 
@@ -176,6 +202,8 @@ class DiscoverStore(private val store: DataStore<Preferences>, private val polic
 
 		private val REPOS = stringPreferencesKey("repos")
 		private val ORIGINS = stringPreferencesKey("update_origins")
+		private val ORIGINS_V2 = stringPreferencesKey("update_origins_v2")
+		private val OVERSTATED = stringSetPreferencesKey("overstated_releases")
 		private val IGNORED = stringSetPreferencesKey("ignored_updates")
 		private val BLACKLIST_ALERTS = booleanPreferencesKey("blacklist_alerts")
 		private val SORT = stringPreferencesKey("sort")

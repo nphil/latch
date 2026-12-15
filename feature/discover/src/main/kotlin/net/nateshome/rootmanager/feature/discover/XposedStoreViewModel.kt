@@ -15,11 +15,13 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withContext
 import net.nateshome.rootmanager.core.OpError
 import net.nateshome.rootmanager.core.Outcome
 import net.nateshome.rootmanager.core.data.AuditEntry
 import java.io.File
+import java.util.concurrent.ConcurrentHashMap
 
 /** The public Xposed module catalogue: browse, search, and install an APK as root. */
 class XposedStoreViewModel(
@@ -95,7 +97,13 @@ class XposedStoreViewModel(
 		selected.value = packageName
 	}
 
-	/** Downloads the newest APK, installs it with root `pm install`, deletes the copies. */
+	private val locks = ConcurrentHashMap<String, Mutex>()
+
+	/**
+	 * Downloads the newest APK (an intact earlier download of it is reused), checks it is the app that was
+	 * selected, and installs it with root `pm install`. The file is removed once installed or refused; when the
+	 * install itself fails it stays, so "Try again" starts at the install, not at the download.
+	 */
 	fun install(packageName: String) {
 		val entry = entries.value.firstOrNull { it.name == packageName } ?: return
 		val asset = entry.apk ?: return
@@ -103,28 +111,29 @@ class XposedStoreViewModel(
 		if (busy.value[packageName].let { it is XInstall.Downloading || it is XInstall.Installing }) return
 		busy.update { it + (packageName to XInstall.Downloading(0, asset.size)) }
 		scope.launch {
-			val file = File(File(env.downloadDir, "xposed"), ZipDownloader.safeFileName(packageName, entry.version, 0).removeSuffix(".zip") + ".apk")
-			val dl = env.apkDownloader.download(url, file) { done, total -> busy.update { it + (packageName to XInstall.Downloading(done, total)) } }
+			val file = ArtifactCache.file(File(env.downloadDir, "xposed"), packageName, entry.version, url, "apk")
+			val got = fetchVerified(env.apkDownloader, file, url, locks) { done, total -> busy.update { it + (packageName to XInstall.Downloading(done, total)) } }
 			var detail = ""
-			val result = when (dl) {
-				is Outcome.Err -> dl
+			var keep = false
+			val result = when (got) {
+				is Outcome.Err -> got
 				is Outcome.Ok -> {
 					// What was downloaded must be the app that was selected, signed, and the same bytes that get installed.
 					val identity = withContext(Dispatchers.IO) { env.apkInspector.inspect(file) }
 					val refusal = XposedApkCheck.verify(entry, entry.release, identity)
-					if (identity != null) detail = XposedApkCheck.describe(identity, dl.value.sha256)
-					val intact = withContext(Dispatchers.IO) { ZipDownloader.sha256Hex(file) == dl.value.sha256 }
+					if (identity != null) detail = XposedApkCheck.describe(identity, got.value.sha256)
+					val intact = withContext(Dispatchers.IO) { ZipDownloader.sha256Hex(file) == got.value.sha256 }
 					when {
 						refusal != null -> Outcome.Err(OpError.Failed(refusal))
 						!intact -> Outcome.Err(OpError.Failed("The downloaded file changed; it was not installed"))
 						else -> {
 							busy.update { it + (packageName to XInstall.Installing) }
-							env.xposedInstaller.install(file)
+							env.xposedInstaller.install(file).also { keep = it is Outcome.Err }
 						}
 					}
 				}
 			}
-			file.delete()
+			if (!keep) withContext(Dispatchers.IO) { ArtifactCache.discard(file) }
 			val ok = result is Outcome.Ok
 			val failure = (result as? Outcome.Err)?.error?.message
 			env.audit.append(

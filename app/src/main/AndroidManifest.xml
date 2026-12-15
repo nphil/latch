@@ -26,6 +26,10 @@
 				<data android:scheme="rootmanager" />
 			</intent-filter>
 		</activity>
+		<!-- Started only by the helper module with an explicit component: root was used. -->
+		<receiver
+			android:name=".RootUseReceiver"
+			android:exported="false" />
 		<receiver
 			android:name=".PackageRemovedReceiver"
 			android:exported="false">

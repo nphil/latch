@@ -28,7 +28,8 @@ data class Grant(
     val policy: Policy = Policy.DENY,
     val until: Long = 0,
     val logging: Boolean = true,
-    val notify: Boolean = true,
+    /** The engine's own per-app alert. New grants leave it off: the app shows its own use notices. */
+    val notify: Boolean = false,
 ) {
     val isAllowed: Boolean get() = policy == Policy.ALLOW || policy == Policy.RESTRICT
     val isRestricted: Boolean get() = policy == Policy.RESTRICT
@@ -126,6 +127,8 @@ data class SuLogEntry(
     val action: SuAction,
     val seContext: String = "",
     val gids: String = "",
+    /** The recorder's row id; rises with every row. 0 when unknown. */
+    val id: Long = 0,
 )
 
 /** An app asked for root and was refused. [timeMillis] is when it was seen. */

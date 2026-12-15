@@ -32,7 +32,7 @@ private fun RowText(title: String, caption: String?, enabled: Boolean, modifier:
 }
 
 /**
- * An on/off setting: 56 dp at least, optional leading [glyph], one-line [title]. Add a [caption]
+ * An on/off setting: 60 dp at least, optional leading [glyph], one-line [title]. Add a [caption]
  * only when it says something the title does not.
  */
 @Composable
@@ -48,7 +48,7 @@ fun ToggleRow(
 	Row(
 		modifier
 			.fillMaxWidth()
-			.heightIn(min = 56.dp)
+			.heightIn(min = 60.dp)
 			.toggleable(value = checked, enabled = enabled, role = Role.Switch, onValueChange = onCheckedChange)
 			.padding(vertical = Space.S2),
 		verticalAlignment = Alignment.CenterVertically,
@@ -61,7 +61,7 @@ fun ToggleRow(
 }
 
 /**
- * A row that opens something: 56 dp at least, optional leading [glyph], one-line [title],
+ * A row that opens something: 60 dp at least, optional leading [glyph], one-line [title],
  * an optional short [value] and a chevron.
  */
 @Composable
@@ -77,7 +77,7 @@ fun NavRow(
 	Row(
 		modifier
 			.fillMaxWidth()
-			.heightIn(min = 56.dp)
+			.heightIn(min = 60.dp)
 			.clickable(enabled = enabled, role = Role.Button, onClick = onClick)
 			.padding(vertical = Space.S2),
 		verticalAlignment = Alignment.CenterVertically,

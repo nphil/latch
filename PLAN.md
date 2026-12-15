@@ -96,6 +96,7 @@ feature/discover/    repositories, browse, module pages, update queue
 feature/webui/       module settings pages (WebUI host)
 feature/ask/         Ask window, helper module sources (zip built by Gradle)
 feature/engines/     engine and framework status, update, install and uninstall flows
+feature/hide/        Hide root: HMA-OSS and Play Integrity Fork cards, hidden-apps switches (DenyList + HMA-OSS config), self-test, `hide.json` catalog, `HideUpdates`
 app/                 MainActivity, navigation, wiring, Home, Settings, Setup checks
 tools/               record-fixtures.sh, tablet-check.sh, check-brand.sh, contact-sheet, rootprobe/ (tiny test app that asks for root)
 docs/parity/         magisk.md, mmrl.md, vector.md
@@ -148,6 +149,7 @@ Wave 2:
 Wave 3:
 - S9 `feature/engines` with the script runner in `adapter/magisk`: release feeds with caching, download with certificate pin and SHA-256 shown, Magisk patch-a-file, direct install, restore images and uninstall through the official scripts behind the D4 screen; Vector update as a module install; tested-version range from `engines.json` with a warning beyond it.
 - S10 `app`: Home (engine and framework cards, needs-attention list, reboot menu), Settings (theme, Material You, ask behaviour, repositories, backup and restore of Latch's own settings), Setup checks (root grant, helper running, HyperOS permissions with one-tap fix through root), audit log screen, deep links for every screen (used by `tablet-check.sh`).
+- `feature/hide` (research in `docs/root-hide-research.md`): everything is user-tapped and goes through the verified download path. HMA-OSS config edits are in place with a one-time backup (`config.json.pre-edit.bak`), a checksum guard and a read-back, only when config version 95 and the module is active. DenyList Enforce is a visible tap, never automatic. `app` merges `HideUpdates` into `AppGraph.moduleUpdates` (Modules rows, Home count) and verifies a release's published SHA-256 before install.
 
 Every slice: screens get screenshot tests on fake data for the full matrix; every parity row it covers is ticked in `docs/parity/`.
 

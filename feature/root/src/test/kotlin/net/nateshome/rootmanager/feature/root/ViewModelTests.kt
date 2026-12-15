@@ -90,11 +90,9 @@ class ViewModelTests {
 		assertEquals(Policy.RESTRICT, vm.grant(10350).policy)
 		vm.setRestricted(10350, false); vm.sync()
 		assertEquals(Policy.ALLOW, vm.grant(10350).policy)
-		vm.setNotify(10350, false); vm.sync()
 		vm.setLogging(10350, false); vm.sync()
-		assertFalse(vm.grant(10350).notify)
 		assertFalse(vm.grant(10350).logging)
-		assertEquals(listOf("restrict", "unrestrict", "notify off", "logging off"), entries().map { it.action })
+		assertEquals(listOf("restrict", "unrestrict", "logging off"), entries().map { it.action })
 	}
 
 	@Test fun missingCapabilitiesBlockTheCallAndExplain() {
@@ -201,9 +199,9 @@ class ViewModelTests {
 		val engine = FakeEngine()
 		val vm = root(engine)
 		runBlocking { engine.setGrant(Grant(10350, listOf("com.termux"), Policy.RESTRICT)) }
-		vm.setNotify(10350, false); vm.sync()
+		vm.setLogging(10350, false); vm.sync()
 		assertEquals(Policy.RESTRICT, engine.row(10350)!!.policy)
-		assertTrue(engine.row(10350)!!.notify)
+		assertTrue(engine.row(10350)!!.logging)
 		assertNotNull(vm.message.value)
 		assertEquals(Policy.RESTRICT, vm.grant(10350).policy)
 	}

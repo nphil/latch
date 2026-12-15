@@ -68,10 +68,10 @@ class ReleaseDownloaderTest {
 	}
 
 	@Test fun `two downloads of different content do not replace each other`() = runBlocking {
-		val a = ReleaseDownloader(fakeClient { it.answer(200, "first build".toByteArray()) }, File(tmp.root, "dl"), { identity() }, Inline)
-			.download(magiskEntry, releaseOf(magiskEntry, "31.2", size = 11)) as DownloadResult.Ok
-		val b = ReleaseDownloader(fakeClient { it.answer(200, "other build".toByteArray()) }, File(tmp.root, "dl"), { identity() }, Inline)
-			.download(magiskEntry, releaseOf(magiskEntry, "31.2", size = 11)) as DownloadResult.Ok
+		val a = ReleaseDownloader(fakeClient { it.answer(200, "first build".toByteArray()) }, File(tmp.root, "dl"), { null }, Inline)
+			.download(vectorEntry, releaseOf(vectorEntry, "2.3", size = 11)) as DownloadResult.Ok
+		val b = ReleaseDownloader(fakeClient { it.answer(200, "other build".toByteArray()) }, File(tmp.root, "dl"), { null }, Inline)
+			.download(vectorEntry, releaseOf(vectorEntry, "2.4", size = 11)) as DownloadResult.Ok
 		assertTrue(a.file.canonicalPath != b.file.canonicalPath)
 		assertEquals("first build", a.file.readText())
 		assertEquals("other build", b.file.readText())
@@ -84,6 +84,39 @@ class ReleaseDownloaderTest {
 		assertEquals(first.file.canonicalPath, second.file.canonicalPath)
 		assertTrue(payload.contentEquals(first.file.readBytes()))
 		assertEquals(1, filesLeft().size)
+	}
+
+	@Test fun `the same release asked for again is served from the checked file, not downloaded again`() = runBlocking {
+		val d = downloader { identity() }
+		val first = d.download(magiskEntry, release) as DownloadResult.Ok
+		val second = d.download(magiskEntry, release) as DownloadResult.Ok
+		assertEquals(1, requests)
+		assertEquals(first.file.canonicalPath, second.file.canonicalPath)
+		assertEquals(payloadSha, second.verification.sha256)
+		assertTrue(second.verification.signerPinned)
+	}
+
+	@Test fun `a stored file whose bytes changed is never reused`() = runBlocking {
+		val d = downloader { identity() }
+		val first = d.download(magiskEntry, release) as DownloadResult.Ok
+		first.file.writeText("x".repeat(22))
+		val again = d.download(magiskEntry, release) as DownloadResult.Ok
+		assertEquals(2, requests)
+		assertTrue(payload.contentEquals(again.file.readBytes()))
+	}
+
+	@Test fun `a stored file is checked against the pin again before it is reused`() = runBlocking {
+		downloader { identity() }.download(magiskEntry, release)
+		val strict = downloader { identity(signers = arrayOf("00".repeat(32))) }.download(magiskEntry, release)
+		assertTrue(strict is DownloadResult.Failed)
+		assertEquals(2, requests)
+	}
+
+	@Test fun `a discarded file is downloaded again`() = runBlocking {
+		val d = downloader { identity() }
+		d.discard((d.download(magiskEntry, release) as DownloadResult.Ok).file)
+		d.download(magiskEntry, release)
+		assertEquals(2, requests)
 	}
 
 	@Test fun `a failed download never removes a verified file another page still uses`() = runBlocking {

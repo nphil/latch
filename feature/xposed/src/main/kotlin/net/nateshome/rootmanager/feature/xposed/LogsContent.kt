@@ -41,6 +41,7 @@ import net.nateshome.rootmanager.ui.components.Space
 import net.nateshome.rootmanager.ui.icons.AppIcons
 import net.nateshome.rootmanager.ui.theme.MonoTextStyle
 import net.nateshome.rootmanager.ui.theme.status
+import net.nateshome.rootmanager.ui.theme.tones
 
 data class XposedLogsActions(
 	val onKind: (LogKind) -> Unit = {},
@@ -102,7 +103,7 @@ private fun LogView(lines: List<String>, wrap: Boolean, followTail: Boolean, mod
 		if (followTail && lines.isNotEmpty()) list.scrollToItem(lines.lastIndex)
 	}
 	val status = MaterialTheme.status
-	Surface(modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainerLowest) {
+	Surface(modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large, color = MaterialTheme.tones.well) {
 		SelectionContainer {
 			Box(if (wrap) Modifier else Modifier.horizontalScroll(rememberScrollState())) {
 				LazyColumn(state = list, contentPadding = PaddingValues(Space.S3)) {

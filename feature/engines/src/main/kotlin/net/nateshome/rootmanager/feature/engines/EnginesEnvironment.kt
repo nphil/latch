@@ -60,7 +60,8 @@ interface ImageExporter {
  * absolute path to a readable copy (null: cancelled). [authenticate] asks for the device lock
  * before a boot image write. [health] reads the framework's SELinux and dex wrapper state
  * (`ShellHealthProbe(shell)::read`); null leaves those rows out. [exporter] saves a patched image
- * for the user; without it patching a file is not offered.
+ * for the user; without it patching a file is not offered. [pending] remembers installs that wait for a
+ * reboot, so the card and Home stop offering the update that was just installed.
  */
 class EnginesEnvironment(
 	val engine: RootEngine,
@@ -72,5 +73,6 @@ class EnginesEnvironment(
 	val authenticate: suspend () -> Boolean = { true },
 	val health: suspend () -> FrameworkHealth? = { null },
 	val exporter: ImageExporter? = null,
+	val pending: PendingInstalls = PendingInstalls(),
 	val clockMillis: () -> Long = System::currentTimeMillis
 )

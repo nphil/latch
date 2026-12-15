@@ -19,7 +19,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 import net.nateshome.rootmanager.ui.icons.AppIcons
+import net.nateshome.rootmanager.ui.theme.soft
 import net.nateshome.rootmanager.ui.theme.status
+import net.nateshome.rootmanager.ui.theme.tones
 
 /** How serious a banner is: plain news, something to watch, something that stops work. */
 enum class BannerKind(val glyph: ImageVector) {
@@ -29,7 +31,7 @@ enum class BannerKind(val glyph: ImageVector) {
 }
 
 /**
- * The one notice strip. Info is surfaceVariant, Caution the warning family (amber, outside the Material scheme), Blocked errorContainer.
+ * The one notice strip. Info is the card tone with an info-blue glyph, Caution the warning family (amber, outside the Material scheme), Blocked errorContainer.
  * The optional action is a tonal button of at least 48 dp.
  */
 @Composable
@@ -42,19 +44,21 @@ fun Banner(
 	onAction: () -> Unit = {}
 ) {
 	val colors = MaterialTheme.colorScheme
+	val tones = MaterialTheme.tones
 	val (container, content) = when (kind) {
-		BannerKind.Info -> colors.surfaceVariant to colors.onSurfaceVariant
+		BannerKind.Info -> tones.card to colors.onSurface
 		BannerKind.Caution -> MaterialTheme.status.warnContainer to MaterialTheme.status.onWarnContainer
 		BannerKind.Blocked -> colors.errorContainer to colors.onErrorContainer
 	}
-	Surface(modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large, color = container, contentColor = content) {
+	val tint = if (kind == BannerKind.Info) MaterialTheme.status.info.soft() else content
+	Surface(modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large, color = container, contentColor = content, shadowElevation = if (kind == BannerKind.Info) tones.lift else 0.dp) {
 		Row(
 			Modifier.padding(horizontal = Space.Inset, vertical = Space.S3),
 			verticalAlignment = Alignment.CenterVertically,
 			horizontalArrangement = Arrangement.spacedBy(Space.S3)
 		) {
-			Icon(glyph, null, Modifier.size(22.dp))
-			Text(message, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+			Icon(glyph, null, Modifier.size(22.dp), tint = tint)
+			Text(message, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
 			if (actionLabel != null) {
 				FilledTonalButton(
 					onClick = onAction,

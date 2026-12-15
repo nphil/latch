@@ -176,9 +176,11 @@ hosts: 495,870 domains
 			progress = if (running) ItemProgress.Downloading(60_000, 125_000) else null)
 		val vec = QueueRow("zygisk_vector", "Vector", "v2.1 (3000-abc)", version("v2.2", 3100, 4_900_000), QueueKind.UPDATE,
 			progress = if (running) ItemProgress.Done("ab12".repeat(16)) else null)
+		val hma = QueueRow("hma_oss_zygisk", "HMA-OSS", "v3.0", version("v3.1", 0, 90_000), QueueKind.UPDATE, "HMA-OSS/HMA-OSS",
+			progress = ItemProgress.NeedsConfirm("cd34".repeat(16)))
 		return QueueUi(
 			flagged = listOf(Flagged("badmod", "Totally Fine Booster", "Steals data")),
-			updates = listOf(up, vec),
+			updates = if (running) listOf(up, vec, hma) else listOf(up, vec),
 			muted = listOf(QueueRow("encore", "Encore Tweaks", "5.2.2", version("5.3.0", 1600, 2_500_000), QueueKind.UPDATE, "Fixture Repo")),
 			added = listOf(QueueRow("ad_shield", "Ad Shield", "", version("0.9", 9, 300_000), QueueKind.ADDED, progress = if (running) ItemProgress.Failed("Server answered 404") else null)),
 			running = running, lastCheckedMillis = NOW - 600_000, nowMillis = NOW,

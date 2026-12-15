@@ -3,6 +3,7 @@ package net.nateshome.rootmanager.feature.modules
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
 import net.nateshome.rootmanager.core.OpError
@@ -185,11 +186,11 @@ class ModulesViewModelTest {
 	@Test fun updateDownloadsThenInstalls() {
 		val urls = ArrayList<String>()
 		val engine = FakeEngine()
-		val vm = vm(engine, fetcher = ZipFetcher { url, dest -> urls += url; dest.writeText("z"); Outcome.unit })
+		val vm = vm(engine, fetcher = ZipFetcher { id, u, dest -> urls += "$id ${u.url}"; dest.writeText("z"); Outcome.unit })
 		assertTrue(vm.ready().canUpdate)
 		vm.update(vm.item("root:stevenblock"))
 		awaitAudit(1)
-		assertEquals(listOf("https://example.org/stevenblock-v2.1.zip"), urls)
+		assertEquals(listOf("stevenblock https://example.org/stevenblock-v2.1.zip"), urls)
 		assertEquals(JobPhase.Done, vm.console.value.jobs.single().phase)
 		assertEquals(1, engine.operations.count { it.startsWith("installModule:") })
 	}
@@ -199,6 +200,74 @@ class ModulesViewModelTest {
 		assertFalse(vm.ready().canUpdate)
 		vm.update(vm.item("root:stevenblock"))
 		assertTrue(vm.console.value.jobs.isEmpty())
+	}
+
+	@Test fun anUpdateQueuedOrRunningIsNeverQueuedAgain() = runBlocking {
+		val started = ArrayList<String>()
+		val gate = CompletableDeferred<Unit>()
+		var copies = 0
+		val vm = vm(callbacks = ModulesCallbacks(onInstallStarted = { started += it }))
+		val source = { ZipSource("Nano", moduleId = "nano-ndk") { f -> copies++; gate.await(); f.writeText("z"); Outcome.unit } }
+		vm.enqueueInstall(listOf(source()))
+		// The user taps again, or "Update all" arrives while it is still going: nothing new is queued.
+		vm.enqueueInstall(listOf(source()))
+		assertEquals(1, vm.console.value.jobs.size)
+		gate.complete(Unit)
+		awaitAudit(1)
+		assertEquals(1, copies)
+		assertEquals(listOf("nano-ndk"), started)
+	}
+
+	@Test fun everyUpdateInstallReportsBackSoTheUpdateListsCanRefresh() {
+		val finished = ArrayList<Triple<String, Boolean, String?>>()
+		val vm = vm(callbacks = ModulesCallbacks(onInstallFinished = { id, ok, why -> finished += Triple(id, ok, why) }))
+		vm.enqueueInstall(listOf(
+			ZipSource("Bad", moduleId = "bad") { Outcome.err(OpError.Failed("Not enough space")) },
+			ZipSource("Good", moduleId = "good") { f -> f.writeText("z"); Outcome.unit },
+			zip("Manual.zip"),
+		))
+		awaitAudit(3)
+		// The manual zip has no module id and reports nothing; the others say how they ended.
+		assertEquals(listOf(Triple("bad", false, "Not enough space"), Triple("good", true, null)), finished)
+	}
+
+	@Test fun tryAgainRerunsOnlyTheFailedInstallsFromTheirSourceAndTheSummaryIsOneLine() {
+		val finished = ArrayList<Pair<String, Boolean>>()
+		var attempts = 0
+		var goodCopies = 0
+		val vm = vm(callbacks = ModulesCallbacks(onInstallFinished = { id, ok, _ -> finished += id to ok }))
+		vm.enqueueInstall(listOf(
+			ZipSource("Flaky", moduleId = "flaky") { f -> if (attempts++ == 0) Outcome.err(OpError.Failed("Disk is full")) else { f.writeText("z"); Outcome.unit } },
+			ZipSource("Good", moduleId = "good") { f -> goodCopies++; f.writeText("z"); Outcome.unit },
+		))
+		await("both ended") { vm.console.value.summary(false) != null && vm.ready().rebootPending }
+		assertEquals("1 updated, 1 failed, reboot to apply", vm.console.value.summary(vm.ready().rebootPending)?.text)
+		assertEquals("Disk is full", vm.console.value.failedInstalls.single().failure)
+		vm.retryFailed()
+		await("retry ended") { vm.console.value.summary(false)?.text == "2 updated" && vm.ready().rebootPending }
+		assertEquals(2, attempts)
+		assertEquals(1, goodCopies)
+		assertEquals("2 updated, reboot to apply", vm.console.value.summary(vm.ready().rebootPending)?.text)
+		assertEquals(listOf("flaky" to false, "good" to true, "flaky" to true), finished)
+		assertTrue(vm.console.value.failedInstalls.isEmpty())
+	}
+
+	@Test fun anUpdateTheRootToolCannotInstallIsReportedNotLeftHanging() {
+		val finished = ArrayList<Triple<String, Boolean, String?>>()
+		val vm = vm(
+			FakeEngine(capabilities = Capability.entries.toSet() - Capability.MODULE_INSTALL),
+			callbacks = ModulesCallbacks(onInstallFinished = { id, ok, why -> finished += Triple(id, ok, why) }),
+		)
+		vm.enqueueInstall(listOf(ZipSource("A", moduleId = "a") { Outcome.unit }))
+		assertEquals(1, finished.size)
+		assertFalse(finished.single().second)
+	}
+
+	@Test fun aModuleWaitingForRebootShowsNoUpdateButton() {
+		val m = net.nateshome.rootmanager.core.engine.Module("a", "A", "2", 2, "x", pendingUpdate = true)
+		val update = net.nateshome.rootmanager.core.engine.Update("1", "3", "https://x/a.zip")
+		assertNull(moduleItems(listOf(m), emptyList(), mapOf("a" to update)).single().update)
+		assertNotNull(moduleItems(listOf(m.copy(pendingUpdate = false)), emptyList(), mapOf("a" to update)).single().update)
 	}
 
 	@Test fun closingFinishedConsoleClearsIt() {

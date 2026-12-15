@@ -48,6 +48,7 @@ import net.nateshome.rootmanager.ui.components.HeaderAction
 import net.nateshome.rootmanager.ui.components.ScreenHeader
 import net.nateshome.rootmanager.ui.components.ToggleRow
 import net.nateshome.rootmanager.ui.components.contentWidth
+import net.nateshome.rootmanager.ui.components.NavRow
 import net.nateshome.rootmanager.ui.components.SectionCard
 import net.nateshome.rootmanager.ui.components.Space
 import net.nateshome.rootmanager.ui.components.StatusKind
@@ -60,7 +61,8 @@ data class RootActions(
 	/** Seconds from now; [Expiry.FOREVER] clears the expiry. */
 	val onExpiry: (uid: Int, seconds: Long) -> Unit = { _, _ -> },
 	val onLogging: (uid: Int, on: Boolean) -> Unit = { _, _ -> },
-	val onNotify: (uid: Int, on: Boolean) -> Unit = { _, _ -> },
+	/** This app's own per-app notice when it uses root (not the engine's alert). */
+	val onUseNotice: (uid: Int, on: Boolean) -> Unit = { _, _ -> },
 	val onRevoke: (uid: Int) -> Unit = {},
 	/** Start allowing a refused app; the screen then shows who would get root. */
 	val onAllowRefused: (uid: Int) -> Unit = {},
@@ -71,6 +73,8 @@ data class RootActions(
 	val onOpenDenyList: () -> Unit = {},
 	val onOpenSettings: () -> Unit = {},
 	val onOpenLogs: () -> Unit = {},
+	/** Null hides the "Hide root" entry. */
+	val onOpenHide: (() -> Unit)? = null,
 	val onRefresh: () -> Unit = {}
 )
 
@@ -131,7 +135,8 @@ fun RootScreen(
 						RootDetail(
 							row, data.capabilities, data.nowSeconds,
 							actions.copy(onRevoke = { uid -> actions.onRevoke(uid); scope.launch { navigator.navigateBack() } }),
-							onBack = if (twoPane) null else ({ scope.launch { navigator.navigateBack() }; Unit })
+							onBack = if (twoPane) null else ({ scope.launch { navigator.navigateBack() }; Unit }),
+							noticeOff = data.noticeOff
 						)
 					}
 				}
@@ -155,6 +160,9 @@ private fun RootList(data: RootData, selected: Int?, actions: RootActions, onOpe
 				if (Capability.SU_SETTINGS in caps || Capability.ZYGISK in caps) HeaderAction(AppIcons.Settings, "Engine settings", actions.onOpenSettings)
 				if (Capability.SU_LOG in caps || Capability.ENGINE_LOG in caps) HeaderAction(AppIcons.Clock, "Logs", actions.onOpenLogs)
 			})
+		}
+		actions.onOpenHide?.let { open ->
+			item { SectionCard { NavRow("Hide root", open, glyph = AppIcons.Root, caption = "Hide root from chosen apps") } }
 		}
 		if (Capability.REFUSED_ATTEMPTS in caps && data.refused.isNotEmpty()) {
 			item { RefusedCard(data.refused, actions) }
@@ -180,18 +188,18 @@ private fun RootList(data: RootData, selected: Int?, actions: RootActions, onOpe
 
 @Composable
 private fun RefusedCard(refused: List<RefusedRow>, actions: RootActions) {
-	Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerHigh, contentColor = MaterialTheme.colorScheme.onSurface) {
-		Column(Modifier.padding(Space.S5), verticalArrangement = Arrangement.spacedBy(Space.S3)) {
-			Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.S3)) {
-				Icon(AppIcons.Warning, null, Modifier.size(22.dp), tint = MaterialTheme.colorScheme.error)
-				Text("Refused", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-				ActionButton("Dismiss", actions.onClearRefused, glyph = AppIcons.Close)
-			}
+	SectionCard(
+		"Refused",
+		glyph = AppIcons.Warning,
+		glyphTint = MaterialTheme.colorScheme.error,
+		trailing = { ActionButton("Dismiss", actions.onClearRefused, glyph = AppIcons.Close) }
+	) {
+		Column(verticalArrangement = Arrangement.spacedBy(Space.S3)) {
 			refused.take(5).forEach { r ->
 				Row(Modifier.fillMaxWidth().heightIn(min = Space.Target), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.S3)) {
 					Column(Modifier.weight(1f)) {
 						Text(r.label, style = MaterialTheme.typography.titleMedium, maxLines = 1)
-						Text(formatClock(r.timeMillis), style = MaterialTheme.typography.bodyMedium)
+						Text(formatClock(r.timeMillis), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
 					}
 					ActionButton("Allow", { actions.onAllowRefused(r.uid) }, glyph = AppIcons.Check)
 				}
@@ -211,6 +219,7 @@ fun RootDetail(
 	nowSeconds: Long,
 	actions: RootActions,
 	onBack: (() -> Unit)?,
+	noticeOff: Set<Int> = emptySet(),
 	modifier: Modifier = Modifier
 ) {
 	val g = row.grant
@@ -231,7 +240,7 @@ fun RootDetail(
 				ToggleRow("Restricted", g.isRestricted, { actions.onRestrict(row.uid, it) })
 			}
 			HorizontalDivider()
-			ToggleRow("Notify", g.notify, { actions.onNotify(row.uid, it) })
+			ToggleRow("Notify when it uses root", row.uid !in noticeOff, { actions.onUseNotice(row.uid, it) })
 			HorizontalDivider()
 			ToggleRow("Log requests", g.logging, { actions.onLogging(row.uid, it) })
 		}

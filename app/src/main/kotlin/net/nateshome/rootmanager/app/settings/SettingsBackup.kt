@@ -12,6 +12,7 @@ import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 import net.nateshome.rootmanager.core.Brand
 import net.nateshome.rootmanager.core.data.AppSettings
+import net.nateshome.rootmanager.core.data.RootUseNotice
 import net.nateshome.rootmanager.core.data.ThemeMode
 import net.nateshome.rootmanager.core.data.UpdateChannel
 

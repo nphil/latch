@@ -23,7 +23,9 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import net.nateshome.rootmanager.ui.components.IconTile
 import net.nateshome.rootmanager.ui.components.Space
+import net.nateshome.rootmanager.ui.components.TileTone
 import net.nateshome.rootmanager.ui.icons.AppIcons
 
 /** Loads an app's launcher icon; null means "none, show the neutral glyph". */
@@ -33,18 +35,13 @@ fun interface IconLoader {
 
 /** An app's own icon, or a neutral glyph (never a letter). */
 @Composable
-internal fun AppAvatar(packageName: String, icons: IconLoader, modifier: Modifier = Modifier, size: Dp = 44.dp, glyph: ImageVector = AppIcons.Modules) {
+internal fun AppAvatar(packageName: String, icons: IconLoader, modifier: Modifier = Modifier, size: Dp = 44.dp, glyph: ImageVector = AppIcons.Modules, tone: TileTone = TileTone.Secondary) {
 	val bitmap by produceState<ImageBitmap?>(null, packageName) { value = icons.load(packageName) }
-	val colors = MaterialTheme.colorScheme
 	val img = bitmap
 	if (img != null) {
 		Image(img, null, modifier.size(size).clip(CircleShape))
 	} else {
-		Surface(modifier.size(size), shape = CircleShape, color = colors.primaryContainer) {
-			Box(contentAlignment = Alignment.Center) {
-				Icon(glyph, null, Modifier.size(size / 2), tint = colors.onPrimaryContainer)
-			}
-		}
+		IconTile(glyph, modifier, tone, size)
 	}
 }
 

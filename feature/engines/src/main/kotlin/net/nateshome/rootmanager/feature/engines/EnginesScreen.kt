@@ -32,6 +32,8 @@ data class OverviewActions(
 	val onUpdate: (PluginCard) -> Unit = {},
 	val onManage: (PluginCard) -> Unit = {},
 	val onRefresh: () -> Unit = {},
+	/** Restarts the device so an installed update takes effect. */
+	val onReboot: () -> Unit = {},
 	/** The framework card's own pages, when the host has them. */
 	val onOpenFrameworkLogs: (() -> Unit)? = null,
 	val onOpenFrameworkSettings: (() -> Unit)? = null
@@ -69,6 +71,7 @@ internal fun statusOf(card: PluginCard): Triple<StatusKind, String, androidx.com
 	!card.installed -> Triple(StatusKind.Off, "Not installed", null)
 	problemReason(card) != null -> Triple(StatusKind.Bad, "Needs repair", null)
 	card.updateAvailable -> Triple(StatusKind.Warn, "Update available", AppIcons.Download)
+	card.pendingReboot != null -> Triple(StatusKind.Warn, "Reboot to apply", AppIcons.Power)
 	card.feed is Feed.Checking -> null
 	else -> Triple(StatusKind.Ok, "Up to date", null)
 }
@@ -88,6 +91,12 @@ private fun PluginCardView(card: PluginCard, nowMillis: Long, actions: OverviewA
 		val reason = problemReason(card)
 		if (reason != null) Banner(reason, kind = BannerKind.Blocked)
 		else cautionNote(card)?.let { Banner(it, kind = BannerKind.Caution) }
+		if (card.pendingReboot != null && !card.updateAvailable) {
+			Banner(
+				"${card.pendingReboot} is installed. Reboot to start using it.", kind = BannerKind.Caution, glyph = AppIcons.Power,
+				actionLabel = "Reboot", onAction = actions.onReboot
+			)
+		}
 		FeedLine(card.feed, nowMillis, actions.onRefresh)
 		when {
 			needsRepair && card.canManage -> ActionButton("Repair", { actions.onManage(card) }, Modifier.fillMaxWidth(), ActionStyle.Primary, AppIcons.Settings)

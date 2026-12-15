@@ -4,6 +4,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import net.nateshome.rootmanager.core.shell.Quote
+import net.nateshome.rootmanager.feature.hide.HideDestinations
 import net.nateshome.rootmanager.ui.shell.Destinations
 import java.net.URLDecoder
 
@@ -19,6 +20,7 @@ object Dest {
 	const val DISCOVER = Destinations.DISCOVER
 	const val ENGINES = Destinations.ENGINES
 	const val DENYLIST = "denylist"
+	const val HIDE = HideDestinations.ID
 	const val SCOPE = "scope"
 	const val XPOSED_LOGS = "xposed-logs"
 	const val XPOSED_SETTINGS = "xposed-settings"
@@ -30,7 +32,7 @@ object Dest {
 	/** The tab a destination sits under: what the shell highlights and where Back leads. */
 	fun parentTab(dest: String): String = when (dest) {
 		HOME, ENGINES, XPOSED_LOGS, XPOSED_SETTINGS -> HOME
-		ROOT, DENYLIST -> ROOT
+		ROOT, DENYLIST, HIDE -> ROOT
 		MODULES, DISCOVER, SCOPE -> MODULES
 		else -> SETTINGS
 	}
@@ -38,7 +40,7 @@ object Dest {
 	/** How many steps in a place sits: tabs 0, what opens from a tab 1, what opens from that 2. Decides slide direction. */
 	fun depth(dest: String): Int = when (dest) {
 		XPOSED_LOGS, XPOSED_SETTINGS -> 2
-		ENGINES, DISCOVER, SCOPE, DENYLIST, SETUP, AUDIT, ASK_PREVIEW -> 1
+		ENGINES, DISCOVER, SCOPE, DENYLIST, HIDE, SETUP, AUDIT, ASK_PREVIEW -> 1
 		else -> 0
 	}
 
@@ -58,7 +60,7 @@ object DeepLink {
 		val dest = match.groupValues[1].let { if (it == "xposed") Dest.ENGINES else it }
 		val arg = match.groupValues[2].takeIf { it.isNotEmpty() }?.let { runCatching { URLDecoder.decode(it, "UTF-8") }.getOrNull() ?: return null }
 		val valid = when (dest) {
-			Dest.HOME, Dest.SETTINGS, Dest.ENGINES, Dest.XPOSED_LOGS, Dest.XPOSED_SETTINGS, Dest.DENYLIST, Dest.SETUP, Dest.AUDIT, Dest.ASK_PREVIEW -> arg == null
+			Dest.HOME, Dest.SETTINGS, Dest.ENGINES, Dest.XPOSED_LOGS, Dest.XPOSED_SETTINGS, Dest.DENYLIST, Dest.HIDE, Dest.SETUP, Dest.AUDIT, Dest.ASK_PREVIEW -> arg == null
 			Dest.ROOT -> arg == null || arg.toIntOrNull()?.let { it >= 0 } == true
 			Dest.MODULES -> arg == null || Quote.isValidModuleId(arg)
 			Dest.SCOPE -> arg != null && Quote.isValidPackageName(arg)

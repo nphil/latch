@@ -39,6 +39,8 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import net.nateshome.rootmanager.ui.icons.AppIcons
 import net.nateshome.rootmanager.ui.theme.AppMotion
+import net.nateshome.rootmanager.ui.theme.SOFT_TINT
+import net.nateshome.rootmanager.ui.theme.soft
 import net.nateshome.rootmanager.ui.theme.status
 
 /** "Remove module" -> "Hold to remove module"; a label that already starts with "Hold" is kept. */
@@ -56,15 +58,16 @@ internal fun holdText(label: String): String =
 fun HoldButtonFace(label: String, progress: Float, modifier: Modifier = Modifier) {
 	val colors = MaterialTheme.colorScheme
 	val shape = Tokens.ButtonShape
+	val ink = colors.error.soft()
 	Box(
 		modifier
 			.fillMaxWidth()
 			.heightIn(min = Tokens.PrimaryButtonHeight)
 			.clip(shape)
-			.background(colors.errorContainer)
+			.background(colors.error.copy(alpha = SOFT_TINT))
 			.drawBehind {
 				val p = progress.coerceIn(0f, 1f)
-				if (p > 0f) drawRect(colors.onErrorContainer.copy(alpha = 0.16f), size = Size(size.width * p, size.height))
+				if (p > 0f) drawRect(colors.error.copy(alpha = 0.12f), size = Size(size.width * p, size.height))
 			},
 		contentAlignment = Alignment.Center
 	) {
@@ -73,8 +76,8 @@ fun HoldButtonFace(label: String, progress: Float, modifier: Modifier = Modifier
 			verticalAlignment = Alignment.CenterVertically,
 			horizontalArrangement = Arrangement.spacedBy(Space.S3)
 		) {
-			Icon(AppIcons.Trash, null, Modifier.size(20.dp), tint = colors.onErrorContainer)
-			Text(holdText(label), style = MaterialTheme.typography.labelLarge, color = colors.onErrorContainer, maxLines = 1, overflow = TextOverflow.Ellipsis)
+			Icon(AppIcons.Trash, null, Modifier.size(20.dp), tint = ink)
+			Text(holdText(label), style = MaterialTheme.typography.labelLarge, color = ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
 		}
 	}
 }

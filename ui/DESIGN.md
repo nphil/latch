@@ -1,10 +1,10 @@
 # UI design rules
 
-Material 3 with Material You colour on by default (`AppTheme`); only public M3 APIs. The expressive look is round shapes (`AppShapes`), bold type (`AppTypography`) and spring motion (`AppMotion`). Never put the brand name in code; read `core.Brand`.
+Material 3 with Material You colour on by default (`AppTheme`); only public M3 APIs. The look is Calm Lucent (below): tonal depth, pill shapes (`AppShapes`), a larger and lighter type scale (`AppTypography`) and buttery spring motion (`AppMotion`). Never put the brand name in code; read `core.Brand`.
 
 1. **Glyphs before words.** Status, counts and actions get a glyph (`AppIcons`) with a content description. Status is glyph plus colour (`StatusPill`), never colour alone.
 2. **One line of secondary text, at most**, and only if it says something the title does not. A healthy screen stays quiet. Versions are short (`shortVersion`).
-3. **Sizes come from `Tokens`.** Chip and pill 32dp (`ChipHeight`, `ChipShape`); button 48dp, primary and danger 56dp (`ButtonShape`); touch target 48dp. Use `heightIn(min = ...)` so 200% text never clips. Spacing only from `Space.*`.
+3. **Sizes come from `Tokens`.** Chip and pill 32dp (`ChipHeight`, `ChipShape`; 24dp `compact` inside a row); button 48dp, primary and danger 56dp (`ButtonShape`); touch target 48dp. Use `heightIn(min = ...)` so 200% text never clips. Spacing only from `Space.*`.
 4. **Neutral glyphs, no letter avatars.**
 
 ## The one way to do each thing
@@ -12,25 +12,35 @@ Material 3 with Material You colour on by default (`AppTheme`); only public M3 A
 |---|---|
 | Title bar | `ScreenHeader` (large title on top level; `onBack` makes it back arrow + title; trailing `HeaderAction`s). The shell handles status-bar and cutout insets. `ScreenTitle` is the old name. |
 | Sections in a screen | `SectionTabs(tabs, selectedId, onSelect)` |
-| Nothing to show | `EmptyState(title, icon = ..., actionLabel)`: 64dp glyph, one line, one action |
-| Setting rows | `ToggleRow` (56dp, optional glyph, caption only if informative); `NavRow` (chevron, optional value) |
+| Nothing to show | `EmptyState(title, icon = ..., actionLabel)`: 48dp glyph on a soft 96dp tile, one line, one action |
+| Setting rows | `ToggleRow` (60dp, optional glyph, caption only if informative); `NavRow` (chevron, optional value) |
 | Notices | `Banner(message, kind = Info / Caution / Blocked, actionLabel)`; `StaleBanner` is a Caution banner |
 | Buttons | `ActionButton(label, onClick, style = Primary / Tonal / Danger / DangerTonal, glyph)`; side by side in `EqualButtonRow` |
-| Filters | `FilterChipRow(options, selectedIds, onToggle)`: one scrolling line, fade at the end, never wraps |
-| Dangerous action | `HoldToConfirmButton` (filled error container, 56dp, progress drawn behind the label) |
-| Console output | `ConsoleView` (tinted surface, not black) |
-| Wide screens | `Modifier.contentWidth()` caps single-column content at 840dp, centred. List-detail stays two panes; the selected row has a primary border. |
+| Filters | `FilterChipRow(options, selectedIds, onToggle)`: one quiet pill, one scrolling line, fade at the end, never wraps; an on segment is raised |
+| Dangerous action | `HoldToConfirmButton` (error ink on a faint error tint, 56dp, progress drawn behind the label) |
+| Console output | `ConsoleView` (recessed `tones.well`, no outline, not black) |
+| Wide screens | `Modifier.contentWidth()` caps single-column content at 840dp, centred. List-detail stays two panes; the selected row is raised by tone (see Look), never outlined. |
+
+## Look: Calm Lucent
+Chosen 2026-12-14 (calm Lucent with Expressive's colour kept subtle, plus tinted status pills). Feature screens inherit it from the primitives; do not restyle them.
+- **Depth is tone, once.** Canvas `surface`; groups on `tones.card`; the focused row, dialog and open segment on `tones.raised`; recesses on `tones.well`. A soft light-mode lift only. No borders, outlines, underlines or side bars, ever. Selected = raised (`LiftSurface`, `SelectableCard`), never outlined.
+- **Roles only.** Colour comes from `colorScheme` roles and `StatusColors`, never a hex, so Material You and the fallback palettes both hold. `ContrastTest` checks every pair (text 4.5:1, glyph 3:1) in every palette.
+- **Colour is quiet.** Tinted icon tiles (`IconTile`: primary, secondary or tertiary container at 60%), status pills as the ink at 18% with `softInk` text, section glyphs in accent, a faint `primaryContainer` wash on the open rail item and the Home pills. No colour blocks, no gradients.
+- **One filled primary per surface** (`ActionStyle.Primary`); every other action is tonal or text. Shapes: cards 32, rows 28, tiles and buttons pills.
+- **Type:** page title `headlineLarge` 34, card title `titleMedium` in `onSurfaceVariant`, body 17/15, numerals `displayMedium` Normal. Rhythm: cards pad `Space.S5`, 16 between cards, rows 60 to 80 dp tall.
+- **Motion:** `AppMotion.spatial()` lifts and resizes (about 260 ms, no overshoot), `effects()` recolours. Open rows lift, swell 1% and recolour together.
+- Home shows two slim engine pills (each opens Engines), one "Needs attention" card, then count tiles.
 
 ## Motion
 One system, `Motion` (M3 motion, emphasized easing, 250 ms; Compose follows the system animator scale, so 0 = none). Top-level switch (bar or rail) = `fadeThrough`; opening a deeper place = `sharedAxisX` forward; Back = the same slide reversed, driven by the predictive back gesture.
 Never hard-cut between screens: wrap any page switch in `AnimatedContent` with `Motion.drill` (depth decides direction), and keep scroll and selection with `rememberSaveable` or `SaveableStateProvider`.
 
 ## Shell and checks
-Screens are stateless composables taking core models. Compact: one pane and a bottom bar (labels hide above 130% text). Wide: rail and list-detail (`AdaptiveShell`). Every screen gets Roborazzi snapshots: phone 412x915 and tablets 1358x906 and 906x1358, light and dark, plus 200% font in light. Run `:ui:recordRoborazziDebug` and look at the PNGs.
+Screens are stateless composables taking core models. Compact: one pane and a bottom bar (labels hide above 130% text). Wide: a floating icon-only rail pill and list-detail (`AdaptiveShell`). Every screen gets Roborazzi snapshots: phone 412x915 and tablets 1358x906 and 906x1358, light and dark, plus 200% font in light. Run `:ui:recordRoborazziDebug` and look at the PNGs.
 
 ## Ask window
 Remember is ticked by default: buttons read "Always allow" / "Always deny". Unticked: "Allow this time" / "Deny this time". No minutes are shown. Package name sits behind "Details" (+N chip for shared uids).
-A plain 400 dp M3 dialog (28 dp corners, 24 dp padding). Header: the app's own 48 dp icon, name, "wants root access". Everything under it (Details, countdown, Remember) starts on the header's text column; the two text-only buttons are right-aligned on the dialog's end edge. No window or brand glyph.
+A raised 400 dp dialog (32 dp corners, 24 dp padding). Header: the app's own 48 dp icon (a neutral tile if it has none), name, "wants root access". Details, countdown and Remember start on the header's text column; the glyph-led pair (red-ink Deny with a cross, filled Allow with a tick) spans the dialog's inner width and sits on its right edge. No window or brand glyph.
 
 ## Words (one term per concept; use exactly these)
 - Root access: what apps ask for. Allow / Deny for grants; "Allow this time", "Always allow".

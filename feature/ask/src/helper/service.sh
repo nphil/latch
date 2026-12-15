@@ -34,6 +34,20 @@ PM=${ASK_PM:-pm}
 MAGISK=${ASK_MAGISK:-magisk}
 SWEEP_EVERY=${ASK_SWEEP_EVERY:-300}
 
+# Root-use signal (per-use notices). The official Magisk app records every root request in a private
+# database; a write to it means "an app just used root". The helper only tells the app (an explicit,
+# non-exported broadcast); the app reads the rows. Idle cost is zero: inotifyd blocks in the kernel.
+RU_DIR=${ASK_RU_DIR:-/data/user_de/0/com.topjohnwu.magisk/databases}
+RU_WAL=sulogs.db-wal
+RU_RECEIVER=net.nateshome.rootmanager.app.RootUseReceiver
+RU_DEBOUNCE=${ASK_RU_DEBOUNCE:-1.5}
+RU_RETRY=${ASK_RU_RETRY:-60}
+RU_POLL=${ASK_RU_POLL:-3}
+RU_INOTIFYD=${ASK_INOTIFYD:-inotifyd}
+RU_TIMEOUT=${ASK_RU_TIMEOUT:-600}
+MAIN_PID=$$
+RU_NS=
+
 DEF_LOG=/cache/magisk.log
 DEF_PATTERN='su: request rejected (<uid>)'
 DEF_APP=net.nateshome.rootmanager
@@ -448,6 +462,8 @@ main() {
 		: > "$BASE/helper.log"
 	fi
 	wait_boot
+	rm -f "$BASE/ru.pending" 2> /dev/null
+	root_use_watch &
 	_next=0
 	while :; do
 		load_conf
@@ -459,6 +475,79 @@ main() {
 			_next=$((_t + SWEEP_EVERY))
 		fi
 		sleep "$POLL"
+	done
+}
+
+# root_use_signal: tells the app a root use was recorded (explicit component, no stdin, bounded time).
+root_use_signal() {
+	load_conf
+	_to=
+	if command -v timeout > /dev/null 2>&1; then
+		_to="timeout 15"
+	fi
+	# shellcheck disable=SC2086
+	$_to "$AM" broadcast --user 0 -n "$APP/$RU_RECEIVER" -f 0x20 > /dev/null 2>&1 < /dev/null
+}
+
+# root_use_events: one watcher event per input line. A burst becomes ONE signal: the first event arms a
+# timer of $RU_DEBOUNCE seconds, events that arrive while it is armed are dropped, and the signal is sent
+# when it fires (so at most one signal per $RU_DEBOUNCE, and the rows written by the burst are all in).
+root_use_events() {
+	while IFS= read -r _l; do
+		[ -e "$BASE/ru.pending" ] && continue
+		: > "$BASE/ru.pending"
+		(
+			sleep "$RU_DEBOUNCE"
+			rm -f "$BASE/ru.pending"
+			root_use_signal
+		) > /dev/null 2>&1 < /dev/null &
+	done
+}
+
+# root_use_poll: fallback without inotifyd: signals when the log's size or time changes (checked every
+# $RU_POLL seconds). The first look sets the baseline. Returns when the folder is gone or the helper died.
+root_use_poll() {
+	_last=$($RU_NS stat -c '%Y %s' "$RU_DIR/$RU_WAL" 2> /dev/null)
+	while $RU_NS test -d "$RU_DIR" && [ -d "$PROC/$MAIN_PID" ]; do
+		sleep "$RU_POLL"
+		_cur=$($RU_NS stat -c '%Y %s' "$RU_DIR/$RU_WAL" 2> /dev/null)
+		if [ "$_cur" != "$_last" ]; then
+			_last=$_cur
+			root_use_signal
+		fi
+	done
+}
+
+# root_use_watch: runs for the life of the helper. Waits (every $RU_RETRY s) for the recorder's folder to
+# exist; then watches it for modifications (`c`: SQLite keeps the log open, so close events never come).
+# inotifyd is restarted every $RU_TIMEOUT s so a recorder that was removed and reinstalled is watched again.
+root_use_watch() {
+	# Other apps' /data/user_de folders exist only in init's mount namespace. Magisk starts service.sh from
+	# magiskd (already there); if this copy was started from anywhere else, enter init's namespace per command.
+	RU_NS=
+	_mine=$(readlink /proc/self/ns/mnt 2> /dev/null)
+	_init=$(readlink /proc/1/ns/mnt 2> /dev/null)
+	if [ -n "$_mine" ] && [ -n "$_init" ] && [ "$_mine" != "$_init" ] && command -v nsenter > /dev/null 2>&1; then
+		RU_NS="nsenter -t 1 -m --"
+	fi
+	while [ -d "$PROC/$MAIN_PID" ]; do
+		_t0=$(now)
+		if $RU_NS test -d "$RU_DIR"; then
+			if $RU_NS sh -c 'command -v "$1"' sh "$RU_INOTIFYD" > /dev/null 2>&1; then
+				_to=
+				if command -v timeout > /dev/null 2>&1; then
+					_to="timeout $RU_TIMEOUT"
+				fi
+				# shellcheck disable=SC2086
+				$_to $RU_NS "$RU_INOTIFYD" - "$RU_DIR:c" 2> /dev/null | root_use_events
+			else
+				root_use_poll
+			fi
+		fi
+		# A watcher that ended at once (folder gone, no kernel support) is retried slowly.
+		if [ $(($(now) - _t0)) -lt 5 ]; then
+			sleep "$RU_RETRY"
+		fi
 	done
 }
 

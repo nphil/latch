@@ -53,7 +53,7 @@ internal class SuLogReader(private val shell: RootShell, private val workDir: Fi
         SQLiteDatabase.openDatabase(db.path, null, SQLiteDatabase.OPEN_READONLY).use { d ->
             d.rawQuery(
                 "SELECT time,fromUid,fromPid,toUid,action,packageName,appName,context,gids," +
-                    "substr(command,1,$COMMAND_READ_CHARS) FROM logs ORDER BY time DESC, id DESC LIMIT $MAX_ROWS",
+                    "substr(command,1,$COMMAND_READ_CHARS),id FROM logs ORDER BY time DESC, id DESC LIMIT $MAX_ROWS",
                 null,
             ).use { c ->
                 while (c.moveToNext()) {
@@ -73,6 +73,7 @@ internal class SuLogReader(private val shell: RootShell, private val workDir: Fi
                         command = preview(c.getString(9).orEmpty()),
                         seContext = c.getString(7).orEmpty(),
                         gids = c.getString(8).orEmpty(),
+                        id = c.getLong(10),
                     )
                 }
             }

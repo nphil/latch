@@ -1,6 +1,5 @@
 package net.nateshome.rootmanager.ui.components
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.lazy.LazyColumn
@@ -17,8 +16,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.graphics.Color
 import net.nateshome.rootmanager.ui.theme.MonoTextStyle
 import net.nateshome.rootmanager.ui.theme.status
+import net.nateshome.rootmanager.ui.theme.tones
 
-/** Lines of module or engine output in a monospace well on a tinted surface (never pure black). Follows the tail while lines arrive. */
+/** Lines of module or engine output in a monospace well, a recessed tone (never pure black, no outline). Follows the tail while lines arrive. */
 @Composable
 fun ConsoleView(lines: List<String>, modifier: Modifier = Modifier, followTail: Boolean = true) {
 	val state = rememberLazyListState()
@@ -26,8 +26,7 @@ fun ConsoleView(lines: List<String>, modifier: Modifier = Modifier, followTail: 
 		if (followTail && lines.isNotEmpty()) state.scrollToItem(lines.lastIndex)
 	}
 	val status = MaterialTheme.status
-	Surface(modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerLowest,
-		border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))) {
+	Surface(modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large, color = MaterialTheme.tones.well) {
 		SelectionContainer {
 			LazyColumn(state = state, contentPadding = PaddingValues(Space.S3)) {
 				itemsIndexed(lines, key = { i, _ -> i }) { _, line ->

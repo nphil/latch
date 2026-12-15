@@ -26,7 +26,6 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -100,11 +99,9 @@ private fun XList(ui: XposedStoreUi, open: (String) -> Unit, actions: XposedActi
 	LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(Space.S4), verticalArrangement = Arrangement.spacedBy(Space.S3)) {
 		if (ui.loading) item { LinearProgressIndicator(Modifier.fillMaxWidth()) }
 		item {
-			OutlinedTextField(
-				ui.query, actions.onQuery, Modifier.fillMaxWidth(),
-				placeholder = { Text("Search modules") }, singleLine = true,
-				leadingIcon = { Icon(AppIcons.Discover, null, Modifier.size(20.dp)) },
-				trailingIcon = { if (ui.query.isNotEmpty()) GlyphButton(AppIcons.Close, "Clear", { actions.onQuery("") }) }
+			WellField(
+				ui.query, actions.onQuery, "Search modules", AppIcons.Discover,
+				trailing = { if (ui.query.isNotEmpty()) GlyphButton(AppIcons.Close, "Clear", { actions.onQuery("") }) }
 			)
 		}
 		if (ui.error != null && !ui.loaded) {
@@ -130,7 +127,7 @@ private fun XList(ui: XposedStoreUi, open: (String) -> Unit, actions: XposedActi
 							Text(e.summary, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
 						}
 					}
-					if (row.installed) StatusPill(StatusKind.Ok, "Installed", glyph = AppIcons.Check, labelVisible = false)
+					if (row.installed) StatusPill(StatusKind.Ok, "Installed", glyph = AppIcons.Check, labelVisible = false, compact = true)
 				}
 			}
 		}
@@ -160,8 +157,8 @@ private fun XDetail(row: XRow, busy: XInstall?, actions: XposedActions, onBack: 
 		}
 		val working = busy is XInstall.Downloading || busy == XInstall.Installing
 		ActionButton(
-			(if (row.installed) "Reinstall " else "Install ") + e.version,
-			{ actions.onInstall(e.name) }, Modifier.fillMaxWidth(), ActionStyle.Primary, AppIcons.Download, enabled = !working
+			if (busy is XInstall.Failed) "Try again" else (if (row.installed) "Reinstall " else "Install ") + e.version,
+			{ actions.onInstall(e.name) }, Modifier.fillMaxWidth(), ActionStyle.Primary, if (busy is XInstall.Failed) AppIcons.Refresh else AppIcons.Download, enabled = !working
 		)
 		if (!e.summary.isNullOrBlank()) {
 			Text(e.summary, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)

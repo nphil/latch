@@ -6,7 +6,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.CircularProgressIndicator
@@ -26,10 +26,9 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import net.nateshome.rootmanager.ui.icons.AppIcons
-import net.nateshome.rootmanager.ui.theme.status
 
 /**
- * Nothing here yet: a 64 dp glyph, one line, one optional action. [body] only when it carries
+ * Nothing here yet: a 48 dp glyph on a soft 96 dp tile, one line, one optional action. [body] only when it carries
  * information the title does not.
  */
 @Composable
@@ -41,7 +40,7 @@ fun EmptyState(
 	actionLabel: String? = null,
 	onAction: () -> Unit = {}
 ) {
-	CenteredMessage(modifier, icon, MaterialTheme.colorScheme.onSurfaceVariant, title, body) {
+	CenteredMessage(modifier, icon, TileTone.Secondary, title, body) {
 		if (actionLabel != null) ActionButton(actionLabel, onAction)
 	}
 }
@@ -54,7 +53,7 @@ fun ErrorState(
 	title: String = "Could not load",
 	onRetry: (() -> Unit)? = null
 ) {
-	CenteredMessage(modifier, AppIcons.Warning, MaterialTheme.status.bad, title, message) {
+	CenteredMessage(modifier, AppIcons.Warning, null, title, message) {
 		if (onRetry != null) ActionButton("Retry", onRetry, glyph = AppIcons.Refresh)
 	}
 }
@@ -76,17 +75,22 @@ fun LoadingState(label: String, modifier: Modifier = Modifier) {
 private fun CenteredMessage(
 	modifier: Modifier,
 	icon: ImageVector,
-	tint: androidx.compose.ui.graphics.Color,
+	tone: TileTone?,
 	title: String,
 	body: String,
 	action: @Composable () -> Unit
 ) {
 	Box(modifier.fillMaxWidth().padding(Space.S6), contentAlignment = Alignment.Center) {
 		Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(Space.S3)) {
-			Icon(icon, null, Modifier.size(Tokens.EmptyGlyph), tint = tint)
-			Text(title, Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface, textAlign = TextAlign.Center)
+			if (tone != null) {
+				IconTile(icon, tone = tone, size = Tokens.EmptyTile, glyphSize = Tokens.EmptyGlyph)
+			} else {
+				val c = MaterialTheme.colorScheme
+				Tile(icon, Modifier, c.errorContainer.copy(alpha = TILE_WASH), c.onErrorContainer, Tokens.EmptyTile, CircleShape, Tokens.EmptyGlyph)
+			}
+			Text(title, Modifier.semantics { heading() }, style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface, textAlign = TextAlign.Center)
 			if (body.isNotBlank()) {
-				Text(body, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
+				Text(body, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
 			}
 			action()
 		}

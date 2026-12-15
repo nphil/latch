@@ -20,12 +20,11 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 
 /**
- * The Expressive motion pair, as springs: [spatial] moves and resizes things (a little
- * overshoot, then settles); [effects] fades and recolours (no overshoot). Retargetable
- * mid-flight, so nothing snaps.
+ * The motion pair, as springs: [spatial] moves, lifts and resizes things (buttery: about 260 ms to
+ * settle, no overshoot); [effects] fades and recolours. Retargetable mid-flight, so nothing snaps.
  */
 object AppMotion {
-	fun <T> spatial(): FiniteAnimationSpec<T> = spring(dampingRatio = 0.8f, stiffness = 380f)
+	fun <T> spatial(): FiniteAnimationSpec<T> = spring(dampingRatio = 1f, stiffness = 580f)
 	fun <T> effects(): FiniteAnimationSpec<T> = spring(dampingRatio = 1f, stiffness = 1600f)
 }
 

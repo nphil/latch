@@ -20,7 +20,6 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -160,21 +159,18 @@ private fun RepoDetail(state: RepoState, nowMillis: Long, actions: DiscoverActio
 private fun RepoStatus(state: RepoState, nowMillis: Long) {
 	val repo = state.repo
 	when {
-		state.loading -> StatusPill(StatusKind.Info, "Updating", glyph = AppIcons.Refresh)
-		state.error != null && state.index == null -> StatusPill(StatusKind.Bad, "Failed", description = state.error)
-		state.stale -> StatusPill(StatusKind.Warn, "Old copy, " + Format.ago(nowMillis, repo.fetchedAtMillis), glyph = AppIcons.Clock)
-		repo.fetchedAtMillis > 0 -> StatusPill(StatusKind.Ok, Format.ago(nowMillis, repo.fetchedAtMillis), glyph = AppIcons.Clock)
+		state.loading -> StatusPill(StatusKind.Info, "Updating", glyph = AppIcons.Refresh, compact = true)
+		state.error != null && state.index == null -> StatusPill(StatusKind.Bad, "Failed", description = state.error, compact = true)
+		state.stale -> StatusPill(StatusKind.Warn, "Old copy, " + Format.ago(nowMillis, repo.fetchedAtMillis), glyph = AppIcons.Clock, compact = true)
+		repo.fetchedAtMillis > 0 -> StatusPill(StatusKind.Ok, Format.ago(nowMillis, repo.fetchedAtMillis), glyph = AppIcons.Clock, compact = true)
 	}
 }
 
 @Composable
 private fun AddRow(value: String, onChange: (String) -> Unit, busy: Boolean, onAdd: () -> Unit) {
-	OutlinedTextField(
-		value, onChange, Modifier.fillMaxWidth(),
-		placeholder = { Text("https://") },
-		singleLine = true,
-		leadingIcon = { Icon(Glyphs.Link, null, Modifier.size(20.dp)) },
-		trailingIcon = { GlyphButton(AppIcons.Plus, "Add repository", onAdd, enabled = value.isNotBlank() && !busy) },
+	WellField(
+		value, onChange, "https://", Glyphs.Link,
+		trailing = { GlyphButton(AppIcons.Plus, "Add repository", onAdd, enabled = value.isNotBlank() && !busy) },
 		keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Done)
 	)
 }

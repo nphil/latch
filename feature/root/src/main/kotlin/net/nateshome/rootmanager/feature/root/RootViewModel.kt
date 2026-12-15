@@ -10,9 +10,11 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import net.nateshome.rootmanager.core.OpError
@@ -39,7 +41,9 @@ data class RootData(
 	val capabilities: Set<Capability> = Capability.entries.toSet(),
 	val nowSeconds: Long = 0,
 	/** Newest recorded allowed use per uid, in epoch milliseconds. Empty when no history exists. */
-	val lastUsed: Map<Int, Long> = emptyMap()
+	val lastUsed: Map<Int, Long> = emptyMap(),
+	/** Uids whose "Notify when it uses root" switch is off (it is on by default). */
+	val noticeOff: Set<Int> = emptySet()
 )
 
 /** Expiry choices offered on a grant, in seconds. 0 = no expiry. */
@@ -89,16 +93,26 @@ class RootViewModel(
 	private val signers: AppSigners,
 	clockMillis: () -> Long = System::currentTimeMillis,
 	private val authenticate: suspend () -> Boolean = { true },
-	dispatcher: CoroutineDispatcher = Dispatchers.Main.immediate
+	dispatcher: CoroutineDispatcher = Dispatchers.Main.immediate,
+	/** The uids whose root-use notice is off, and how to change one. Stored by the app, not the engine. */
+	private val noticeOff: Flow<Set<Int>> = emptyFlow(),
+	private val setNotice: suspend (uid: Int, on: Boolean) -> Unit = { _, _ -> }
 ) : OpViewModel(engine, audit, "root", clockMillis, dispatcher) {
 	private val _state = MutableStateFlow<Loadable<RootData>>(Loadable.Loading)
 	val state: StateFlow<Loadable<RootData>> = _state.asStateFlow()
 
 	private var known: List<AppInfo> = emptyList()
+	private var latestOff: Set<Int> = emptySet()
 	private val refused = MutableStateFlow<List<Pair<Int, Long>>>(emptyList())
 
 	init {
 		refresh()
+		launchBackground {
+			noticeOff.collect { off ->
+				(_state.value as? Loadable.Ready)?.let { _state.value = it.copy(value = it.value.copy(noticeOff = off)) }
+				latestOff = off
+			}
+		}
 		if (engine.supports(Capability.REFUSED_ATTEMPTS)) {
 			launchBackground {
 				engine.refusedAttempts().collect { a ->
@@ -145,7 +159,8 @@ class RootViewModel(
 		refused = refusedRows(),
 		capabilities = engine.capabilities,
 		nowSeconds = now() / 1000,
-		lastUsed = used
+		lastUsed = used,
+		noticeOff = latestOff
 	)
 
 	private fun refusedRows() = refused.value.map { (uid, t) -> RefusedRow(uid, labelFor(uid), t) }
@@ -195,7 +210,9 @@ class RootViewModel(
 	) { it.copy(until = if (seconds == Expiry.FOREVER) 0 else now() / 1000 + seconds) }
 
 	fun setLogging(uid: Int, on: Boolean) = change(uid, if (on) "logging on" else "logging off") { it.copy(logging = on) }
-	fun setNotify(uid: Int, on: Boolean) = change(uid, if (on) "notify on" else "notify off") { it.copy(notify = on) }
+	fun setUseNotice(uid: Int, on: Boolean) {
+		scope.launch { setNotice(uid, on) }
+	}
 
 	fun revoke(uid: Int) {
 		scope.launch {
@@ -255,9 +272,11 @@ class RootViewModel(
 			apps: InstalledApps,
 			signers: AppSigners,
 			clockMillis: () -> Long = System::currentTimeMillis,
-			authenticate: suspend () -> Boolean = { true }
+			authenticate: suspend () -> Boolean = { true },
+			noticeOff: Flow<Set<Int>> = emptyFlow(),
+			setNotice: suspend (uid: Int, on: Boolean) -> Unit = { _, _ -> }
 		): ViewModelProvider.Factory = viewModelFactory {
-			initializer { RootViewModel(engine, audit, apps, signers, clockMillis, authenticate) }
+			initializer { RootViewModel(engine, audit, apps, signers, clockMillis, authenticate, noticeOff = noticeOff, setNotice = setNotice) }
 		}
 	}
 }

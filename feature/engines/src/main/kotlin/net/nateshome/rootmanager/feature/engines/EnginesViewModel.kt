@@ -67,7 +67,9 @@ data class PluginCard(
 	/** The Update button is offered (capability-guarded). */
 	val canUpdate: Boolean = false,
 	/** The install, restore, uninstall and fix entries are offered (capability-guarded). */
-	val canManage: Boolean = false
+	val canManage: Boolean = false,
+	/** This version is installed and applies after the next reboot, so no update is offered for it. */
+	val pendingReboot: String? = null
 ) {
 	/** The boot-image tools (install, restore, uninstall) apply: engines only. */
 	val isBootManaged: Boolean get() = canManage && kind == PluginKind.ENGINE
@@ -96,7 +98,8 @@ fun PluginCard.withFeed(feed: Feed): PluginCard {
 	return copy(
 		feed = feed,
 		latest = latest,
-		updateAvailable = installed && latest != null && TestedRange.isNewer(latest.version, version),
+		updateAvailable = installed && latest != null && TestedRange.isNewer(latest.version, version) &&
+			(pendingReboot == null || TestedRange.isNewer(latest.version, pendingReboot)),
 		latestTested = latest?.let { TestedRange.of(it.version, tested) } ?: TestedState.UNKNOWN
 	)
 }
@@ -179,7 +182,9 @@ sealed interface Page {
 		val canReboot: Boolean = false,
 		val canSoftReboot: Boolean = false,
 		/** What the run achieved in a few words, when that is more than the exit code says. */
-		val result: String? = null
+		val result: String? = null,
+		/** The run failed and can be run again from where it stopped (a boot image write returns to its confirm page). */
+		val canRetry: Boolean = false
 	) : Page
 }
 
@@ -210,6 +215,9 @@ class EnginesViewModel(
 	/** The verified file of the open package page; kept until the page is left, then handed back to be deleted. */
 	private var heldFile: String? = null
 	private var runJob: Job? = null
+
+	/** Starts the finished run again; set by the run that is on the console. */
+	private var retryAction: (() -> Unit)? = null
 
 	init { refresh() }
 
@@ -287,7 +295,8 @@ class EnginesViewModel(
 			problem = problem,
 			canUpdate = installed && if (isEngine) engineCaps.any { engine.supports(it) } else engine.supports(Capability.MODULE_INSTALL),
 			// An engine is managed through its boot-image capabilities; a framework through the engine's module install.
-			canManage = if (isEngine) engineCaps.any { engine.supports(it) } else engine.supports(Capability.MODULE_INSTALL)
+			canManage = if (isEngine) engineCaps.any { engine.supports(it) } else engine.supports(Capability.MODULE_INSTALL),
+			pendingReboot = env.pending.versionFor(entry.id)
 		)
 	}
 
@@ -413,6 +422,7 @@ class EnginesViewModel(
 						InstallOptions(InstallMethod.PATCH_FILE, page.second.file, image, c.keepVerity, c.keepForceEncrypt, c.recoveryMode, outputPath = staged.path)
 					),
 					"engines.patch", image, page.first.release?.version.orEmpty(), rebootAfter = false,
+					retry = { _state.update { it.copy(page = page.first) }; patchImage() },
 					onSuccess = {
 						val place = if (staged.isFile) exporter.export(staged, name) else null
 						if (place == null) {
@@ -432,17 +442,26 @@ class EnginesViewModel(
 
 	fun fixEnvironment() {
 		val page = readyPackage(Capability.FIX_ENVIRONMENT) ?: return
-		runConsoleLaunch("Fix environment", engine.fixEnvironment(page.second.file), "engines.fixenv", "magisk", page.first.release?.version.orEmpty(), rebootAfter = true)
+		runFixEnvironment(page.second.file, page.first.release?.version.orEmpty())
 	}
+
+	private fun runFixEnvironment(file: String, version: String): Unit = runConsoleLaunch(
+		"Fix environment", engine.fixEnvironment(file), "engines.fixenv", "magisk", version, rebootAfter = true,
+		retry = { runFixEnvironment(file, version) }
+	)
 
 	/** Installs the downloaded Vector release as a module through the engine. Not a boot image write. */
 	fun installUpdate() {
 		val page = readyPackage(Capability.MODULE_INSTALL) ?: return
-		runConsoleLaunch(
-			"Install ${page.first.card.name} ${page.first.release?.version.orEmpty()}",
-			engine.installModule(page.second.file), "engines.module", page.first.card.id, page.first.release?.version.orEmpty(), rebootAfter = true
-		)
+		runModuleInstall(page.first.card, page.first.release?.version.orEmpty(), page.second.file)
 	}
+
+	private fun runModuleInstall(card: PluginCard, version: String, file: String): Unit = runConsoleLaunch(
+		"Install ${card.name} $version", engine.installModule(file), "engines.module", card.id, version, rebootAfter = true,
+		retry = { runModuleInstall(card, version, file) },
+		// The running version stays the old one until the reboot; remember this one so it is not offered again.
+		onSuccess = { env.pending.record(card.id, version); 0 }
+	)
 
 	private fun readyPackage(needs: Capability): Pair<Page.Package, DownloadState.Ready>? {
 		if (!engine.supports(needs)) {
@@ -555,7 +574,12 @@ class EnginesViewModel(
 				title(w), flow, "engines.${w.op.name.lowercase()}",
 				w.plan.images.joinToString(", ") { it.partition + it.slot.takeIf { s -> s.isNotEmpty() }?.let { s -> " ($s)" }.orEmpty() },
 				"${w.release.version} sha256=${w.verification.sha256}", rebootAfter = w.op != WriteOp.UNINSTALL,
-				result = { code -> resultOf(w.op, code) }
+				result = { code -> resultOf(w.op, code) },
+				retry = { _state.update { it.copy(page = page.copy(busy = false)) } },
+				onSuccess = {
+					if (w.op == WriteOp.DIRECT || w.op == WriteOp.INACTIVE_SLOT) env.pending.record(page.card.id, w.release.version)
+					0
+				}
 			)
 		}
 	}
@@ -578,8 +602,11 @@ class EnginesViewModel(
 
 	// ---- console ----
 
-	private fun runConsoleLaunch(title: String, flow: Flow<ShellEvent>, action: String, target: String, detail: String, rebootAfter: Boolean) {
-		scope.launch { runConsole(title, flow, action, target, detail, rebootAfter = rebootAfter) }
+	private fun runConsoleLaunch(
+		title: String, flow: Flow<ShellEvent>, action: String, target: String, detail: String, rebootAfter: Boolean,
+		retry: (() -> Unit)? = null, onSuccess: (suspend () -> Int)? = null
+	) {
+		scope.launch { runConsole(title, flow, action, target, detail, rebootAfter = rebootAfter, onSuccess = onSuccess, retry = retry) }
 	}
 
 	private suspend fun runConsole(
@@ -592,9 +619,12 @@ class EnginesViewModel(
 		/** Runs after a flow that ended with exit 0 and returns the final exit code. */
 		onSuccess: (suspend () -> Int)? = null,
 		/** Words for the finished run, from its exit code. */
-		result: (Int) -> String? = { null }
+		result: (Int) -> String? = { null },
+		/** What "Try again" does after a failed run. */
+		retry: (() -> Unit)? = null
 	) {
 		if (runJob?.isActive == true) return
+		retryAction = retry
 		env.audit.append(AuditEntry(env.clockMillis(), "engines", "$action started", target, detail, true))
 		_state.update { it.copy(page = Page.Console(title, emptyList(), running = true)) }
 		var exit = 1
@@ -626,7 +656,8 @@ class EnginesViewModel(
 					exitCode = exit,
 					result = result(exit),
 					canReboot = ok && rebootAfter,
-					canSoftReboot = ok && rebootAfter && engine.supports(Capability.REBOOT_SOFT)
+					canSoftReboot = ok && rebootAfter && engine.supports(Capability.REBOOT_SOFT),
+					canRetry = !ok && retry != null
 				)
 			)
 		}
@@ -650,6 +681,17 @@ class EnginesViewModel(
 		}
 	}
 
+	/**
+	 * Runs the failed flow again from the step that failed. The release file is already downloaded and
+	 * checked, so nothing is fetched again; a boot image write goes back to its confirm page instead of
+	 * starting unasked.
+	 */
+	fun retry() {
+		if (runJob?.isActive == true) return
+		val page = _state.value.page as? Page.Console ?: return
+		if (page.canRetry) retryAction?.invoke()
+	}
+
 	// ---- navigation ----
 
 	/** Back. Does nothing while a flow runs. */
@@ -665,7 +707,8 @@ class EnginesViewModel(
 			is Page.ConfirmWrite -> cancelWrite()
 			is Page.Console -> if (!p.running) {
 				_state.update { it.copy(page = Page.Overview) }
-				releaseHeldFile()
+				// A failed run keeps its checked download in the cache, so the next try finds it there.
+				if (p.exitCode == 0) releaseHeldFile() else heldFile = null
 				refresh()
 			}
 		}

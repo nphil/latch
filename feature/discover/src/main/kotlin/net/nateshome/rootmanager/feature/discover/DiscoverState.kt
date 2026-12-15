@@ -11,7 +11,8 @@ import java.io.File
  * What the Discover destination needs from the app.
  *
  * [onInstallZip] hands a downloaded module zip to the Modules console (the app wires it to the
- * Modules feature's install-zip entry); [name] is a short label for the console tab.
+ * Modules feature's install-zip entry); [name] is a short label for the console tab and [moduleId]
+ * the module it installs, which the console reports back to [UpdateFeed.installFinished].
  * [openUrl] opens a link outside the app (https only is ever passed).
  * [onOpenConsole] shows the Modules console (the "View" of the "Installing" note); [onXposedInstalled]
  * is told the package of an Xposed module that was just installed so the app can lead to its Apps screen.
@@ -27,7 +28,7 @@ class DiscoverEnvironment(
 	val feed: UpdateFeed,
 	val client: OkHttpClient,
 	val cacheDir: File,
-	val onInstallZip: (zip: File, name: String) -> Unit,
+	val onInstallZip: (zip: File, name: String, moduleId: String?) -> Unit,
 	val framework: XposedFramework? = null,
 	val openUrl: (String) -> Unit = {},
 	val onOpenConsole: () -> Unit = {},
@@ -36,6 +37,8 @@ class DiscoverEnvironment(
 	val policy: UrlPolicy = UrlPolicy.HTTPS_ONLY,
 	val clockMillis: () -> Long = System::currentTimeMillis,
 	val downloader: ZipDownloader = ZipDownloader(client, ZipDownloader.DEFAULT_MAX_BYTES, policy),
+	/** Every module zip comes through here: a verified earlier download is reused, never fetched twice. */
+	val artifacts: ArtifactStore = ArtifactStore(downloader, File(cacheDir, "discover"), audit, clockMillis, feed::digestFor),
 	val apkDownloader: ZipDownloader = ZipDownloader(client, APK_MAX_BYTES, policy),
 	val xposedRepo: XposedRepoClient = XposedRepoClient(client),
 	val xposedInstaller: XposedApkInstaller = XposedApkInstaller(shell),
@@ -112,7 +115,8 @@ sealed interface InstallUi {
 	data class Ready(val version: VersionItem, val bytes: Long, val sha256: String) : InstallUi
 	/** The file was handed to the Modules console; the install runs there. */
 	data class Started(val version: VersionItem) : InstallUi
-	data class Failed(val message: String) : InstallUi
+	/** [retry] is the version to fetch again with "Try again"; null when trying again would give the same refusal. */
+	data class Failed(val message: String, val retry: VersionItem? = null) : InstallUi
 }
 
 data class ChangelogUi(val version: VersionItem, val doc: DocState)
@@ -139,7 +143,11 @@ sealed interface ItemProgress {
 
 	/** [reused] means the file was already here with the right size. */
 	data class Done(val sha256: String, val reused: Boolean = false) : ItemProgress
+	/** The zip is with the Modules console, which installs it. */
+	data object Installing : ItemProgress
 	data class Failed(val message: String) : ItemProgress
+	/** The source published no checksum for this zip: [sha256] of what arrived waits for the user to confirm it. */
+	data class NeedsConfirm(val sha256: String) : ItemProgress
 }
 
 data class QueueRow(
@@ -167,6 +175,8 @@ data class QueueUi(
 	/** Newer versions the user muted. */
 	val muted: List<QueueRow> = emptyList(),
 	val added: List<QueueRow> = emptyList(),
+	/** Installed modules whose update was installed and only applies after a reboot: counted as installed, not offered again. */
+	val rebootPending: List<String> = emptyList(),
 	val running: Boolean = false,
 	val checking: Boolean = false,
 	val lastCheckedMillis: Long = 0,

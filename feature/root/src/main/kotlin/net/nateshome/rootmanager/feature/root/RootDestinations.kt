@@ -1,5 +1,7 @@
 package net.nateshome.rootmanager.feature.root
 
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emptyFlow
 import net.nateshome.rootmanager.core.apps.AppSigners
 import net.nateshome.rootmanager.core.apps.InstalledApps
 import androidx.activity.compose.BackHandler
@@ -31,7 +33,12 @@ class RootEnvironment(
 	val signers: AppSigners,
 	val saveText: (name: String, text: String) -> Unit = { _, _ -> },
 	val authenticate: suspend () -> Boolean = { true },
-	val clockMillis: () -> Long = System::currentTimeMillis
+	val clockMillis: () -> Long = System::currentTimeMillis,
+	/** Uids whose root-use notice is off (this app's own setting), and how to change one. */
+	val noticeOff: Flow<Set<Int>> = emptyFlow(),
+	val setNotice: suspend (uid: Int, on: Boolean) -> Unit = { _, _ -> },
+	/** Opens the Hide root screens; null hides the entry on the Root list. */
+	val onOpenHide: (() -> Unit)? = null
 )
 
 /** A screen of the Root tab, for deep links. */
@@ -66,7 +73,7 @@ object RootDestinations {
 			label = "root section"
 		) { shown -> when (shown) {
 			RootSection.ROOT -> {
-				val vm = viewModel<RootViewModel>(key = "rm-root", factory = RootViewModel.factory(env.engine, env.audit, env.apps, env.signers, env.clockMillis, env.authenticate))
+				val vm = viewModel<RootViewModel>(key = "rm-root", factory = RootViewModel.factory(env.engine, env.audit, env.apps, env.signers, env.clockMillis, env.authenticate, env.noticeOff, env.setNotice))
 				val state by vm.state.collectAsState()
 				val confirm by vm.confirm.collectAsState()
 				val message by vm.message.collectAsState()
@@ -75,10 +82,11 @@ object RootDestinations {
 					state, Modifier.fillMaxSize(), initialSelectedUid = openUid, confirm = confirm, actions =
 					RootActions(
 						onAllow = vm::setAllowed, onRestrict = vm::setRestricted, onExpiry = vm::setExpiry,
-						onLogging = vm::setLogging, onNotify = vm::setNotify, onRevoke = vm::revoke,
+						onLogging = vm::setLogging, onUseNotice = vm::setUseNotice, onRevoke = vm::revoke,
 						onAllowRefused = vm::requestAllowRefused, onConfirmAllow = vm::confirmAllow, onCancelAllow = vm::cancelConfirm, onClearRefused = vm::clearRefused,
 						onAdd = { section = RootSection.PICKER }, onOpenDenyList = { section = RootSection.DENYLIST },
 						onOpenSettings = { section = RootSection.SETTINGS }, onOpenLogs = { section = RootSection.LOGS },
+						onOpenHide = env.onOpenHide,
 						onRefresh = vm::refresh
 					)
 				)

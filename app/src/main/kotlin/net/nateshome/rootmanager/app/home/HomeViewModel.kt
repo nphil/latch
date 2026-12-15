@@ -90,7 +90,10 @@ class HomeViewModel(private val graph: AppGraph) : ViewModel() {
 				grantCounts = grantCounts,
 				managerHooks = managerHooks,
 				appVersion = BuildConfig.VERSION_NAME,
-				attention = HomeAttention.build(engine.displayName, rootGranted, update, updates, modules, allChecks),
+				attention = HomeAttention.build(
+					engine.displayName, rootGranted, update, updates, modules, allChecks,
+					rebootPending = graph.pendingInstalls.versionFor(engine.id) != null
+				),
 				rootGranted = rootGranted
 			)
 		)
@@ -100,7 +103,10 @@ class HomeViewModel(private val graph: AppGraph) : ViewModel() {
 	private suspend fun engineUpdate(status: EngineStatus): Update? {
 		val entry = graph.registry.entry(graph.engine.id) ?: return null
 		val latest = withTimeoutOrNull(8_000) { graph.releases.feed(entry).latest } ?: return null
-		return if (TestedRange.isNewer(latest.version, status.version)) Update(status.version, latest.version, latest.asset.url) else null
+		// An engine installed this boot only applies after a reboot: its card says so, Home does not offer it again.
+		val pending = graph.pendingInstalls.versionFor(graph.engine.id)
+		val newer = TestedRange.isNewer(latest.version, status.version) && (pending == null || TestedRange.isNewer(latest.version, pending))
+		return if (newer) Update(status.version, latest.version, latest.asset.url) else null
 	}
 
 	companion object {

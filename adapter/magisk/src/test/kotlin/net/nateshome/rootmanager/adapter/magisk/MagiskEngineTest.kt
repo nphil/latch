@@ -155,7 +155,7 @@ class MagiskEngineTest {
 
     @Test fun setGrantWritesOneReplaceRow() = runBlocking {
         multiuser(2)
-        assertSql("REPLACE INTO policies (uid,policy,until,logging,notification) VALUES(10357,2,0,1,1)") {
+        assertSql("REPLACE INTO policies (uid,policy,until,logging,notification) VALUES(10357,2,0,1,0)") {
             engine.setGrant(Grant(uid = 10357, policy = Policy.ALLOW))
         }
         assertSql("REPLACE INTO policies (uid,policy,until,logging,notification) VALUES(1010357,3,1765000000,0,0)") {
@@ -166,7 +166,7 @@ class MagiskEngineTest {
     private val updateSql = "UPDATE policies SET policy=3,until=0,logging=1,notification=1 WHERE uid=10357 AND " +
         "policy=2 AND until=0 AND logging=1 AND notification=1"
     private val rowSql = "SELECT * FROM policies WHERE uid=10357"
-    private val allowed = Grant(10357, policy = Policy.ALLOW)
+    private val allowed = Grant(10357, policy = Policy.ALLOW, notify = true)
 
     @Test fun updateGrantChangesTheRowOnlyWhileItStillHasTheValuesRead() = runBlocking {
         multiuser(2)
@@ -195,7 +195,7 @@ class MagiskEngineTest {
 
     @Test fun systemUidsAreStoredAsBareAppId() = runBlocking {
         multiuser(2)
-        assertSql("REPLACE INTO policies (uid,policy,until,logging,notification) VALUES(2000,1,0,1,1)") {
+        assertSql("REPLACE INTO policies (uid,policy,until,logging,notification) VALUES(2000,1,0,1,0)") {
             engine.setGrant(Grant(uid = 2000, policy = Policy.DENY))
         }
         assertSql("DELETE FROM policies WHERE uid=2000") { engine.revokeGrant(1002000) }
@@ -209,10 +209,10 @@ class MagiskEngineTest {
 
     @Test fun ownerManagedKeysEveryUsersCopyByAppId() = runBlocking {
         multiuser(1)
-        assertSql("REPLACE INTO policies (uid,policy,until,logging,notification) VALUES(10357,2,0,1,1)") {
+        assertSql("REPLACE INTO policies (uid,policy,until,logging,notification) VALUES(10357,2,0,1,0)") {
             engine.setGrant(Grant(uid = 1010357, policy = Policy.ALLOW))
         }
-        assertSql("REPLACE INTO policies (uid,policy,until,logging,notification) VALUES(10357,1,0,1,1)") {
+        assertSql("REPLACE INTO policies (uid,policy,until,logging,notification) VALUES(10357,1,0,1,0)") {
             engine.setGrant(Grant(uid = 10357, policy = Policy.DENY))
         }
         assertSql("DELETE FROM policies WHERE uid=10357") { engine.revokeGrant(1010357) }
@@ -220,7 +220,7 @@ class MagiskEngineTest {
 
     @Test fun ownerOnlyHasPolicyRowsForTheOwnersAppsOnly() = runBlocking {
         multiuser(0)
-        assertSql("REPLACE INTO policies (uid,policy,until,logging,notification) VALUES(10357,2,0,1,1)") {
+        assertSql("REPLACE INTO policies (uid,policy,until,logging,notification) VALUES(10357,2,0,1,0)") {
             engine.setGrant(Grant(uid = 10357, policy = Policy.ALLOW))
         }
         assertTrue(engine.setGrant(Grant(1010357, policy = Policy.ALLOW)).err() is OpError.InvalidInput)

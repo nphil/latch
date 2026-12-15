@@ -19,6 +19,7 @@ import net.nateshome.rootmanager.app.BuildConfig
 import net.nateshome.rootmanager.app.setup.AndroidDeviceFacts
 import net.nateshome.rootmanager.core.data.AppSettings
 import net.nateshome.rootmanager.core.data.AuditEntry
+import net.nateshome.rootmanager.core.data.RootUseNotice
 import net.nateshome.rootmanager.core.data.ThemeMode
 import net.nateshome.rootmanager.core.data.UpdateChannel
 
@@ -64,6 +65,7 @@ class SettingsViewModel(private val graph: AppGraph, private val facts: AndroidD
 			graph.audit.append(AuditEntry(System.currentTimeMillis(), "settings", if (on) "confirm grants: on" else "confirm grants: off"))
 		}
 	}
+	fun setRootUseNotice(mode: RootUseNotice) = change { it.copy(rootUseNotice = mode) }
 	fun setDnsOverHttps(on: Boolean) = change { it.copy(dnsOverHttps = on) }
 	fun setRandomizeNames(on: Boolean) = change { it.copy(randomizeOutputNames = on) }
 	fun pickDownloadFolder() {

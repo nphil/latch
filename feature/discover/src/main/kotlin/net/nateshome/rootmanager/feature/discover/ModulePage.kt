@@ -67,6 +67,7 @@ import net.nateshome.rootmanager.ui.components.StatusPill
 import net.nateshome.rootmanager.ui.components.shortVersion
 import net.nateshome.rootmanager.ui.icons.AppIcons
 import net.nateshome.rootmanager.ui.theme.status
+import net.nateshome.rootmanager.ui.theme.tones
 
 /** MM-12..MM-21, MM-38: the page of one module. */
 @Composable
@@ -171,7 +172,7 @@ private fun Screenshots(m: OnlineModule, onOpen: (Int) -> Unit) {
 				AsyncImage(
 					url, "Screenshot ${i + 1}",
 					Modifier.heightIn(min = 160.dp, max = 220.dp).width(124.dp).clip(RoundedCornerShape(12.dp))
-						.background(MaterialTheme.colorScheme.surfaceContainerHighest)
+						.background(MaterialTheme.tones.well)
 						.clickable { onOpen(i) },
 					contentScale = ContentScale.Crop
 				)
@@ -254,7 +255,7 @@ private fun Requirements(ui: ModulePageUi) {
 						false -> StatusKind.Bad
 						null -> StatusKind.Off
 					}
-					StatusPill(kind, if (n.ok == false) "Not met" else "Met", labelVisible = false)
+					StatusPill(kind, if (n.ok == false) "Not met" else "Met", labelVisible = false, compact = true)
 					Text(n.text, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis)
 				}
 			}
@@ -382,9 +383,15 @@ internal fun InstallDialogs(ui: ModulePageUi, actions: DiscoverActions) {
 		is InstallUi.Failed -> AlertDialog(
 			onDismissRequest = actions.onCancelInstall,
 			icon = { Icon(AppIcons.Warning, null, tint = MaterialTheme.status.bad) },
-			title = { Text("Download failed") },
+			title = { Text("Could not install") },
 			text = { Text(s.message) },
-			confirmButton = { TextButton(onClick = actions.onCancelInstall, Modifier.heightIn(min = Space.Target)) { Text("Close") } }
+			confirmButton = {
+				if (s.retry != null) TextButton(onClick = actions.onRetryInstall, Modifier.heightIn(min = Space.Target)) { Text("Try again") }
+				else TextButton(onClick = actions.onCancelInstall, Modifier.heightIn(min = Space.Target)) { Text("Close") }
+			},
+			dismissButton = if (s.retry != null) {
+				{ TextButton(onClick = actions.onCancelInstall, Modifier.heightIn(min = Space.Target)) { Text("Close") } }
+			} else null
 		)
 	}
 }

@@ -3,15 +3,13 @@ package net.nateshome.rootmanager.feature.discover
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -26,19 +24,19 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withLink
 import androidx.compose.ui.text.withStyle
-import androidx.compose.ui.unit.dp
 import net.nateshome.rootmanager.ui.components.Space
+import net.nateshome.rootmanager.ui.theme.tones
 
 /** Draws parsed Markdown. Links call [onLink]; the app decides what opens. */
 @Composable
 internal fun MarkdownView(blocks: List<MdBlock>, onLink: (String) -> Unit, modifier: Modifier = Modifier) {
 	val colors = MaterialTheme.colorScheme
 	val type = MaterialTheme.typography
-	val linkStyle = TextLinkStyles(SpanStyle(color = colors.primary, textDecoration = TextDecoration.Underline))
-	val codeStyle = SpanStyle(fontFamily = FontFamily.Monospace, background = colors.surfaceContainerHighest)
+	val tones = MaterialTheme.tones
+	val linkStyle = TextLinkStyles(SpanStyle(color = colors.primary, fontWeight = FontWeight.SemiBold))
+	val codeStyle = SpanStyle(fontFamily = FontFamily.Monospace, background = tones.well)
 
 	fun text(spans: List<MdSpan>): AnnotatedString = buildAnnotatedString {
 		for (s in spans) {
@@ -81,18 +79,19 @@ internal fun MarkdownView(blocks: List<MdBlock>, onLink: (String) -> Unit, modif
 					Text("${b.number}.", style = type.bodyMedium, color = colors.onSurfaceVariant)
 					Text(text(b.spans), Modifier.weight(1f), style = type.bodyMedium, color = colors.onSurface)
 				}
-				is MdBlock.Quote -> Row(horizontalArrangement = Arrangement.spacedBy(Space.S3)) {
-					Box(Modifier.width(3.dp).height(20.dp).background(colors.outline))
-					Text(text(b.spans), Modifier.weight(1f), style = type.bodyMedium, color = colors.onSurfaceVariant)
-				}
+				is MdBlock.Quote -> Text(
+					text(b.spans),
+					Modifier.fillMaxWidth().background(tones.well, MaterialTheme.shapes.medium).padding(Space.S3),
+					style = type.bodyMedium, color = colors.onSurfaceVariant
+				)
 				is MdBlock.Code -> Text(
 					b.text,
-					Modifier.fillMaxWidth().background(colors.surfaceContainerHighest, MaterialTheme.shapes.small)
+					Modifier.fillMaxWidth().background(tones.well, MaterialTheme.shapes.medium)
 						.horizontalScroll(rememberScrollState()).padding(Space.S3),
 					style = TextStyle(fontFamily = FontFamily.Monospace, fontSize = type.bodySmall.fontSize, lineHeight = type.bodySmall.lineHeight),
 					color = colors.onSurface
 				)
-				MdBlock.Rule -> HorizontalDivider()
+				MdBlock.Rule -> Spacer(Modifier.height(Space.S2))
 			}
 		}
 		if (blocks.size > MAX_BLOCKS) {

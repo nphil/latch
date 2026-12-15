@@ -1,6 +1,5 @@
 package net.nateshome.rootmanager.feature.xposed
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -47,7 +46,9 @@ import net.nateshome.rootmanager.ui.components.Loadable
 import net.nateshome.rootmanager.ui.components.LoadableContent
 import net.nateshome.rootmanager.ui.components.ScreenHeader
 import net.nateshome.rootmanager.ui.components.Space
+import net.nateshome.rootmanager.ui.components.SelectableCard
 import net.nateshome.rootmanager.ui.components.StatusKind
+import net.nateshome.rootmanager.ui.components.TileTone
 import net.nateshome.rootmanager.ui.components.StatusPill
 import net.nateshome.rootmanager.ui.components.ToggleRow
 import net.nateshome.rootmanager.ui.components.Tokens
@@ -174,23 +175,21 @@ private fun Filters(s: ScopeState, a: ScopeActions) {
 @Composable
 private fun ScopeRowItem(row: ScopeRow, icons: IconLoader, onClick: () -> Unit) {
 	val colors = MaterialTheme.colorScheme
-	Surface(
-		Modifier.fillMaxWidth(),
-		shape = MaterialTheme.shapes.large,
-		color = if (row.selected) colors.primaryContainer else colors.surfaceContainer,
-		border = if (row.selected) BorderStroke(2.dp, colors.primary) else null,
-	) {
+	SelectableCard(Modifier.fillMaxWidth(), selected = row.selected) {
 		Row(
 			Modifier.clickable(role = Role.Checkbox, onClick = onClick).heightIn(min = 64.dp).padding(horizontal = Space.S4, vertical = Space.S2),
 			horizontalArrangement = Arrangement.spacedBy(Space.S4),
 			verticalAlignment = Alignment.CenterVertically,
 		) {
-			AppAvatar(row.packageName, icons, glyph = if (row.isFramework) AppIcons.Hooks else AppIcons.Modules)
+			AppAvatar(
+				row.packageName, icons, glyph = if (row.isFramework) AppIcons.Hooks else AppIcons.Modules,
+				tone = if (row.selected) TileTone.Primary else TileTone.Secondary
+			)
 			Column(Modifier.weight(1f)) {
 				Text(row.label, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-				Text(row.packageName, style = MaterialTheme.typography.labelMedium, color = if (row.selected) colors.onPrimaryContainer else colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+				Text(row.packageName, style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
 			}
-			if (row.recommended) StatusPill(StatusKind.Info, "Suggested", glyph = AppIcons.Plus)
+			if (row.recommended) StatusPill(StatusKind.Info, "Suggested", glyph = AppIcons.Plus, compact = true)
 			Checkbox(checked = row.selected, onCheckedChange = null)
 		}
 	}

@@ -48,6 +48,7 @@ import net.nateshome.rootmanager.core.data.AuditEntry
 import net.nateshome.rootmanager.feature.discover.DiscoverDestinations
 import net.nateshome.rootmanager.feature.discover.DiscoverTab
 import net.nateshome.rootmanager.feature.engines.EnginesDestinations
+import net.nateshome.rootmanager.feature.hide.HideDestinations
 import net.nateshome.rootmanager.feature.modules.ModulesDestinations
 import net.nateshome.rootmanager.feature.root.RootDestinations
 import net.nateshome.rootmanager.feature.root.RootSection
@@ -118,6 +119,7 @@ private fun Screen(graph: AppGraph, route: Route, fill: Modifier) {
 			onOpenXposedLogs = { nav.open(Dest.XPOSED_LOGS) },
 			onOpenXposedSettings = { nav.open(Dest.XPOSED_SETTINGS) }
 		)
+		Dest.HIDE -> HideDestinations.Content(graph.hideEnv, fill)
 		Dest.SETUP -> SetupPage(graph, fill)
 		Dest.AUDIT -> AuditPage(graph, fill)
 		Dest.ASK_PREVIEW -> AskPreview(fill)
@@ -144,6 +146,7 @@ private fun HomePage(graph: AppGraph, modifier: Modifier) {
 			onOpenModules = { nav.selectTab(Dest.MODULES) },
 			onOpenUpdates = { nav.open(Dest.DISCOVER, "updates") },
 			onOpenRoot = { nav.selectTab(Dest.ROOT) },
+			onOpenHide = { nav.open(Dest.HIDE) },
 			onOpenSetup = { nav.open(Dest.SETUP) },
 			onReboot = vm::reboot,
 			onRefresh = vm::refresh,
@@ -176,6 +179,7 @@ private fun SettingsPage(graph: AppGraph, modifier: Modifier) {
 			onDynamicColor = vm::setDynamicColor,
 			onUpdateChannel = vm::setUpdateChannel,
 			onRequireAuth = vm::setRequireAuth,
+			onRootUseNotice = vm::setRootUseNotice,
 			onDnsOverHttps = vm::setDnsOverHttps,
 			onRandomizeNames = vm::setRandomizeNames,
 			onPickDownloadFolder = vm::pickDownloadFolder,
@@ -184,6 +188,7 @@ private fun SettingsPage(graph: AppGraph, modifier: Modifier) {
 			onOpenRepositories = { nav.open(Dest.DISCOVER, "repos") },
 			onOpenEngines = { nav.open(Dest.ENGINES) },
 			onOpenSetup = { nav.open(Dest.SETUP) },
+			onOpenHide = { nav.open(Dest.HIDE) },
 			onOpenAudit = { nav.open(Dest.AUDIT) },
 			onBackup = vm::backup,
 			onRestore = vm::restore,

@@ -7,7 +7,11 @@ import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material3.Icon
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.ui.draw.shadow
+import net.nateshome.rootmanager.ui.theme.tones
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
@@ -48,7 +52,7 @@ fun ScreenHeader(
 			Text(
 				title,
 				Modifier.semantics { heading() },
-				style = if (onBack == null) MaterialTheme.typography.headlineMedium else MaterialTheme.typography.titleLarge,
+				style = if (onBack == null) MaterialTheme.typography.headlineLarge else MaterialTheme.typography.titleLarge,
 				color = MaterialTheme.colorScheme.onBackground,
 				maxLines = if (onBack == null) 2 else 1,
 				overflow = TextOverflow.Ellipsis
@@ -62,10 +66,16 @@ fun ScreenHeader(
 	}
 }
 
-/** One trailing icon action of a [ScreenHeader]; 48 dp, named for screen readers. */
+/** One trailing icon action of a [ScreenHeader]: a quiet 48 dp tonal circle, named for screen readers. */
 @Composable
 fun HeaderAction(glyph: androidx.compose.ui.graphics.vector.ImageVector, description: String, onClick: () -> Unit, enabled: Boolean = true) {
-	IconButton(onClick = onClick, enabled = enabled) { Icon(glyph, contentDescription = description) }
+	val tones = MaterialTheme.tones
+	IconButton(
+		onClick = onClick,
+		modifier = Modifier.shadow(tones.lift, CircleShape),
+		enabled = enabled,
+		colors = IconButtonDefaults.iconButtonColors(containerColor = tones.card, contentColor = MaterialTheme.colorScheme.onSurfaceVariant)
+	) { Icon(glyph, contentDescription = description) }
 }
 
 /** Trailing-lambda form: `HeaderAction(glyph, "More", enabled = busy.not()) { open = true }`. */

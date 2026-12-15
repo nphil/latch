@@ -27,9 +27,8 @@ val MaterialTheme.status: StatusColors
 	@Composable get() = LocalStatusColors.current
 
 /**
- * Material 3 theme in the Expressive style: round shapes, bold weights and springy motion
- * ([AppMotion]). The pinned material3 1.4.0 keeps the official Expressive APIs internal, so
- * the style is built from public pieces. Material You is on by default (API 31+); with it
+ * Material 3 theme in the Calm Lucent look (see ui/DESIGN.md): pill and 28 to 36 dp shapes, a larger
+ * and lighter type scale, tonal depth ([tones]) and buttery motion ([AppMotion]). Only public M3 APIs. Material You is on by default (API 31+); with it
  * off, or below API 31, the scheme comes from [paletteId]: the brand palette
  * derived from [seedColor], or one of the HomeLabber palettes.
  */

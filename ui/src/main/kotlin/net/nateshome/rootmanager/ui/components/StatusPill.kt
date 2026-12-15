@@ -18,7 +18,9 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import net.nateshome.rootmanager.ui.icons.AppIcons
+import net.nateshome.rootmanager.ui.theme.SOFT_TINT
 import net.nateshome.rootmanager.ui.theme.StatusColors
+import net.nateshome.rootmanager.ui.theme.soft
 import net.nateshome.rootmanager.ui.theme.status
 
 /** What a pill reports. Each kind has its own glyph, so colour is never the only signal. */
@@ -30,7 +32,7 @@ enum class StatusKind(val glyph: ImageVector) {
 	Off(AppIcons.Dash)
 }
 
-private fun StatusColors.container(kind: StatusKind): Color = when (kind) {
+private fun StatusColors.ink(kind: StatusKind): Color = when (kind) {
 	StatusKind.Ok -> ok
 	StatusKind.Bad -> bad
 	StatusKind.Warn -> warn
@@ -38,18 +40,14 @@ private fun StatusColors.container(kind: StatusKind): Color = when (kind) {
 	StatusKind.Off -> off
 }
 
-private fun StatusColors.onContainer(kind: StatusKind): Color = when (kind) {
-	StatusKind.Ok -> onOk
-	StatusKind.Bad -> onBad
-	StatusKind.Warn -> onWarn
-	StatusKind.Info -> onInfo
-	StatusKind.Off -> onOff
-}
+/** The status ink for [kind], on its own: glyphs and text that sit straight on a surface (never on a tint). */
+@Composable
+fun StatusKind.ink(): Color = MaterialTheme.status.ink(this)
 
 /**
- * Glyph, then a short word. Grows with its text (never a fixed height). Pass [glyph] for a
- * more specific symbol, [labelVisible] = false for a glyph-only pill; [description] is what a
- * screen reader says (defaults to the label).
+ * Glyph, then a short word, on a soft tint of the status colour (18%). Grows with its text (never a fixed
+ * height). Pass [glyph] for a more specific symbol, [labelVisible] = false for a glyph-only pill; [description]
+ * is what a screen reader says (defaults to the label). [compact] is the 24 dp pill that sits inside a row.
  */
 @Composable
 fun StatusPill(
@@ -58,26 +56,28 @@ fun StatusPill(
 	modifier: Modifier = Modifier,
 	glyph: ImageVector = kind.glyph,
 	labelVisible: Boolean = true,
-	description: String = label
+	description: String = label,
+	compact: Boolean = false
 ) {
-	val colors = MaterialTheme.status
+	val ink = kind.ink()
+	val soft = ink.soft()
 	Row(
 		modifier
-			.heightIn(min = Tokens.ChipHeight)
-			.background(colors.container(kind), Tokens.ChipShape)
+			.heightIn(min = if (compact) 24.dp else Tokens.ChipHeight)
+			.background(ink.copy(alpha = SOFT_TINT), Tokens.ChipShape)
 			.padding(horizontal = if (labelVisible) Space.S3 else Space.S2, vertical = Space.S1)
 			.semantics(mergeDescendants = true) {
 				contentDescription = description
 			},
 		verticalAlignment = Alignment.CenterVertically
 	) {
-		Icon(glyph, contentDescription = null, Modifier.size(18.dp), tint = colors.onContainer(kind))
+		Icon(glyph, contentDescription = null, Modifier.size(if (compact) 16.dp else 18.dp), tint = soft)
 		if (labelVisible) {
 			Text(
 				label,
 				Modifier.padding(start = Space.S1),
-				style = MaterialTheme.typography.labelLarge,
-				color = colors.onContainer(kind),
+				style = if (compact) MaterialTheme.typography.labelMedium else MaterialTheme.typography.labelLarge,
+				color = soft,
 				maxLines = 1
 			)
 		}

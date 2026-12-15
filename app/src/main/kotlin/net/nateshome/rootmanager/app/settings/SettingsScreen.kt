@@ -19,6 +19,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 import net.nateshome.rootmanager.core.data.AppSettings
+import net.nateshome.rootmanager.core.data.RootUseNotice
 import net.nateshome.rootmanager.core.data.ThemeMode
 import net.nateshome.rootmanager.core.data.UpdateChannel
 import net.nateshome.rootmanager.ui.components.ActionButton
@@ -53,6 +54,7 @@ data class SettingsActions(
 	val onDynamicColor: (Boolean) -> Unit = {},
 	val onUpdateChannel: (UpdateChannel) -> Unit = {},
 	val onRequireAuth: (Boolean) -> Unit = {},
+	val onRootUseNotice: (RootUseNotice) -> Unit = {},
 	val onDnsOverHttps: (Boolean) -> Unit = {},
 	val onRandomizeNames: (Boolean) -> Unit = {},
 	val onPickDownloadFolder: () -> Unit = {},
@@ -61,6 +63,7 @@ data class SettingsActions(
 	val onOpenRepositories: () -> Unit = {},
 	val onOpenEngines: () -> Unit = {},
 	val onOpenSetup: () -> Unit = {},
+	val onOpenHide: () -> Unit = {},
 	val onOpenAudit: () -> Unit = {},
 	val onBackup: () -> Unit = {},
 	val onRestore: () -> Unit = {},
@@ -138,7 +141,16 @@ private fun RootRequestsSection(settings: AppSettings, info: SettingsInfo, actio
 				}
 			}
 		}
+		Text("Root use notices", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
+		Text("Shown when an app uses root", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+		val notices = listOf(RootUseNotice.TOAST to "Toast", RootUseNotice.NOTIFICATION to "Notification", RootUseNotice.OFF to "Off")
+		FilterChipRow(
+			notices.map { (mode, label) -> ChipOption(mode.name, label) },
+			setOf(settings.rootUseNotice.name),
+			onToggle = { name -> notices.firstOrNull { it.first.name == name }?.let { actions.onRootUseNotice(it.first) } }
+		)
 		ToggleRow("Confirm grants with device lock", settings.requireAuthForGrants, actions.onRequireAuth, glyph = AppIcons.Root)
+		NavRow("Hide root", actions.onOpenHide, glyph = AppIcons.Hooks)
 		NavRow("Setup checks", actions.onOpenSetup, glyph = AppIcons.Check)
 		NavRow("Audit log", actions.onOpenAudit, glyph = AppIcons.Clock)
 	}

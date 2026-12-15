@@ -1,0 +1,32 @@
+{
+  "schema": 1,
+  "modules": [
+    {
+      "key": "hma",
+      "name": "HMA-OSS",
+      "moduleIds": ["hma_oss_zygisk"],
+      "repo": "frknkrc44/HMA-OSS",
+      "releasesUrl": "https://api.github.com/repos/frknkrc44/HMA-OSS/releases",
+      "assetPattern": "HMA-OSS-ZYGISK-*-release.zip",
+      "tested": "oss-179",
+      "managerPackage": "org.frknkrc44.hma_oss",
+      "managerActivity": "org.frknkrc44.hma_oss.ui.activity.MainActivity",
+      "testedConfigVersion": 95
+    },
+    {
+      "key": "pif",
+      "name": "PlayIntegrityFork",
+      "moduleIds": ["playintegrityfork", "playintegrityfix"],
+      "repo": "osm0sis/PlayIntegrityFork",
+      "releasesUrl": "https://api.github.com/repos/osm0sis/PlayIntegrityFork/releases",
+      "assetPattern": "PlayIntegrityFork*.zip",
+      "tested": "v19",
+      "updater": {
+        "script": "autopif4.sh",
+        "args": ["-m"],
+        "skipArgsFlag": "skipmatchdevice",
+        "after": "killpi.sh"
+      }
+    }
+  ]
+}

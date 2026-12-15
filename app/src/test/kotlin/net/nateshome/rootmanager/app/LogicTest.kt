@@ -23,7 +23,7 @@ class LogicTest {
 	@Test fun deepLinks_acceptTheDocumentedDestinations() {
 		val ok = listOf(
 			"home", "root", "root/10123", "denylist", "modules", "modules/encore", "xposed", "xposed-logs", "xposed-settings", "scope/com.example.app",
-			"discover", "engines", "settings", "setup", "audit", "ask-preview"
+			"discover", "engines", "hide", "settings", "setup", "audit", "ask-preview"
 		)
 		for (d in ok) assertTrue(d, DeepLink.parse("rootmanager://$d") != null)
 		assertEquals(Route(Dest.ENGINES), DeepLink.parse("rootmanager://xposed"))

@@ -14,9 +14,9 @@ import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -27,6 +27,9 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import net.nateshome.rootmanager.ui.theme.SOFT_TINT
+import net.nateshome.rootmanager.ui.theme.soft
+import net.nateshome.rootmanager.ui.theme.tones
 
 /** The shared sizes and shapes. One chip height, one button height, one shape each. */
 object Tokens {
@@ -44,15 +47,23 @@ object Tokens {
 	/** Single-column content stops growing here and is centred. */
 	val ContentMaxWidth = 840.dp
 
-	/** The glyph of an empty state. */
-	val EmptyGlyph = 64.dp
+	/** The glyph of an empty state, on a [EmptyTile] disc. */
+	val EmptyGlyph = 48.dp
+	val EmptyTile = 96.dp
+
+	/** Every tile, card and group on the canvas. */
+	val CardShape = RoundedCornerShape(32.dp)
 }
 
 /** Caps single-column content at [maxWidth] and centres it on wide screens; full width on phones. */
 fun Modifier.contentWidth(maxWidth: Dp = Tokens.ContentMaxWidth): Modifier =
 	fillMaxWidth().wrapContentWidth(Alignment.CenterHorizontally).widthIn(max = maxWidth).fillMaxWidth()
 
-/** How an [ActionButton] looks. [Primary] and [Danger] are the loud ones (56 dp); [Tonal] and [DangerTonal] are 48 dp. */
+/**
+ * How an [ActionButton] looks. [Primary] is the one filled accent button of a surface (56 dp); [Tonal] is a
+ * quiet raised pill (48 dp); [Danger] is an error container (56 dp); [DangerTonal] is error ink on a faint
+ * error tint (48 dp). Role shows in ink and glyph, never in a second bright fill.
+ */
 enum class ActionStyle(val height: Dp) {
 	Primary(Tokens.PrimaryButtonHeight),
 	Tonal(Tokens.ButtonHeight),
@@ -62,7 +73,7 @@ enum class ActionStyle(val height: Dp) {
 
 /**
  * The one button. Glyph first, one label. Several in a [EqualButtonRow] share the width.
- * [height] overrides the style's minimum (the Ask window uses 60 dp).
+ * [height] overrides the style's minimum (the Ask window uses 48 dp for Primary).
  */
 @Composable
 fun ActionButton(
@@ -75,24 +86,31 @@ fun ActionButton(
 	height: Dp = style.height
 ) {
 	val colors = MaterialTheme.colorScheme
+	val tones = MaterialTheme.tones
 	val m = modifier.heightIn(min = height)
-	val pad = PaddingValues(horizontal = Space.S3)
+	val pad = PaddingValues(horizontal = Space.S4)
 	val content: @Composable RowScope.() -> Unit = {
 		if (glyph != null) Icon(glyph, null, Modifier.size(20.dp))
-		Text(label, Modifier.padding(start = if (glyph != null) Space.S2 else 0.dp), textAlign = TextAlign.Center)
+		Text(label, Modifier.padding(start = if (glyph != null) Space.S2 else 0.dp), style = MaterialTheme.typography.labelLarge, textAlign = TextAlign.Center)
 	}
+	val flat = ButtonDefaults.buttonElevation(0.dp, 0.dp, 0.dp, 0.dp, 0.dp)
 	when (style) {
-		ActionStyle.Primary -> Button(onClick, m, enabled, shape = Tokens.ButtonShape, contentPadding = pad, content = content)
-		ActionStyle.Tonal -> FilledTonalButton(onClick, m, enabled, shape = Tokens.ButtonShape, contentPadding = pad, content = content)
+		ActionStyle.Primary -> Button(onClick, m, enabled, shape = Tokens.ButtonShape, elevation = flat, contentPadding = pad, content = content)
+		ActionStyle.Tonal -> Button(
+			onClick, m, enabled, shape = Tokens.ButtonShape,
+			colors = ButtonDefaults.buttonColors(containerColor = tones.raised, contentColor = colors.onSurface),
+			elevation = ButtonDefaults.buttonElevation(tones.lift, tones.lift, tones.lift, tones.lift, 0.dp),
+			contentPadding = pad, content = content
+		)
 		ActionStyle.Danger -> Button(
 			onClick, m, enabled, shape = Tokens.ButtonShape,
 			colors = ButtonDefaults.buttonColors(containerColor = colors.errorContainer, contentColor = colors.onErrorContainer),
-			contentPadding = pad, content = content
+			elevation = flat, contentPadding = pad, content = content
 		)
-		ActionStyle.DangerTonal -> FilledTonalButton(
+		ActionStyle.DangerTonal -> Button(
 			onClick, m, enabled, shape = Tokens.ButtonShape,
-			colors = ButtonDefaults.filledTonalButtonColors(containerColor = colors.errorContainer, contentColor = colors.onErrorContainer),
-			contentPadding = pad, content = content
+			colors = ButtonDefaults.buttonColors(containerColor = colors.error.copy(alpha = SOFT_TINT), contentColor = colors.error.soft()),
+			elevation = flat, contentPadding = pad, content = content
 		)
 	}
 }

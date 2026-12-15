@@ -10,7 +10,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
@@ -29,6 +31,7 @@ import net.nateshome.rootmanager.core.data.Settings
 import net.nateshome.rootmanager.core.engine.Capability
 import net.nateshome.rootmanager.core.engine.RebootTarget
 import net.nateshome.rootmanager.core.engine.RootEngine
+import net.nateshome.rootmanager.core.engine.Update
 import net.nateshome.rootmanager.core.fake.FakeEngine
 import net.nateshome.rootmanager.core.fake.FakeFramework
 import net.nateshome.rootmanager.core.fake.FakeInstalledApps
@@ -50,10 +53,14 @@ import net.nateshome.rootmanager.feature.discover.RepoService
 import net.nateshome.rootmanager.feature.discover.UpdateFeed
 import net.nateshome.rootmanager.feature.engines.EnginesEnvironment
 import net.nateshome.rootmanager.feature.engines.PackageManagerApkSigners
+import net.nateshome.rootmanager.feature.engines.PendingInstalls
 import net.nateshome.rootmanager.core.data.UpdateChannel
 import net.nateshome.rootmanager.feature.engines.ReleaseService
 import net.nateshome.rootmanager.feature.engines.UpdateChannel as EnginesChannel
 import net.nateshome.rootmanager.feature.engines.ShellHealthProbe
+import net.nateshome.rootmanager.feature.hide.HideEnvironment
+import net.nateshome.rootmanager.feature.hide.HideReleaseFeed
+import net.nateshome.rootmanager.feature.hide.HideUpdates
 import net.nateshome.rootmanager.feature.modules.ModulesCallbacks
 import net.nateshome.rootmanager.feature.modules.ModulesViewModel
 import net.nateshome.rootmanager.feature.modules.ZipFetcher
@@ -65,6 +72,7 @@ import net.nateshome.rootmanager.feature.xposed.XposedEnvironment
 import okhttp3.OkHttpClient
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import java.io.File
+import java.security.MessageDigest
 import java.time.LocalDate
 import java.util.concurrent.TimeUnit
 import kotlin.random.Random
@@ -129,7 +137,7 @@ class AppGraph(private val app: Application, val demo: Boolean = false) : AskHos
 		),
 		suLogDir = File(app.cacheDir, "sulog").also { it.deleteRecursively(); it.mkdirs() }
 	)
-	private val denySync = DenySyncEngine(rawEngine, shell)
+	private val denySync = DenySyncEngine(rawEngine, shell, onGrantsChanged = { ioScope.launch { hideEnv.syncGrants() } })
 	private val rawFramework: XposedFramework = if (demo) FakeFramework() else VectorFramework(shell)
 
 	val registry = PluginRegistry().also {
@@ -142,17 +150,25 @@ class AppGraph(private val app: Application, val demo: Boolean = false) : AskHos
 	val framework: XposedFramework = registry.frameworks.first()
 
 	val orphanSweeper = OrphanSweeper(engine, shell, audit)
+	val rootUse = RootUseHandler(engine, settings, RootUseNotices(app.applicationInfo.uid % 100_000), RootUseNotifier(app)::show)
 	val helper = HelperModule(engine, shell, { app.assets.open(HelperState.ASSET_NAME) }, File(app.cacheDir, "helper"))
 
 	val setup = SetupChecker(shell, AndroidDeviceFacts(app), helper::status, askForRoot = ::retryRoot)
 
 	private val discoverStore = DiscoverStore(PreferenceDataStoreFactory.create(scope = ioScope) { File(stateDir, "discover.preferences_pb") })
 	val repos = RepoService(discoverClient, discoverStore, scope)
-	val feed = UpdateFeed(engine, repos, discoverStore, discoverClient, scope)
+	/** Release lists for the Hide root modules (HMA-OSS, Play Integrity Fork), and which of them have an update. */
+	val hideUpdates = HideUpdates(shell, HideReleaseFeed(plainClient, File(app.cacheDir, "hide")))
+	val feed = UpdateFeed(engine, repos, discoverStore, discoverClient, scope).also {
+		it.addSource("Hide root", hideUpdates.updates, expectedSha256 = { url -> hideUpdates.assetFor(url)?.sha256 })
+	}
 	val releases = ReleaseService(
 		plainClient, File(app.cacheDir, "engines"), PackageManagerApkSigners(app),
 		channel = { if (updateChannel == UpdateChannel.BETA) EnginesChannel.BETA else EnginesChannel.STABLE }
 	)
+
+	/** Engine and framework releases that are installed and wait for a reboot; the Engines cards and Home read it. */
+	val pendingInstalls = PendingInstalls(File(stateDir, "pending-installs.txt"))
 
 	init {
 		ioScope.launch {
@@ -176,9 +192,16 @@ class AppGraph(private val app: Application, val demo: Boolean = false) : AskHos
 				onOpenScope = { pkg -> navigator.open(Dest.SCOPE, pkg) },
 				onBrowse = { navigator.open(Dest.DISCOVER) },
 				onInstallResult = ::onInstallResult,
+				onInstallStarted = { id -> feed.installStarted(id) },
+				onInstallFinished = { id, ok, reason ->
+					scope.launch {
+						feed.installFinished(id, ok, reason)
+						if (ok) hideUpdates.refresh()
+					}
+				},
 			),
 			updates = feed.updates,
-			fetcher = ZipFetcher { url, dest -> discover.downloader.fetch(url, dest) },
+			fetcher = ZipFetcher { id, update, dest -> discover.artifacts.fetch(id, update, dest) },
 			appLabel = { pkg -> runCatching { app.packageManager.getApplicationInfo(pkg, 0).loadLabel(app.packageManager).toString() }.getOrNull() },
 		)
 	}
@@ -189,7 +212,12 @@ class AppGraph(private val app: Application, val demo: Boolean = false) : AskHos
 			saveText = { name, text -> scope.launch { pickers?.save(name, text) } },
 			authenticate = {
 				!settings.flow.first().requireAuthForGrants || pickers?.authenticate("Confirm root access change") == true
-			}
+			},
+			noticeOff = settings.flow.map { it.rootUseNoticeOffUids }.distinctUntilChanged(),
+			setNotice = { uid, on ->
+				settings.update { s -> s.copy(rootUseNoticeOffUids = if (on) s.rootUseNoticeOffUids - uid else s.rootUseNoticeOffUids + uid) }
+			},
+			onOpenHide = { navigator.open(Dest.HIDE) }
 		)
 	}
 
@@ -208,8 +236,8 @@ class AppGraph(private val app: Application, val demo: Boolean = false) : AskHos
 	val discover: DiscoverEnvironment by lazy {
 		DiscoverEnvironment(
 			engine, shell, audit, discoverStore, repos, feed, discoverClient, app.cacheDir,
-			onInstallZip = { zip, name ->
-				modules.enqueueInstall(listOf(ZipSource(name) { dest ->
+			onInstallZip = { zip, name, moduleId ->
+				modules.enqueueInstall(listOf(ZipSource(name, moduleId = moduleId) { dest ->
 					withContext(Dispatchers.IO) {
 						runCatching { zip.copyTo(dest, overwrite = true); Outcome.unit }
 							.getOrElse { Outcome.Err(OpError.Failed(it.message ?: "Could not copy the zip")) }
@@ -230,11 +258,45 @@ class AppGraph(private val app: Application, val demo: Boolean = false) : AskHos
 			pickImage = { pickers?.pickImage() },
 			authenticate = { pickers?.authenticate("Confirm boot image change") == true },
 			health = ShellHealthProbe(shell)::read,
-			exporter = AndroidImageExporter(app, folder = { downloadDir }, randomize = { randomizeNames }, token = ::randomToken)
+			exporter = AndroidImageExporter(app, folder = { downloadDir }, randomize = { randomizeNames }, token = ::randomToken),
+			pending = pendingInstalls
+		)
+	}
+
+	val hideEnv: HideEnvironment by lazy {
+		HideEnvironment(
+			engine, shell, apps, audit, hideUpdates, app.packageName,
+			onInstallModule = ::installHideModule,
+			onOpenDenyList = { navigator.open(Dest.DENYLIST) },
+			openUrl = ::openUrl
 		)
 	}
 
 	// ---- Actions shared by screens ----
+
+	/**
+	 * A zip the Hide root screen asked for, into [dest] through the shared download cache. The store already holds
+	 * the published digest of every Hide update it offered (a mismatch is refused, a missing one waits for the
+	 * user), but a release the screen installs fresh was never offered, so its published SHA-256 is checked here
+	 * too: the check the screen showed the user. The screen is the step that showed the fingerprint.
+	 */
+	private suspend fun fetchZip(id: String, update: Update, dest: File): Outcome<Unit> {
+		val fetched = discover.artifacts.fetch(id, update, dest, confirmHere = true)
+		if (fetched !is Outcome.Ok) return fetched
+		val want = hideUpdates.assetFor(update.url)?.sha256 ?: return fetched
+		val got = withContext(Dispatchers.IO) { MessageDigest.getInstance("SHA-256").digest(dest.readBytes()).joinToString("") { "%02x".format(it) } }
+		if (got.equals(want, ignoreCase = true)) return fetched
+		dest.delete()
+		return Outcome.Err(OpError.Failed("The download does not match the checksum published with the release"))
+	}
+
+	/** The user confirmed a Hide root module in its card: download, check the digest, and install it in the Modules console. */
+	private fun installHideModule(url: String, name: String) {
+		val release = hideUpdates.assetFor(url)
+		val update = Update("", release?.version.orEmpty(), url)
+		modules.enqueueInstall(listOf(ZipSource(name) { dest -> fetchZip("hide-${name.lowercase().replace(' ', '-')}", update, dest) }))
+		navigator.selectTab(Dest.MODULES)
+	}
 
 
 	fun openUrl(url: String) {
@@ -283,6 +345,7 @@ class AppGraph(private val app: Application, val demo: Boolean = false) : AskHos
 		feed.loadSaved()
 		while (true) {
 			feed.refresh()
+			hideUpdates.refresh()
 			delay(REFRESH_MILLIS)
 		}
 	}

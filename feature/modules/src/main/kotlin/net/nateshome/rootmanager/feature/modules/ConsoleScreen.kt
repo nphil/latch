@@ -58,11 +58,13 @@ import net.nateshome.rootmanager.ui.components.FilterChipRow
 import net.nateshome.rootmanager.ui.components.ScreenHeader
 import net.nateshome.rootmanager.ui.components.Space
 import net.nateshome.rootmanager.ui.components.contentWidth
+import net.nateshome.rootmanager.ui.components.Tokens
 import net.nateshome.rootmanager.ui.components.StatusKind
 import net.nateshome.rootmanager.ui.components.StatusPill
 import net.nateshome.rootmanager.ui.icons.AppIcons
 import net.nateshome.rootmanager.ui.theme.MonoTextStyle
 import net.nateshome.rootmanager.ui.theme.status
+import net.nateshome.rootmanager.ui.theme.tones
 
 internal fun AnsiLine.annotated(dark: Boolean): AnnotatedString = buildAnnotatedString {
 	append(text)
@@ -98,10 +100,10 @@ fun AnsiConsole(lines: List<AnsiLine>, modifier: Modifier = Modifier) {
 	val dark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
 	val bad = MaterialTheme.status.bad
 	val normal = MaterialTheme.colorScheme.onSurface
-	Surface(modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainerLowest) {
+	Surface(modifier.fillMaxWidth(), shape = Tokens.CardShape, color = MaterialTheme.tones.well) {
 		Box {
 			SelectionContainer {
-				LazyColumn(state = state, contentPadding = PaddingValues(Space.S3), modifier = Modifier.fillMaxSize()) {
+				LazyColumn(state = state, contentPadding = PaddingValues(Space.S4), modifier = Modifier.fillMaxSize()) {
 					itemsIndexed(lines, key = { i, _ -> i }) { _, line ->
 						val text = remember(line, dark) { line.annotated(dark) }
 						Text(text, style = MonoTextStyle, color = if (line.error) bad else normal)
@@ -139,6 +141,7 @@ fun ConsoleScreen(
 	onSaveLog: () -> Unit,
 	onReboot: () -> Unit,
 	onChooseApps: (String) -> Unit,
+	onRetry: () -> Unit = {},
 	modifier: Modifier = Modifier,
 ) {
 	var warn by remember { mutableStateOf(false) }
@@ -164,14 +167,29 @@ fun ConsoleScreen(
 			AnsiConsole(job?.lines.orEmpty(), Modifier.weight(1f))
 			val finished = job?.phase?.finished == true
 			val done = job?.phase == JobPhase.Done && job.kind == JobKind.INSTALL
-			if (done && console.jobs.none { !it.phase.finished }) {
-				val pkg = job.xposedPackage
-				if (pkg != null) {
+			if (console.jobs.none { !it.phase.finished }) {
+				val summary = console.summary(rebootPending)
+				if (summary != null) {
+					// Several installs end in one line and one next step, not one card per module.
+					Banner(
+						summary.text,
+						kind = if (summary.reboot) BannerKind.Caution else BannerKind.Info,
+						glyph = if (summary.reboot) AppIcons.Power else AppIcons.Check,
+						actionLabel = if (summary.reboot) "Reboot to apply" else null, onAction = onReboot,
+					)
+				}
+				val pkg = job?.xposedPackage
+				if (done && pkg != null) {
 					Banner("Installed", kind = BannerKind.Info, glyph = AppIcons.Check, actionLabel = "Turn on and choose apps", onAction = { onChooseApps(pkg) })
-				} else if (rebootPending) {
-					Banner("Installed", kind = BannerKind.Caution, glyph = AppIcons.Power, actionLabel = "Reboot to apply", onAction = onReboot)
-				} else {
-					Banner("Installed", kind = BannerKind.Info, glyph = AppIcons.Check)
+				} else if (done && summary == null) {
+					if (rebootPending) Banner("Installed", kind = BannerKind.Caution, glyph = AppIcons.Power, actionLabel = "Reboot to apply", onAction = onReboot)
+					else Banner("Installed", kind = BannerKind.Info, glyph = AppIcons.Check)
+				}
+				val failed = console.failedInstalls
+				if (failed.isNotEmpty()) {
+					val first = failed.first()
+					val why = if (failed.size == 1) "${first.title} failed: ${first.failure}" else "${failed.size} installs failed, for example ${first.title}: ${first.failure}"
+					Banner(why, kind = BannerKind.Blocked, actionLabel = "Try again", onAction = onRetry)
 				}
 			}
 			EqualButtonRow(

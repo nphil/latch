@@ -1,32 +1,54 @@
 package net.nateshome.rootmanager.ui.shell
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.adaptive.currentWindowAdaptiveInfo
-import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteScaffold
 import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteScaffoldDefaults
 import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteType
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.WindowInsetsSides
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.only
-import androidx.compose.foundation.layout.safeDrawing
-import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.unit.dp
 import net.nateshome.rootmanager.ui.icons.AppIcons
+import net.nateshome.rootmanager.ui.theme.AppMotion
+import net.nateshome.rootmanager.ui.theme.tones
 
 /** One place the shell can go. */
 data class ShellDestination(val id: String, val label: String, val icon: ImageVector)
 
 /**
- * The app frame: a bottom bar on a compact window, a navigation rail when wider, over the flat surface colour. It keeps every screen clear of the status bar and display cutouts. [content] fills the rest and decides its own panes.
+ * The app frame over the flat canvas: a floating icon pill (the rail) beside the content when the window is
+ * wider than a phone, a bar along the bottom when it is not. The open place is raised by tone with a faint
+ * primary wash and a primary-family glyph; no indicator pill outline. It keeps every screen clear of the
+ * status bar and display cutouts. [content] fills the rest and decides its own panes.
  */
 @Composable
 fun AdaptiveShell(
@@ -37,32 +59,112 @@ fun AdaptiveShell(
 	content: @Composable () -> Unit
 ) {
 	val layoutType = NavigationSuiteScaffoldDefaults.calculateFromAdaptiveInfo(currentWindowAdaptiveInfo())
-	// Five bottom-bar labels only fit on one line up to about 130% text; past that the bar shows icons.
-	val showLabels = layoutType != NavigationSuiteType.NavigationBar || LocalDensity.current.fontScale <= 1.3f
+	val bottom = layoutType == NavigationSuiteType.NavigationBar
 	Surface(modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
-		NavigationSuiteScaffold(
-			navigationSuiteItems = {
-				destinations.forEach { d ->
-					item(
-						selected = d.id == selectedId,
-						onClick = { onSelect(d.id) },
-						icon = { Icon(d.icon, contentDescription = if (showLabels) null else d.label) },
-						label = if (showLabels) {
-							{ Text(d.label, maxLines = 1, softWrap = false) }
-						} else null
-					)
-				}
-			},
-			layoutType = layoutType,
-			containerColor = Color.Transparent
-		) {
-			// Screens start below the status bar and clear of cutouts; the rail or bar handles its own edge.
-			val sides = if (layoutType == NavigationSuiteType.NavigationBar) {
-				WindowInsetsSides.Top + WindowInsetsSides.Horizontal
-			} else {
-				WindowInsetsSides.Top + WindowInsetsSides.End
+		if (bottom) {
+			Column(Modifier.fillMaxSize()) {
+				// Screens start below the status bar and clear of cutouts; the bar handles its own edges.
+				Box(Modifier.weight(1f).fillMaxWidth().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))) { content() }
+				BottomBar(destinations, selectedId, onSelect)
 			}
-			Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(sides))) { content() }
+		} else {
+			Row(Modifier.fillMaxSize()) {
+				Rail(destinations, selectedId, onSelect)
+				Box(Modifier.weight(1f).fillMaxHeight().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.End))) { content() }
+			}
+		}
+	}
+}
+
+/** The rise of the open item: 0 resting, 1 open. Colour, wash and shadow all follow it. */
+@Composable
+private fun rise(on: Boolean): Float =
+	animateFloatAsState(if (on) 1f else 0f, AppMotion.spatial(), label = "nav rise").value
+
+@Composable
+private fun Rail(destinations: List<ShellDestination>, selectedId: String, onSelect: (String) -> Unit) {
+	val tones = MaterialTheme.tones
+	Box(
+		Modifier
+			.fillMaxHeight()
+			.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Start + WindowInsetsSides.Vertical))
+			.padding(start = 16.dp, end = 8.dp, top = 16.dp, bottom = 16.dp),
+		contentAlignment = Alignment.Center
+	) {
+		Column(
+			Modifier
+				.width(64.dp)
+				.shadow(tones.lift, RoundedCornerShape(36.dp))
+				.background(tones.card, RoundedCornerShape(36.dp))
+				.padding(8.dp),
+			verticalArrangement = Arrangement.spacedBy(8.dp),
+			horizontalAlignment = Alignment.CenterHorizontally
+		) {
+			destinations.forEach { d -> RailItem(d, d.id == selectedId) { onSelect(d.id) } }
+		}
+	}
+}
+
+@Composable
+private fun RailItem(d: ShellDestination, on: Boolean, onClick: () -> Unit) {
+	val colors = MaterialTheme.colorScheme
+	val tones = MaterialTheme.tones
+	val up = rise(on)
+	Box(
+		Modifier
+			.size(48.dp)
+			.shadow(tones.raisedLift * up, CircleShape)
+			.background(tones.raised.copy(alpha = up), CircleShape)
+			.background(colors.primaryContainer.copy(alpha = 0.55f * up), CircleShape)
+			.selectable(selected = on, role = Role.Tab, onClick = onClick),
+		contentAlignment = Alignment.Center
+	) {
+		// The destination is named for screen readers; the rail is glyphs only.
+		Icon(d.icon, d.label, Modifier.size(26.dp), tint = if (on) colors.onPrimaryContainer else colors.onSurfaceVariant)
+	}
+}
+
+@Composable
+private fun BottomBar(destinations: List<ShellDestination>, selectedId: String, onSelect: (String) -> Unit) {
+	val tones = MaterialTheme.tones
+	// Five labels only fit on one line up to about 130% text; past that the bar shows glyphs.
+	val showLabels = LocalDensity.current.fontScale <= 1.3f
+	val shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+	Surface(Modifier.fillMaxWidth(), shape = shape, color = tones.card, shadowElevation = tones.lift) {
+		Row(
+			Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom)).padding(horizontal = 8.dp, vertical = 8.dp),
+			horizontalArrangement = Arrangement.spacedBy(4.dp)
+		) {
+			destinations.forEach { d -> BarItem(d, d.id == selectedId, showLabels, Modifier.weight(1f)) { onSelect(d.id) } }
+		}
+	}
+}
+
+@Composable
+private fun BarItem(d: ShellDestination, on: Boolean, showLabel: Boolean, modifier: Modifier, onClick: () -> Unit) {
+	val colors = MaterialTheme.colorScheme
+	val tones = MaterialTheme.tones
+	val up = rise(on)
+	Column(
+		modifier.heightIn(min = 56.dp).selectable(selected = on, role = Role.Tab, onClick = onClick).padding(vertical = 4.dp),
+		horizontalAlignment = Alignment.CenterHorizontally,
+		verticalArrangement = Arrangement.Center
+	) {
+		Box(
+			Modifier
+				.size(width = 64.dp, height = 32.dp)
+				.shadow(tones.raisedLift * up, CircleShape)
+				.background(tones.raised.copy(alpha = up), CircleShape)
+				.background(colors.primaryContainer.copy(alpha = 0.55f * up), CircleShape),
+			contentAlignment = Alignment.Center
+		) {
+			Icon(d.icon, if (showLabel) null else d.label, Modifier.size(24.dp), tint = if (on) colors.onPrimaryContainer else colors.onSurfaceVariant)
+		}
+		if (showLabel) {
+			Text(
+				d.label, Modifier.padding(top = 2.dp), maxLines = 1, softWrap = false,
+				style = MaterialTheme.typography.labelMedium, color = if (on) colors.onSurface else colors.onSurfaceVariant
+			)
 		}
 	}
 }

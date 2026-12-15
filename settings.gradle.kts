@@ -33,7 +33,7 @@ include(
 	":core", ":ui",
 	":adapter:magisk", ":adapter:vector",
 	":feature:root", ":feature:modules", ":feature:xposed", ":feature:discover",
-	":feature:webui", ":feature:ask", ":feature:engines",
+	":feature:webui", ":feature:ask", ":feature:engines", ":feature:hide",
 	":tools:rootprobe",
 	":app",
 )

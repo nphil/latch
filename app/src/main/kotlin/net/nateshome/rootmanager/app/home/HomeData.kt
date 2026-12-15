@@ -49,10 +49,11 @@ object HomeAttention {
 		engineUpdate: Update?,
 		moduleUpdateCount: Int,
 		modules: List<Module>,
-		checks: List<SetupCheck>
+		checks: List<SetupCheck>,
+		rebootPending: Boolean = false
 	): List<Attention> = buildList {
 		if (!rootGranted) add(Attention(StatusKind.Bad, "Root access not granted", AttentionAction.OPEN_SETUP))
-		if (rootGranted && modules.any { it.pendingRemove || it.pendingUpdate }) {
+		if (rootGranted && (rebootPending || modules.any { it.pendingRemove || it.pendingUpdate })) {
 			add(Attention(StatusKind.Warn, "Reboot to apply", AttentionAction.REBOOT))
 		}
 		val helper = checks.filter { it.id == CheckId.HELPER_INSTALLED || it.id == CheckId.HELPER_RUNNING }

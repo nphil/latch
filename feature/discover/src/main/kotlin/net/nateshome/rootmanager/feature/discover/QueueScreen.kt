@@ -19,6 +19,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -72,6 +73,15 @@ private fun QueueList(ui: QueueUi, open: (String) -> Unit, actions: DiscoverActi
 		)
 		if (notes.isNotEmpty()) {
 			item { Banner(notes.joinToString("\n"), kind = if (ui.flagged.isNotEmpty()) BannerKind.Blocked else BannerKind.Caution) }
+		}
+		if (ui.rebootPending.isNotEmpty()) {
+			item {
+				val names = ui.rebootPending
+				Banner(
+					"Reboot to apply: " + if (names.size <= 3) names.joinToString(", ") else "${names.size} updated modules",
+					kind = BannerKind.Caution, glyph = AppIcons.Power
+				)
+			}
 		}
 		if (ui.isEmpty && !ui.checking) {
 			item { EmptyState("Up to date", icon = AppIcons.Check) }
@@ -143,10 +153,14 @@ private fun QueueItemRow(row: QueueRow, running: Boolean, selected: Boolean, act
 			Row(Modifier.heightIn(min = Space.Target), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.S3)) {
 				RowText(row, Modifier.weight(1f))
 				if (row.blacklisted) {
-					StatusPill(StatusKind.Bad, "Blacklisted", glyph = AppIcons.Close, labelVisible = false)
+					StatusPill(StatusKind.Bad, "Blacklisted", glyph = AppIcons.Close, labelVisible = false, compact = true)
 				}
 				if (row.kind == QueueKind.UPDATE) {
-					GlyphButton(AppIcons.Download, "Update ${row.name}", { actions.onUpdateOne(row.id) }, enabled = !running && !row.blacklisted)
+					when (row.progress) {
+						is ItemProgress.NeedsConfirm -> GlyphButton(AppIcons.Check, "Confirm and install ${row.name}", { actions.onConfirmDigest(row.id) }, enabled = !running && !row.blacklisted)
+						is ItemProgress.Failed -> GlyphButton(AppIcons.Refresh, "Try again ${row.name}", { actions.onUpdateOne(row.id) }, enabled = !running && !row.blacklisted)
+						else -> GlyphButton(AppIcons.Download, "Update ${row.name}", { actions.onUpdateOne(row.id) }, enabled = !running && !row.blacklisted)
+					}
 				} else {
 					GlyphButton(AppIcons.Close, "Remove from queue", { actions.onQueueRemove(row.id) }, enabled = !running)
 				}
@@ -163,8 +177,16 @@ private fun ItemProgressView(progress: ItemProgress?, modifier: Modifier = Modif
 		is ItemProgress.Downloading ->
 			if (p.total > 0) LinearProgressIndicator(progress = { (p.done.toFloat() / p.total).coerceIn(0f, 1f) }, modifier.fillMaxWidth())
 			else LinearProgressIndicator(modifier.fillMaxWidth())
-		is ItemProgress.Done -> StatusPill(StatusKind.Ok, if (p.reused) "Ready, already downloaded" else "Ready", glyph = AppIcons.Check, modifier = modifier)
-		is ItemProgress.Failed -> StatusPill(StatusKind.Bad, p.message, glyph = AppIcons.Close, modifier = modifier)
+		is ItemProgress.Done -> StatusPill(StatusKind.Ok, if (p.reused) "Ready, already downloaded" else "Ready", glyph = AppIcons.Check, modifier = modifier, compact = true)
+		ItemProgress.Installing -> Column(modifier, verticalArrangement = Arrangement.spacedBy(Space.S1)) {
+			LinearProgressIndicator(Modifier.fillMaxWidth())
+			Text("Installing in the Modules console", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+		}
+		is ItemProgress.Failed -> StatusPill(StatusKind.Bad, p.message, glyph = AppIcons.Close, modifier = modifier, compact = true)
+		is ItemProgress.NeedsConfirm -> Column(modifier, verticalArrangement = Arrangement.spacedBy(Space.S1)) {
+			StatusPill(StatusKind.Warn, NO_DIGEST, glyph = AppIcons.Warning, compact = true)
+			Text("SHA-256 ${p.sha256}", style = MaterialTheme.typography.labelMedium, fontFamily = FontFamily.Monospace, color = MaterialTheme.colorScheme.onSurfaceVariant)
+		}
 	}
 }
 
@@ -187,7 +209,12 @@ private fun UpdateDetail(row: QueueRow, ui: QueueUi, actions: DiscoverActions, o
 		when {
 			row.needsApproval -> ActionButton("Trust ${row.sourceName} for updates", { actions.onApproveSource(row.id) }, Modifier.fillMaxWidth(), ActionStyle.Primary, AppIcons.Check)
 			muted -> ActionButton("Unmute", { actions.onIgnore(row.id, false) }, Modifier.fillMaxWidth(), ActionStyle.Primary, AppIcons.Check)
-			row.kind == QueueKind.UPDATE -> ActionButton("Update to $to", { actions.onUpdateOne(row.id) }, Modifier.fillMaxWidth(), ActionStyle.Primary, AppIcons.Download, enabled = !ui.running && !row.blacklisted)
+			row.kind == QueueKind.UPDATE && row.progress is ItemProgress.NeedsConfirm ->
+				ActionButton("Confirm and install", { actions.onConfirmDigest(row.id) }, Modifier.fillMaxWidth(), ActionStyle.Primary, AppIcons.Check, enabled = !ui.running && !row.blacklisted)
+			row.kind == QueueKind.UPDATE -> ActionButton(
+				if (row.progress is ItemProgress.Failed) "Try again" else "Update to $to", { actions.onUpdateOne(row.id) }, Modifier.fillMaxWidth(), ActionStyle.Primary,
+				if (row.progress is ItemProgress.Failed) AppIcons.Refresh else AppIcons.Download, enabled = !ui.running && !row.blacklisted
+			)
 			else -> ActionButton("Remove from queue", { actions.onQueueRemove(row.id) }, Modifier.fillMaxWidth(), ActionStyle.Tonal, AppIcons.Close, enabled = !ui.running)
 		}
 		SectionCard { NavRow("Open module", { actions.onOpen(row.id) }, glyph = AppIcons.Discover) }

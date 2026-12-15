@@ -48,6 +48,8 @@ sealed interface DownloadResult {
  * Every download is first written to a staging file of its own, so two downloads never share a name.
  * A file that passes is published as `<plugin>/<sha256>/<asset name>` and stays there until its
  * consumer calls [discard]; nothing else deletes it, and a new download never removes another's file.
+ * A verified file is reused, checked again from scratch, when the same asset is asked for again (a retry,
+ * or the page opened a second time), so nothing is downloaded twice.
  * Leftovers older than a day (a crashed run) are swept at the start of each download.
  */
 class ReleaseDownloader(
@@ -70,6 +72,7 @@ class ReleaseDownloader(
 		val staging = File(dir, STAGING)
 		if (!staging.isDirectory && !staging.mkdirs()) return@withContext DownloadResult.Failed("Could not create the download folder")
 		sweep()
+		reuse(entry, release)?.let { return@withContext it }
 		val part = try {
 			File.createTempFile("dl-", ".part", staging)
 		} catch (e: IOException) {
@@ -103,6 +106,28 @@ class ReleaseDownloader(
 			f.delete()
 			f.parentFile?.delete()
 		}
+	}
+
+	/**
+	 * A file this downloader already published for [release]'s asset, hashed and checked again as if it
+	 * had just arrived (the pin, the listed checksum and the size), so a retry or a second visit to the
+	 * page costs no download. A file whose bytes no longer match its digest folder is deleted; one that
+	 * fails the checks now is left alone (another page may be reading it) and downloaded anew.
+	 */
+	private fun reuse(entry: PluginEntry, release: Release): DownloadResult.Ok? {
+		val asset = release.asset
+		for (folder in File(dir, safeId(entry)).listFiles().orEmpty()) {
+			val file = File(folder, asset.name)
+			if (!folder.isDirectory || !file.isFile) continue
+			if (asset.sizeBytes > 0 && file.length() != asset.sizeBytes) continue
+			if (sha256(file) != folder.name) {
+				folder.deleteRecursively()
+				continue
+			}
+			val checked = verify(entry, release, file, folder.name)
+			if (checked is Checked.Good) return DownloadResult.Ok(file, release, checked.value)
+		}
+		return null
 	}
 
 	private fun sweep() {

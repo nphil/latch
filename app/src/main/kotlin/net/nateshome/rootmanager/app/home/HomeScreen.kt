@@ -1,17 +1,22 @@
 package net.nateshome.rootmanager.app.home
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.BasicAlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -27,7 +32,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -40,22 +50,26 @@ import net.nateshome.rootmanager.ui.components.EqualButtonRow
 import net.nateshome.rootmanager.ui.components.HeaderAction
 import net.nateshome.rootmanager.ui.components.Loadable
 import net.nateshome.rootmanager.ui.components.LoadableContent
-import net.nateshome.rootmanager.ui.components.NavRow
+import net.nateshome.rootmanager.ui.components.IconTile
 import net.nateshome.rootmanager.ui.components.ScreenHeader
 import net.nateshome.rootmanager.ui.components.SectionCard
 import net.nateshome.rootmanager.ui.components.Space
 import net.nateshome.rootmanager.ui.components.StaleBanner
 import net.nateshome.rootmanager.ui.components.StatusKind
 import net.nateshome.rootmanager.ui.components.StatusPill
+import net.nateshome.rootmanager.ui.components.TileTone
 import net.nateshome.rootmanager.ui.components.Tokens
 import net.nateshome.rootmanager.ui.components.contentWidth
+import net.nateshome.rootmanager.ui.components.ink
 import net.nateshome.rootmanager.ui.icons.AppIcons
+import net.nateshome.rootmanager.ui.theme.tones
 
 data class HomeActions(
 	val onOpenEngines: () -> Unit = {},
 	val onOpenModules: () -> Unit = {},
 	val onOpenUpdates: () -> Unit = {},
 	val onOpenRoot: () -> Unit = {},
+	val onOpenHide: () -> Unit = {},
 	val onOpenSetup: () -> Unit = {},
 	val onReboot: (RebootTarget) -> Unit = {},
 	val onRefresh: () -> Unit = {},
@@ -67,8 +81,8 @@ private val WIDE_AT = 720.dp
 private val WIDE_MAX = 960.dp
 
 /**
- * Home: what needs attention, then the root tool, the Xposed framework, modules and root access.
- * Two columns when wide. The power button opens the reboot sheet (a grid of tiles); a tile asks
+ * Home: two slim status pills (root, Xposed; each opens Engines), what needs attention, then counts of
+ * modules and root access. Side by side when wide. The power button opens the reboot sheet (a grid of tiles); a tile asks
  * once more in a dialog before anything restarts.
  */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -107,24 +121,16 @@ fun HomeScreen(
 						)
 					}
 					if (staleAge != null) StaleBanner(staleAge, onRefresh = actions.onRefresh)
+					StatusRow(data, actions, wide)
+					val attention = data.attention.isNotEmpty()
 					if (wide) {
 						Row(horizontalArrangement = Arrangement.spacedBy(Space.S5)) {
-							Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.S5)) {
-								if (data.attention.isNotEmpty()) AttentionCard(data.attention, actions) { target -> pending = target }
-								EngineCard(data, actions)
-							}
-							Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.S5)) {
-								FrameworkCard(data, actions)
-								ModulesCard(data, actions)
-								RootAccessCard(data, actions)
-							}
+							if (attention) AttentionCard(data, actions, Modifier.weight(1.1f)) { target -> pending = target }
+							CountsRow(data, actions, Modifier.weight(1f))
 						}
 					} else {
-						if (data.attention.isNotEmpty()) AttentionCard(data.attention, actions) { target -> pending = target }
-						EngineCard(data, actions)
-						FrameworkCard(data, actions)
-						ModulesCard(data, actions)
-						RootAccessCard(data, actions)
+						if (attention) AttentionCard(data, actions) { target -> pending = target }
+						CountsRow(data, actions)
 					}
 					Text(
 						"Version ${data.appVersion}",
@@ -141,7 +147,7 @@ fun HomeScreen(
 		}
 		options.firstOrNull { it.target == pending }?.let { option ->
 			BasicAlertDialog(onDismissRequest = { pending = null }) {
-				Surface(shape = MaterialTheme.shapes.extraLarge, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+				Surface(shape = Tokens.CardShape, color = MaterialTheme.tones.raised, shadowElevation = 14.dp) {
 					RebootConfirmContent(option, onConfirm = { pending = null; actions.onReboot(option.target) }, onCancel = { pending = null })
 				}
 			}
@@ -166,15 +172,15 @@ private fun RebootTile(option: RebootOption, modifier: Modifier, onPick: (Reboot
 	Surface(
 		modifier.heightIn(min = 96.dp).clickable(role = Role.Button) { onPick(option) },
 		shape = MaterialTheme.shapes.large,
-		color = MaterialTheme.colorScheme.secondaryContainer,
-		contentColor = MaterialTheme.colorScheme.onSecondaryContainer
+		color = MaterialTheme.tones.card,
+		contentColor = MaterialTheme.colorScheme.onSurface
 	) {
 		Column(
 			Modifier.fillMaxWidth().padding(horizontal = Space.S2, vertical = Space.S3),
 			horizontalAlignment = Alignment.CenterHorizontally,
 			verticalArrangement = Arrangement.spacedBy(Space.S2, Alignment.CenterVertically)
 		) {
-			Icon(option.glyph, null, Modifier.size(28.dp))
+			IconTile(option.glyph, tone = TileTone.Secondary, size = 48.dp, glyphSize = 26.dp)
 			Text(option.label, style = MaterialTheme.typography.labelLarge, textAlign = TextAlign.Center, maxLines = 1)
 		}
 	}
@@ -193,144 +199,180 @@ fun RebootConfirmContent(option: RebootOption, onConfirm: () -> Unit, onCancel: 
 	}
 }
 
+/** Root and Xposed as two slim pills, each a tap target to the screen that manages it. */
 @Composable
-private fun AttentionCard(items: List<Attention>, actions: HomeActions, askReboot: (RebootTarget) -> Unit) {
-	SectionCard("Needs attention") {
+private fun StatusRow(data: HomeData, actions: HomeActions, wide: Boolean) {
+	val colors = MaterialTheme.colorScheme
+	val engineName = data.engineName
+	val root: EnginePill = when {
+		!data.rootGranted -> EnginePill("No root access", StatusKind.Bad, AppIcons.Close, "Root: no access", actions.onOpenSetup)
+		!data.engine.installed -> EnginePill("Install $engineName", StatusKind.Off, AppIcons.Download, "Root: not installed", actions.onOpenEngines)
+		else -> EnginePill("$engineName ${data.engine.version}", StatusKind.Ok, AppIcons.Check, "Root: active", actions.onOpenEngines)
+	}
+	val f = data.framework
+	val xposed = if (f == null) {
+		EnginePill("No framework running", StatusKind.Off, AppIcons.Dash, "Xposed: not installed", actions.onOpenEngines)
+	} else {
+		EnginePill("${data.frameworkName} ${f.version}", StatusKind.Ok, AppIcons.Check, "Xposed: active, ${f.enabledModules} modules on", actions.onOpenEngines, badge = f.enabledModules.toString())
+	}
+	if (wide) {
+		Row(horizontalArrangement = Arrangement.spacedBy(Space.S3)) {
+			Pill(root, AppIcons.Root, colors.primaryContainer, Modifier.weight(1f))
+			Pill(xposed, AppIcons.Hooks, colors.tertiaryContainer, Modifier.weight(1f))
+		}
+	} else {
+		Column(verticalArrangement = Arrangement.spacedBy(Space.S3)) {
+			Pill(root, AppIcons.Root, colors.primaryContainer, Modifier)
+			Pill(xposed, AppIcons.Hooks, colors.tertiaryContainer, Modifier)
+		}
+	}
+}
+
+private class EnginePill(
+	val label: String,
+	val kind: StatusKind,
+	val statusGlyph: ImageVector,
+	val description: String,
+	val onClick: () -> Unit,
+	val badge: String? = null
+)
+
+/** One slim pill: engine glyph, name and version, an optional count, a status glyph. A faint container wash, no outline. */
+@Composable
+private fun Pill(p: EnginePill, glyph: ImageVector, wash: Color, modifier: Modifier) {
+	val colors = MaterialTheme.colorScheme
+	val tones = MaterialTheme.tones
+	Surface(
+		onClick = p.onClick,
+		modifier = modifier.fillMaxWidth().heightIn(min = 56.dp).semantics { contentDescription = "${p.label}. ${p.description}" },
+		shape = CircleShape,
+		color = tones.card,
+		shadowElevation = tones.lift
+	) {
+		Row(
+			Modifier.background(wash.copy(alpha = 0.4f)).padding(horizontal = Space.S5, vertical = Space.S2),
+			verticalAlignment = Alignment.CenterVertically,
+			horizontalArrangement = Arrangement.spacedBy(Space.S3)
+		) {
+			Icon(glyph, null, Modifier.size(22.dp), tint = colors.onSurfaceVariant)
+			Text(p.label, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall, color = colors.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+			if (p.badge != null) {
+				Box(Modifier.heightIn(min = 24.dp).background(tones.well, CircleShape).padding(horizontal = Space.S2), Alignment.Center) {
+					Text(p.badge, style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant, maxLines = 1)
+				}
+			}
+			Icon(p.statusGlyph, null, Modifier.size(20.dp), tint = p.kind.ink())
+		}
+	}
+}
+
+@Composable
+private fun AttentionCard(data: HomeData, actions: HomeActions, modifier: Modifier = Modifier, askReboot: (RebootTarget) -> Unit) {
+	val colors = MaterialTheme.colorScheme
+	SectionCard("Needs attention", modifier, glyph = AppIcons.Warning, glyphTint = StatusKind.Warn.ink()) {
 		Column {
-			items.forEach { item ->
+			data.attention.forEach { item ->
 				val open = when (item.action) {
 					AttentionAction.OPEN_ENGINES -> actions.onOpenEngines
 					AttentionAction.OPEN_UPDATES -> actions.onOpenUpdates
 					AttentionAction.OPEN_SETUP -> actions.onOpenSetup
 					AttentionAction.REBOOT -> ({ askReboot(RebootTarget.SYSTEM) })
 				}
+				// The engine update carries the one filled button of the page; the rest open on tap.
+				val update = item.action == AttentionAction.OPEN_ENGINES && data.engineUpdate != null
 				Row(
 					Modifier
 						.fillMaxWidth()
-						.heightIn(min = 56.dp)
-						.clickable(role = Role.Button, onClick = open),
+						.heightIn(min = 60.dp)
+						.then(if (update) Modifier else Modifier.clickable(role = Role.Button, onClick = open)),
 					verticalAlignment = Alignment.CenterVertically,
 					horizontalArrangement = Arrangement.spacedBy(Space.S3)
 				) {
-					StatusPill(item.kind, item.title, labelVisible = false, description = "Needs attention")
-					Text(item.title, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
-					Icon(AppIcons.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+					Icon(item.kind.glyph, "Needs attention", Modifier.size(24.dp), tint = item.kind.ink())
+					Text(item.title, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge, color = colors.onSurface)
+					if (update) {
+						ActionButton("Update", open, style = ActionStyle.Primary, glyph = AppIcons.Download, height = Tokens.ButtonHeight)
+					} else {
+						Icon(AppIcons.ChevronRight, null, tint = colors.onSurfaceVariant)
+					}
 				}
 			}
 		}
 	}
 }
 
+/** Modules and root access, two tiles of the same height. Each opens its screen. */
 @Composable
-private fun EngineCard(data: HomeData, actions: HomeActions) {
-	SectionCard(
-		"Root",
-		trailing = {
-			when {
-				!data.rootGranted -> StatusPill(StatusKind.Bad, "No access", description = "Root: no access")
-				data.engine.installed -> StatusPill(StatusKind.Ok, "Active", description = "Root: active")
-				else -> StatusPill(StatusKind.Off, "Not installed", description = "Root: not installed")
+private fun CountsRow(data: HomeData, actions: HomeActions, modifier: Modifier = Modifier) {
+	Row(modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(Space.S3)) {
+		ModulesTile(data, actions, Modifier.weight(1f).fillMaxHeight())
+		RootAccessTile(data, actions, Modifier.weight(1f).fillMaxHeight())
+	}
+}
+
+@Composable
+private fun CountTile(title: String, glyph: ImageVector, tone: TileTone, onClick: () -> Unit, modifier: Modifier, content: @Composable ColumnScope.() -> Unit) {
+	val tones = MaterialTheme.tones
+	Surface(onClick = onClick, modifier = modifier, shape = Tokens.CardShape, color = tones.card, shadowElevation = tones.lift) {
+		Column(Modifier.fillMaxWidth().padding(Space.S5), verticalArrangement = Arrangement.spacedBy(Space.S3)) {
+			Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.S3)) {
+				IconTile(glyph, tone = tone, size = 36.dp, glyphSize = 20.dp)
+				Text(title, Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
 			}
-		}
-	) {
-		if (!data.rootGranted) {
-			Text("Allow this app in your root manager.", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-			ActionButton("Check setup", actions.onOpenSetup, Modifier.fillMaxWidth(), ActionStyle.Primary, AppIcons.Check)
-			return@SectionCard
-		}
-		if (!data.engine.installed) {
-			ActionButton("Install ${data.engineName}", actions.onOpenEngines, Modifier.fillMaxWidth(), ActionStyle.Primary, AppIcons.Download)
-			return@SectionCard
-		}
-		LinkRow("${data.engineName} ${data.engine.version}", actions.onOpenEngines)
-		data.engineUpdate?.let { u ->
-			ActionButton("Update to ${u.latest}", actions.onOpenEngines, Modifier.fillMaxWidth(), ActionStyle.Primary, AppIcons.Download)
+			content()
 		}
 	}
 }
 
 @Composable
-private fun FrameworkCard(data: HomeData, actions: HomeActions) {
-	SectionCard(
-		"Xposed",
-		trailing = {
-			if (data.framework != null) StatusPill(StatusKind.Ok, "Active", labelVisible = false, description = "Xposed: active") else StatusPill(StatusKind.Off, "Not installed", labelVisible = false, description = "Xposed: not installed")
-		}
-	) {
-		val f = data.framework
-		if (f == null) {
-			LinkRow("No framework running", actions.onOpenEngines)
-		} else {
-			NavRow("${data.frameworkName} ${f.version}", actions.onOpenEngines, value = "${f.enabledModules} modules on")
-		}
-	}
-}
-
-@Composable
-private fun ModulesCard(data: HomeData, actions: HomeActions) {
+private fun ModulesTile(data: HomeData, actions: HomeActions, modifier: Modifier) {
+	val colors = MaterialTheme.colorScheme
 	val off = data.modules.count { !it.enabled }
-	SectionCard(
-		"Modules",
-		trailing = {
-			if (data.moduleUpdateCount > 0) {
-				val n = data.moduleUpdateCount
-				StatusPill(StatusKind.Warn, if (n == 1) "1 update" else "$n updates", glyph = AppIcons.Download)
-			}
-		}
-	) {
+	CountTile("Modules", AppIcons.Modules, TileTone.Secondary, actions.onOpenModules, modifier) {
 		if (data.modules.isEmpty()) {
-			Text("None installed", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+			Text("None installed", style = MaterialTheme.typography.bodyLarge, color = colors.onSurfaceVariant)
 		} else {
-			LinkRow("${data.modules.size} installed", actions.onOpenModules) {
-				CountChip(AppIcons.Check, data.modules.size - off, "on", StatusKind.Ok)
-				if (off > 0) CountChip(AppIcons.Close, off, "off")
+			Row(Modifier.semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(Space.S2)) {
+				Text("${data.modules.size}", style = MaterialTheme.typography.displayMedium, color = colors.onSurface)
+				Text("installed", Modifier.padding(bottom = Space.S3), style = MaterialTheme.typography.bodyLarge, color = colors.onSurfaceVariant)
 			}
+			Row(horizontalArrangement = Arrangement.spacedBy(Space.S4)) {
+				Count(AppIcons.Check, "${data.modules.size - off} on", StatusKind.Ok)
+				if (off > 0) Count(AppIcons.Close, "$off off", StatusKind.Off)
+			}
+		}
+		if (data.moduleUpdateCount > 0) {
+			val n = data.moduleUpdateCount
+			StatusPill(StatusKind.Warn, if (n == 1) "1 update" else "$n updates", glyph = AppIcons.Download)
 		}
 	}
 }
 
 @Composable
-private fun RootAccessCard(data: HomeData, actions: HomeActions) {
+private fun RootAccessTile(data: HomeData, actions: HomeActions, modifier: Modifier) {
+	val colors = MaterialTheme.colorScheme
 	val counts = data.grantCounts
-	SectionCard("Root access") {
+	CountTile("Root access", AppIcons.Root, TileTone.Tertiary, actions.onOpenRoot, modifier) {
 		if (counts == null) {
-			Text("Unavailable: the list of apps could not be read", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+			Text("Unavailable: the list of apps could not be read", style = MaterialTheme.typography.bodyLarge, color = colors.onSurfaceVariant)
 		} else if (counts.allowed + counts.restricted + counts.denied == 0) {
-			Text("No app has asked yet", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+			Text("No app has asked yet", style = MaterialTheme.typography.bodyLarge, color = colors.onSurfaceVariant)
 		} else {
-			LinkRow(null, actions.onOpenRoot) {
-				CountChip(AppIcons.Check, counts.allowed, "allowed", StatusKind.Ok)
-				if (counts.restricted > 0) CountChip(AppIcons.Info, counts.restricted, "restricted", StatusKind.Info)
-				CountChip(AppIcons.Close, counts.denied, "denied", StatusKind.Bad)
+			Column(verticalArrangement = Arrangement.spacedBy(Space.S2)) {
+				Count(AppIcons.Check, "${counts.allowed} allowed", StatusKind.Ok)
+				if (counts.restricted > 0) Count(AppIcons.Info, "${counts.restricted} restricted", StatusKind.Info)
+				Count(AppIcons.Close, "${counts.denied} denied", StatusKind.Bad)
 			}
 		}
+		ActionButton("Hide root", actions.onOpenHide, style = ActionStyle.Tonal, glyph = AppIcons.Hooks)
 	}
 }
 
-/** A count with its glyph and one word: "4 allowed". */
+/** A count with its status glyph and one word: "4 allowed". One text node, so it reads as one phrase. */
 @Composable
-private fun CountChip(glyph: ImageVector, count: Int, word: String, kind: StatusKind = StatusKind.Off) {
-	StatusPill(kind, "$count $word", glyph = glyph)
-}
-
-/** A whole row that opens a screen: one title line, optional glyph chips, a chevron. Never shorter than 56dp. */
-@Composable
-@OptIn(ExperimentalLayoutApi::class)
-private fun LinkRow(title: String?, onClick: () -> Unit, chips: @Composable () -> Unit = {}) {
-	Row(
-		Modifier
-			.fillMaxWidth()
-			.heightIn(min = 56.dp)
-			.clickable(role = Role.Button, onClick = onClick),
-		verticalAlignment = Alignment.CenterVertically,
-		horizontalArrangement = Arrangement.spacedBy(Space.S2)
-	) {
-		if (title != null) {
-			Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
-			chips()
-		} else {
-			FlowRow(Modifier.weight(1f).padding(vertical = Space.S2), horizontalArrangement = Arrangement.spacedBy(Space.S2), verticalArrangement = Arrangement.spacedBy(Space.S2)) { chips() }
-		}
-		Icon(AppIcons.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+private fun Count(glyph: ImageVector, text: String, kind: StatusKind) {
+	Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.S2)) {
+		Icon(glyph, null, Modifier.size(20.dp), tint = kind.ink())
+		Text(text, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
 	}
 }

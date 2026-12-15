@@ -375,4 +375,38 @@ class HelperScriptTest {
 		sh("sweep_orphans", sweepSetup(""))
 		assertEquals(emptyList<String>(), sql())
 	}
+
+	private val receiver = "net.nateshome.rootmanager/net.nateshome.rootmanager.app.RootUseReceiver"
+	private val broadcast = "broadcast --user 0 -n $receiver -f 0x20"
+
+	@Test fun aBurstOfWatcherEventsIsOneBroadcastAndALaterEventIsAnother() {
+		val events = "c\t/db\tsulogs.db-wal\n".repeat(5)
+		sh("load_conf; printf '$events' | root_use_events; sleep 0.6; printf '$events' | root_use_events; sleep 0.6", mapOf("ASK_RU_DEBOUNCE" to "0.2"))
+		assertEquals(listOf(broadcast, broadcast), calls())
+	}
+
+	@Test fun theWatcherSignalsWhenTheRecorderFolderChangesAndWaitsForItToExist() {
+		val dir = File(tmp.root, "databases")
+		val ino = File(tmp.root, "inotifyd").apply {
+			// Like toybox inotifyd: prints one line per event until it is stopped.
+			writeText("#!/bin/sh\nprintf 'c\\t%s\\tsulogs.db-wal\\n' \"\${2%:c}\"\nsleep 5\n")
+			setExecutable(true)
+		}
+		val env = mapOf("ASK_RU_DIR" to dir.path, "ASK_INOTIFYD" to ino.path, "ASK_RU_DEBOUNCE" to "0.1", "ASK_RU_RETRY" to "0.3", "ASK_RU_TIMEOUT" to "1")
+		// Folder absent: nothing happens. It appears: the watcher starts within one retry and signals.
+		sh("(root_use_watch & w=\$!; sleep 0.5; mkdir -p '${dir.path}'; sleep 1.2; kill \$w) 2>/dev/null; true", env)
+		assertTrue(calls().isNotEmpty())
+		assertTrue(calls().all { it == broadcast })
+	}
+
+	@Test fun withoutInotifydThePollNoticesAChangedLog() {
+		val dir = tmp.newFolder("databases2")
+		val wal = File(dir, "sulogs.db-wal").apply { writeText("a") }
+		val env = mapOf("ASK_RU_DIR" to dir.path, "ASK_INOTIFYD" to "no-such-inotifyd", "ASK_RU_POLL" to "0.2", "ASK_RU_RETRY" to "0.2")
+		sh(
+			"(root_use_watch & w=\$!; sleep 0.5; echo more >> '${wal.path}'; sleep 0.7; kill \$w) 2>/dev/null; true",
+			env
+		)
+		assertEquals(listOf(broadcast), calls())
+	}
 }

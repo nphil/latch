@@ -39,7 +39,6 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -100,6 +99,8 @@ data class ModulesActions(
 	val onOpenWebUi: (ModuleItem) -> Unit = {},
 	val onOpenScope: (ModuleItem) -> Unit = {},
 	val onInstallFromFile: () -> Unit = {},
+	/** One "Try again" for every failed install in the console. */
+	val onRetry: () -> Unit = {},
 	val onBrowse: () -> Unit = {},
 	val onRefresh: () -> Unit = {},
 	val onReboot: () -> Unit = {},
@@ -133,7 +134,7 @@ private fun ModuleFilter.glyph(): ImageVector = when (this) {
 private fun ModuleItem.badges(): List<RowBadge> = buildList {
 	if (kind == ModuleKind.XPOSED) add(RowBadge(StatusKind.Info, "Xposed", AppIcons.Hooks, glyphOnly = true))
 	if (pendingRemove) add(RowBadge(StatusKind.Bad, "Removed at next boot", AppIcons.Trash, glyphOnly = true))
-	else if (pendingUpdate) add(RowBadge(StatusKind.Warn, "Updates at next boot", AppIcons.Refresh, glyphOnly = true))
+	else if (pendingUpdate) add(RowBadge(StatusKind.Warn, "Reboot to apply", AppIcons.Power, glyphOnly = true))
 	if (update != null) add(RowBadge(StatusKind.Info, "Update to ${shortVersion(update.latest)}", AppIcons.Download, glyphOnly = true))
 }
 
@@ -194,7 +195,7 @@ fun ModulesContent(
 				console, pending,
 				onClose = actions.onCloseConsole, onSelectJob = actions.onSelectJob,
 				onSaveLog = actions.onSaveLog, onReboot = actions.onReboot,
-				onChooseApps = actions.onChooseApps,
+				onChooseApps = actions.onChooseApps, onRetry = actions.onRetry,
 			)
 		}
 	}
@@ -322,7 +323,7 @@ private fun ModuleDetail(item: ModuleItem, data: ModulesState, actions: ModulesA
 		val badges = item.badges()
 		if (badges.isNotEmpty()) {
 			FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.S2), verticalArrangement = Arrangement.spacedBy(Space.S2)) {
-				badges.forEach { StatusPill(it.kind, it.label, glyph = it.glyph ?: it.kind.glyph, labelVisible = !it.glyphOnly) }
+				badges.forEach { StatusPill(it.kind, it.label, glyph = it.glyph ?: it.kind.glyph, labelVisible = !it.glyphOnly, compact = true) }
 			}
 		}
 		if (item.description.isNotBlank()) {

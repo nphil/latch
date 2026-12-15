@@ -80,6 +80,7 @@ class ModulesViewModel(
 		val title: String,
 		val kind: JobKind,
 		val xposedPackage: String?,
+		val moduleId: String?,
 		val start: suspend (Work) -> Flow<ShellEvent>,
 	) {
 		val lines = ArrayList<AnsiLine>()
@@ -281,9 +282,23 @@ class ModulesViewModel(
 
 	/** Queues one install per zip; they run one after another and the console opens on the first. */
 	fun enqueueInstall(zips: List<ZipSource>) {
-		if (zips.isEmpty() || !engine.supports(Capability.MODULE_INSTALL)) return
+		if (zips.isEmpty()) return
+		if (!engine.supports(Capability.MODULE_INSTALL)) {
+			zips.forEach { z -> z.moduleId?.let { callbacks.onInstallFinished?.invoke(it, false, "This root tool cannot install modules") } }
+			return
+		}
+		// An update that is already queued or running is not queued again; one that failed is replaced by the new try.
+		val fresh = zips.filter { z -> z.moduleId == null || works.none { it.moduleId == z.moduleId && it.kind == JobKind.INSTALL && !it.phase.finished } }
+		works.removeAll { w -> w.phase is JobPhase.Failed && fresh.any { it.moduleId != null && it.moduleId == w.moduleId } }
+		if (fresh.isEmpty()) {
+			openConsole()
+			return
+		}
 		val first = works.size
-		for (z in zips) addWork(z.name, JobKind.INSTALL, z.xposedPackage) { w -> stageAndInstall(w, z) }
+		for (z in fresh) {
+			z.moduleId?.let { callbacks.onInstallStarted?.invoke(it) }
+			addWork(z.name, JobKind.INSTALL, z.xposedPackage, z.moduleId) { w -> stageAndInstall(w, z) }
+		}
 		_console.update { it.copy(open = true, selected = first.coerceAtMost(works.lastIndex)) }
 		pump()
 	}
@@ -292,7 +307,7 @@ class ModulesViewModel(
 	fun update(item: ModuleItem) {
 		val u = item.update ?: return
 		val fetch = fetcher ?: return
-		enqueueInstall(listOf(ZipSource(item.name) { dest -> fetch.fetch(u.url, dest) }))
+		enqueueInstall(listOf(ZipSource(item.name, moduleId = item.id) { dest -> fetch.fetch(item.id, u, dest) }))
 	}
 
 	fun runAction(item: ModuleItem) {
@@ -303,8 +318,8 @@ class ModulesViewModel(
 		pump()
 	}
 
-	private fun addWork(title: String, kind: JobKind, xposedPackage: String?, start: suspend (Work) -> Flow<ShellEvent>) {
-		works += Work(nextId++, title, kind, xposedPackage, start)
+	private fun addWork(title: String, kind: JobKind, xposedPackage: String?, moduleId: String? = null, start: suspend (Work) -> Flow<ShellEvent>) {
+		works += Work(nextId++, title, kind, xposedPackage, moduleId, start)
 		publishConsole()
 	}
 
@@ -366,9 +381,12 @@ class ModulesViewModel(
 		w.phase = if (ok) JobPhase.Done else JobPhase.Failed(code, reason)
 		if (ok && w.kind == JobKind.INSTALL) changedThisSession = true
 		publishConsole()
+		if (w.kind == JobKind.INSTALL) w.moduleId?.let { callbacks.onInstallFinished?.invoke(it, ok, if (ok) null else job(w).failure) }
 		val action = if (w.kind == JobKind.INSTALL) "install" else "action"
 		audit.append(AuditEntry(now(), SOURCE, action, w.title, if (ok) "" else (reason ?: "exit $code"), ok))
 	}
+
+	private fun job(w: Work) = ConsoleJob(w.id, w.title, w.kind, w.phase, LinesView(w.lines, w.lines.size), w.xposedPackage, w.moduleId)
 
 	private fun append(w: Work, e: ShellEvent.Line) {
 		if (w.lines.size >= MAX_LINES) {
@@ -385,8 +403,26 @@ class ModulesViewModel(
 
 	private fun publishConsole() {
 		_console.update { s ->
-			s.copy(jobs = works.map { ConsoleJob(it.id, it.title, it.kind, it.phase, LinesView(it.lines, it.lines.size), it.xposedPackage) })
+			s.copy(jobs = works.map(::job))
 		}
+	}
+
+	/**
+	 * One "Try again" for everything that failed: each failed install runs again from its own source
+	 * (an update re-copies the zip it already downloaded, so nothing is fetched twice).
+	 */
+	fun retryFailed() {
+		val failed = works.filter { it.kind == JobKind.INSTALL && it.phase is JobPhase.Failed }
+		if (failed.isEmpty()) return
+		for (w in failed) {
+			w.lines.clear()
+			w.truncated = false
+			w.phase = JobPhase.Queued
+			w.moduleId?.let { callbacks.onInstallStarted?.invoke(it) }
+		}
+		_console.update { it.copy(open = true) }
+		publishConsole()
+		pump()
 	}
 
 	fun selectJob(index: Int) {

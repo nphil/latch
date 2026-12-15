@@ -20,11 +20,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -87,12 +85,9 @@ private fun BrowseList(ui: BrowseUi, open: (String) -> Unit, actions: DiscoverAc
 
 @Composable
 private fun SearchField(value: String, onChange: (String) -> Unit) {
-	OutlinedTextField(
-		value, onChange, Modifier.fillMaxWidth(),
-		placeholder = { Text("Search modules") },
-		singleLine = true,
-		leadingIcon = { Icon(AppIcons.Discover, null, Modifier.size(20.dp)) },
-		trailingIcon = { if (value.isNotEmpty()) GlyphButton(AppIcons.Close, "Clear", { onChange("") }) }
+	WellField(
+		value, onChange, "Search modules", AppIcons.Discover,
+		trailing = { if (value.isNotEmpty()) GlyphButton(AppIcons.Close, "Clear", { onChange("") }) }
 	)
 }
 
@@ -122,11 +117,9 @@ internal fun ViewMenu(prefs: ViewPrefs, actions: DiscoverActions) {
 			entry("Sort by updated", prefs.sort == SortBy.UPDATED) { it.copy(sort = SortBy.UPDATED) }
 			entry("Sort by size", prefs.sort == SortBy.SIZE) { it.copy(sort = SortBy.SIZE) }
 			entry("Reverse order", prefs.reverse) { it.copy(reverse = !it.reverse) }
-			HorizontalDivider()
 			entry("Installed first", Pin.INSTALLED in prefs.pins) { it.copy(pins = it.pins.toggle(Pin.INSTALLED)) }
 			entry("Updates first", Pin.UPDATABLE in prefs.pins) { it.copy(pins = it.pins.toggle(Pin.UPDATABLE)) }
 			entry("Needs root first", Pin.HAS_ROOT in prefs.pins) { it.copy(pins = it.pins.toggle(Pin.HAS_ROOT)) }
-			HorizontalDivider()
 			entry("Detailed rows", prefs.detailed) { it.copy(detailed = !it.detailed) }
 			entry("Icons", prefs.showIcons) { it.copy(showIcons = !it.showIcons) }
 			entry("Cover pictures", prefs.showCover) { it.copy(showCover = !it.showCover) }
@@ -170,7 +163,7 @@ internal fun DiscoverRow(entry: CatalogEntry, prefs: ViewPrefs, selected: Boolea
 					val facts = rowFacts(entry, prefs)
 					if (facts.isNotEmpty()) {
 						Row(Modifier.padding(top = Space.S1), horizontalArrangement = Arrangement.spacedBy(Space.S2)) {
-							facts.forEach { StatusPill(it.kind, it.label, glyph = it.glyph ?: it.kind.glyph, labelVisible = !it.glyphOnly) }
+							facts.forEach { StatusPill(it.kind, it.label, glyph = it.glyph ?: it.kind.glyph, labelVisible = !it.glyphOnly, compact = true) }
 						}
 					}
 				}
