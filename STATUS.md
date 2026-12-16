@@ -1,6 +1,6 @@
 # Latch status
 
-Updated 2026-12-15 18:30 EST. Resume point: **v0.1.6 pre-release checks on the tablet** (needs it unlocked + Nitin's "go"): screenshots of home, root, hide, modules, discover/updates, engines, settings; rerun `tools/e2e-update.sh` (Updates now under Modules; "Refresh"); then G3. Tablet has test build 0.1.6-rc2 (code 36). Batch: IA cleanup (`docs/ia-plan.md`), Show labels, resizable list pane, Hide root live HMA state + queued toggles, root shell subshell wrapper.
+Updated 2026-12-15 20:20 EST. Resume point: **Phase 5 trial**. v0.1.6 released (versionCode 40): one home per destination (`docs/ia-plan.md`), Modules hub, Show labels, resizable remembered list pane, Hide root live HMA state + queued toggles, root shell subshell wrapper. Device checks before release: e2e update 37/37 on the new layout, all main screens, alignment. Open: Home took over 3.5 s to leave "Loading" on one cold open (not investigated); Hide root effectiveness against real detector apps not tested; backlog WebUI X extras + VX-26.
 
 ## Done
 - G1 granted; Phase 0 (refs, scaffold, fixtures, parity maps).
