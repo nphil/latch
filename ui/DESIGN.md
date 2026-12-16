@@ -56,3 +56,7 @@ A raised 400 dp dialog (32 dp corners, 24 dp padding). Header: the app's own 48 
 - Dangerous actions: "Hold to <verb>". Notices: "Dismiss".
 - Every action ends with visible feedback: a result card or snackbar with the one next step.
 - Jargon settings (Zygisk, mount namespace, multiuser, dm-verity, forced encryption) get a one-line plain hint.
+
+## Layout alignment (2026-12-15)
+- Every list-detail screen uses `ResizableListDetailScaffold` (shared, remembered width). No fixed-width list panes.
+- A screen's title, tabs and header actions share the horizontal bounds of the content below: title starts on the list's inset, actions end on the screen's end inset.
