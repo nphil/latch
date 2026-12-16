@@ -318,11 +318,12 @@ class HelperScriptTest {
 		writeConf(AskConf(logPath = log.path))
 		log.writeText("")
 		val copy = File(tmp.newFolder("modules", "rootmanager_helper"), "service.sh").also { service.copyTo(it) }
-		fun start(): Process = ProcessBuilder("/bin/sh", copy.path).redirectErrorStream(true).apply { environment().putAll(env()) }.start()
+		fun start(): Process = ProcessBuilder("/bin/sh", copy.path).redirectErrorStream(true).apply { environment().putAll(env() + ("ASK_PM" to "/bin/false")) }.start()
 		val first = start()
 		try {
 			waitFor("helper.pid") { File(base, "helper.pid").exists() }
-			Thread.sleep(500) // the first poll has taken its starting position
+			// The sweep runs right after the first poll (its failed package list is noted), so the log's starting position is taken.
+			waitFor("the first poll") { File(base, "helper.log").takeIf { it.exists() }?.readText()?.contains("sweep skipped") == true }
 			log.appendText("${line(10401)}\n")
 			waitFor("first window") { calls() == listOf(call(0, 10401)) }
 
@@ -466,22 +467,27 @@ class HelperScriptTest {
 
 	@Test fun aWatcherWhoseBroadcastsCauseMoreWritesSettlesToOneBroadcast() {
 		fakeRecorder()
+		val ready = File(tmp.root, "ino.ready")
+		val events = File(tmp.root, "ino.events")
 		val ino = File(tmp.root, "inotifyd").apply {
-			// Reports a modification whenever the log's size changes, like the kernel would.
+			// Reports a modification whenever the log's size changes, like the kernel would; keeps a count of what it reported.
 			writeText(
-				"#!/bin/sh\nd=\"\${2%:c}\"\nl=\"\$(stat -c %s \"\$d/sulogs.db-wal\")\"\n" +
+				"#!/bin/sh\nd=\"\${2%:c}\"\nl=\"\$(stat -c %s \"\$d/sulogs.db-wal\")\"\n: > '${ready.path}'\n" +
 					"while :; do c=\"\$(stat -c %s \"\$d/sulogs.db-wal\")\"; " +
-					"if [ \"\$c\" != \"\$l\" ]; then l=\$c; printf 'c\\t%s\\tsulogs.db-wal\\n' \"\$d\"; fi; sleep 0.05; done\n"
+					"if [ \"\$c\" != \"\$l\" ]; then l=\$c; echo e >> '${events.path}'; printf 'c\\t%s\\tsulogs.db-wal\\n' \"\$d\"; fi; sleep 0.05; done\n"
 			)
 			setExecutable(true)
 		}
-		// Every broadcast makes the fake `am` write to the log again (the app's own root request).
-		val env = ruEnv("ASK_INOTIFYD" to ino.path, "ASK_RU_QUIET" to "2", "ASK_RU_TIMEOUT" to "7", "ASK_AM_TOUCH" to wal.path)
+		// Every broadcast makes the fake `am` write to the log again (the app's own root request). The quiet time
+		// is far longer than the echo can be late, so the test never depends on how fast the machine is.
+		val env = ruEnv("ASK_INOTIFYD" to ino.path, "ASK_RU_QUIET" to "30", "ASK_RU_TIMEOUT" to "600", "ASK_AM_TOUCH" to wal.path)
 		watching(env) {
-			// The user's write is repeated until the watcher (which reads the log's size when it starts) sees one.
-			awaitTrue("the first broadcast") { write("user"); Thread.sleep(100); calls().isNotEmpty() }
-			// The fake `am` writes to the log on every broadcast; those echoes fall inside the quiet time.
-			Thread.sleep(3_500)
+			awaitTrue("the watcher to start") { ready.exists() }
+			write("user")
+			awaitTrue("the first broadcast") { calls().isNotEmpty() }
+			// Wait for the echo to be reported (the user's write and the echo are two events), then let it be handled.
+			awaitTrue("the echo write to be reported") { events.exists() && events.readLines().size >= 2 }
+			Thread.sleep(1_000)
 		}
 		assertEquals(listOf(broadcast), calls())
 	}
@@ -489,10 +495,10 @@ class HelperScriptTest {
 	@Test fun atMostTwelveBroadcastsAMinuteThenAQuietBackoff() {
 		fakeRecorder()
 		val loop = (1..15).joinToString("; ") { "echo r >> '${wal.path}'; root_use_fire" }
-		sh(loop, ruEnv("ASK_RU_QUIET" to "0", "ASK_RU_BACKOFF" to "60"))
+		sh(loop, ruEnv("ASK_RU_QUIET" to "0", "ASK_RU_BACKOFF" to "3600"))
 		assertEquals(12, calls().size)
 		val until = File(base, "ru.quiet").readText().trim().toLong()
-		assertTrue(until > System.currentTimeMillis() / 1000 + 30)
+		assertTrue(until > System.currentTimeMillis() / 1000 + 1800)
 	}
 
 	@Test fun withNoticesOffNothingIsCopiedOrBroadcast() {
