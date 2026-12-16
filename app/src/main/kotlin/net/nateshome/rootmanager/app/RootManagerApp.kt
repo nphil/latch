@@ -12,6 +12,13 @@ import net.nateshome.rootmanager.feature.ask.AskHost
 class RootManagerApp : Application(), AskHost {
 	val graph: AppGraph by lazy { AppGraph(this, demo = BuildConfig.DEBUG && isDemo()) }
 
+	override fun onCreate() {
+		super.onCreate()
+		StartupTrace.init(this)
+		// The graph (settings read, objects, snapshot file) is built off the main thread; the first activity picks it up.
+		Thread({ graph; StartupTrace.mark("graph built") }, "graph-init").start()
+	}
+
 	override val askEngine: RootEngine? get() = graph.askEngine
 	override val askShell: RootShell get() = graph.askShell
 	override val askAuditLog: AuditLog get() = graph.askAuditLog

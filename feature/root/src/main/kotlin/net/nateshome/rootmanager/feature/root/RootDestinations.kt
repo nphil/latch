@@ -42,7 +42,11 @@ class RootEnvironment(
 	/** Opens the Hide root screens; null hides the entry on the Root list. */
 	val onOpenHide: (() -> Unit)? = null,
 	/** An app's launcher icon by package; null shows the neutral glyph tile. */
-	val icon: suspend (packageName: String) -> ImageBitmap? = { null }
+	val icon: suspend (packageName: String) -> ImageBitmap? = { null },
+	/** The Root list as last read (null on the first run): the tab opens on it and refreshes in place. */
+	val initial: RootSnapshot? = null,
+	/** Called with each fresh read so the app can keep it for the next start. */
+	val onSnapshot: (RootSnapshot) -> Unit = {}
 )
 
 /** A screen inside the Root tab, for deep links. DenyList, engine settings and logs are standalone: see [RootDestinations]. */
@@ -120,7 +124,7 @@ object RootDestinations {
 			label = "root section"
 		) { shown -> when (shown) {
 			RootSection.ROOT -> {
-				val vm = viewModel<RootViewModel>(key = "rm-root", factory = RootViewModel.factory(env.engine, env.audit, env.apps, env.signers, env.clockMillis, env.authenticate, env.noticeOff, env.setNotice))
+				val vm = viewModel<RootViewModel>(key = "rm-root", factory = RootViewModel.factory(env.engine, env.audit, env.apps, env.signers, env.clockMillis, env.authenticate, env.noticeOff, env.setNotice, env.initial, env.onSnapshot))
 				val state by vm.state.collectAsState()
 				val confirm by vm.confirm.collectAsState()
 				val message by vm.message.collectAsState()

@@ -31,6 +31,8 @@ class MainActivity : FragmentActivity() {
 
 	override fun onCreate(savedInstanceState: Bundle?) {
 		super.onCreate(savedInstanceState)
+		// First, before any window work: the root shell and Home's reads start now and run while the first frame is built.
+		graph.warmUp()
 		enableEdgeToEdge()
 		preferHighestRefreshRate()
 		// Privileged controls (grant, revoke, install, delete): drop touches another window covered, and
@@ -40,13 +42,9 @@ class MainActivity : FragmentActivity() {
 		pickers = Pickers(this)
 		graph.pickers = pickers
 		if (savedInstanceState == null) follow(intent)
-		// Every start, not just creation: root is often granted while the app is already open.
+		// Every start, not just creation: root is often granted while the app is already open. Waits for Home's reads first.
 		lifecycleScope.launch {
-			repeatOnLifecycle(Lifecycle.State.STARTED) {
-				graph.syncHelper()
-				graph.orphanSweeper.sweep("app start")
-				graph.refreshUpdatesWhileOpen()
-			}
+			repeatOnLifecycle(Lifecycle.State.STARTED) { graph.runDeferredStartup() }
 		}
 		setContent {
 			val settings by graph.settings.flow.collectAsState(AppSettings())

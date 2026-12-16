@@ -16,7 +16,10 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
+import kotlinx.serialization.Serializable
 import net.nateshome.rootmanager.core.OpError
 import net.nateshome.rootmanager.core.data.AuditLog
 import net.nateshome.rootmanager.core.engine.Capability
@@ -27,10 +30,18 @@ import net.nateshome.rootmanager.core.engine.supports
 import net.nateshome.rootmanager.ui.components.Loadable
 
 /** One app (or uid) in the Root list. [label] is the app name, or its package when the app is unknown. */
+@Serializable
 data class RootRow(val grant: Grant, val label: String) {
 	val uid: Int get() = grant.uid
 	val packageName: String get() = grant.packages.firstOrNull().orEmpty()
 }
+
+/**
+ * The last Root list read from the engine, kept by the app so the next start opens on it and refreshes in place.
+ * [at] is when it was read (epoch milliseconds).
+ */
+@Serializable
+data class RootSnapshot(val rows: List<RootRow>, val lastUsed: Map<Int, Long> = emptyMap(), val at: Long)
 
 data class RefusedRow(val uid: Int, val label: String, val timeMillis: Long)
 
@@ -96,9 +107,19 @@ class RootViewModel(
 	dispatcher: CoroutineDispatcher = Dispatchers.Main.immediate,
 	/** The uids whose root-use notice is off, and how to change one. Stored by the app, not the engine. */
 	private val noticeOff: Flow<Set<Int>> = emptyFlow(),
-	private val setNotice: suspend (uid: Int, on: Boolean) -> Unit = { _, _ -> }
+	private val setNotice: suspend (uid: Int, on: Boolean) -> Unit = { _, _ -> },
+	/** The list as last read, shown at once (no loading screen) until the first fresh read replaces it. */
+	initial: RootSnapshot? = null,
+	/** Called with every successful read, for the app to keep. */
+	private val onSnapshot: (RootSnapshot) -> Unit = {}
 ) : OpViewModel(engine, audit, "root", clockMillis, dispatcher) {
-	private val _state = MutableStateFlow<Loadable<RootData>>(Loadable.Loading)
+	private val _state = MutableStateFlow<Loadable<RootData>>(
+		if (initial == null) Loadable.Loading else Loadable.Ready(
+			RootData(initial.rows, capabilities = engine.capabilities, nowSeconds = clockMillis() / 1000, lastUsed = initial.lastUsed)
+		)
+	)
+	/** When the list on screen was read from the engine; 0 before the first read of this kind. */
+	private var shownAt = initial?.at ?: 0L
 	val state: StateFlow<Loadable<RootData>> = _state.asStateFlow()
 
 	private var known: List<AppInfo> = emptyList()
@@ -129,11 +150,24 @@ class RootViewModel(
 				_state.value = Loadable.Ready(RootData(emptyList(), capabilities = engine.capabilities, nowSeconds = now() / 1000))
 				return@launch
 			}
-			known = apps.load()
-			val used = lastUsed()
-			when (val r = engine.grants()) {
-				is net.nateshome.rootmanager.core.Outcome.Ok -> _state.value = Loadable.Ready(build(r.value, used))
-				is net.nateshome.rootmanager.core.Outcome.Err -> _state.value = Loadable.Error(r.error.message)
+			// The app list, the use history and the grants are independent reads.
+			val (listing, used, grants) = coroutineScope {
+				val listing = async { apps.load() }
+				val history = async { lastUsed() }
+				Triple(listing, history, engine.grants())
+			}.let { Triple(it.first.await(), it.second.await(), it.third) }
+			known = listing
+			when (val r = grants) {
+				is net.nateshome.rootmanager.core.Outcome.Ok -> {
+					val data = build(r.value, used)
+					_state.value = Loadable.Ready(data)
+					shownAt = now()
+					onSnapshot(RootSnapshot(data.rows, used, shownAt))
+				}
+				// A list that was read before stays, marked old: it is never shown as current.
+				is net.nateshome.rootmanager.core.Outcome.Err -> _state.value = (_state.value as? Loadable.Ready)
+					?.copy(staleAge = formatAgo((now() - shownAt).coerceAtLeast(0) / 1000))
+					?: Loadable.Error(r.error.message)
 			}
 		}
 	}
@@ -274,9 +308,11 @@ class RootViewModel(
 			clockMillis: () -> Long = System::currentTimeMillis,
 			authenticate: suspend () -> Boolean = { true },
 			noticeOff: Flow<Set<Int>> = emptyFlow(),
-			setNotice: suspend (uid: Int, on: Boolean) -> Unit = { _, _ -> }
+			setNotice: suspend (uid: Int, on: Boolean) -> Unit = { _, _ -> },
+			initial: RootSnapshot? = null,
+			onSnapshot: (RootSnapshot) -> Unit = {}
 		): ViewModelProvider.Factory = viewModelFactory {
-			initializer { RootViewModel(engine, audit, apps, signers, clockMillis, authenticate, noticeOff = noticeOff, setNotice = setNotice) }
+			initializer { RootViewModel(engine, audit, apps, signers, clockMillis, authenticate, noticeOff = noticeOff, setNotice = setNotice, initial = initial, onSnapshot = onSnapshot) }
 		}
 	}
 }

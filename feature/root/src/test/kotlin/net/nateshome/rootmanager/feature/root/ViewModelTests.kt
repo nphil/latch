@@ -40,6 +40,49 @@ class ViewModelTests {
 	private fun RootViewModel.data(): RootData = (state.value as Loadable.Ready).value
 	private fun RootViewModel.grant(uid: Int) = data().rows.first { it.uid == uid }.grant
 
+	private fun gatedEngine(gate: kotlinx.coroutines.CompletableDeferred<net.nateshome.rootmanager.core.Outcome<List<Grant>>>) =
+		object : net.nateshome.rootmanager.core.engine.RootEngine by FakeEngine() {
+			override suspend fun grants() = gate.await()
+		}
+
+	@Test fun opensOnTheSavedListWithoutALoadingScreenAndRefreshesInPlace() {
+		val saved = root(FakeEngine()).data().rows
+		val gate = kotlinx.coroutines.CompletableDeferred<net.nateshome.rootmanager.core.Outcome<List<Grant>>>()
+		val kept = ArrayList<RootSnapshot>()
+		val vm = RootViewModel(
+			gatedEngine(gate), audit, apps, signers, { NOW_MILLIS }, { true }, Inline,
+			initial = RootSnapshot(saved.take(2), at = NOW_MILLIS), onSnapshot = { kept += it }
+		)
+		// The engine has not answered: the saved rows are already there.
+		assertEquals(saved.take(2).map { it.uid }, vm.data().rows.map { it.uid })
+		assertNull((vm.state.value as Loadable.Ready).staleAge)
+		gate.complete(net.nateshome.rootmanager.core.Outcome.ok(FakeData.grants))
+		assertEquals(saved.size, vm.data().rows.size)
+		assertEquals(saved.size, kept.single().rows.size)
+	}
+
+	@Test fun aFailedRefreshKeepsTheSavedListMarkedOld() {
+		val saved = root(FakeEngine()).data().rows
+		val gate = kotlinx.coroutines.CompletableDeferred<net.nateshome.rootmanager.core.Outcome<List<Grant>>>()
+		var clock = NOW_MILLIS
+		val vm = RootViewModel(
+			gatedEngine(gate), audit, apps, signers, { clock }, { true }, Inline,
+			initial = RootSnapshot(saved, at = NOW_MILLIS - 5 * 60_000)
+		)
+		gate.complete(net.nateshome.rootmanager.core.Outcome.err(net.nateshome.rootmanager.core.OpError.CommandFailed(1, "locked")))
+		val ready = vm.state.value as Loadable.Ready
+		assertEquals(saved.size, ready.value.rows.size)
+		assertEquals("5 min ago", ready.staleAge)
+	}
+
+	@Test fun noSavedListAndAFailedReadIsAnError() {
+		val gate = kotlinx.coroutines.CompletableDeferred<net.nateshome.rootmanager.core.Outcome<List<Grant>>>()
+		val vm = RootViewModel(gatedEngine(gate), audit, apps, signers, { NOW_MILLIS }, { true }, Inline)
+		assertTrue(vm.state.value is Loadable.Loading)
+		gate.complete(net.nateshome.rootmanager.core.Outcome.err(net.nateshome.rootmanager.core.OpError.CommandFailed(1, "locked")))
+		assertTrue(vm.state.value is Loadable.Error)
+	}
+
 	@Test fun listShowsLabelsAndAllowedFirst() {
 		val rows = root(FakeEngine()).data().rows
 		assertEquals("Terminal", rows.first { it.uid == 10350 }.label)

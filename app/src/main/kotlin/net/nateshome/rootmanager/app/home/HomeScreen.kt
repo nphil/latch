@@ -1,5 +1,6 @@
 package net.nateshome.rootmanager.app.home
 
+import androidx.compose.animation.Crossfade
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -21,6 +22,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.BasicAlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
@@ -41,6 +43,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import net.nateshome.rootmanager.core.engine.GrantCounts
 import net.nateshome.rootmanager.core.engine.RebootTarget
 import net.nateshome.rootmanager.ui.components.ActionButton
 import net.nateshome.rootmanager.ui.components.ActionStyle
@@ -53,6 +56,7 @@ import net.nateshome.rootmanager.ui.components.LoadableContent
 import net.nateshome.rootmanager.ui.components.IconTile
 import net.nateshome.rootmanager.ui.components.ScreenHeader
 import net.nateshome.rootmanager.ui.components.SectionCard
+import net.nateshome.rootmanager.ui.components.SkeletonBar
 import net.nateshome.rootmanager.ui.components.Space
 import net.nateshome.rootmanager.ui.components.StaleBanner
 import net.nateshome.rootmanager.ui.components.StatusKind
@@ -91,7 +95,8 @@ fun HomeScreen(
 	modifier: Modifier = Modifier,
 	actions: HomeActions = HomeActions(),
 	message: String? = null,
-	onDismissMessage: () -> Unit = {}
+	onDismissMessage: () -> Unit = {},
+	progress: HomeProgress = HomeProgress()
 ) {
 	LoadableContent(state, modifier, onRetry = actions.onRefresh) { data, staleAge ->
 		var sheetOpen by remember { mutableStateOf(false) }
@@ -104,12 +109,22 @@ fun HomeScreen(
 					Modifier.contentWidth(if (wide) WIDE_MAX else Tokens.ContentMaxWidth).padding(horizontal = if (wide) Space.S6 else Space.S4),
 					verticalArrangement = Arrangement.spacedBy(Space.S5)
 				) {
-					ScreenHeader(
-						"Home",
-						actions = {
-							if (data.rootGranted) HeaderAction(AppIcons.Power, "Reboot menu") { sheetOpen = true }
+					// The refresh line sits on the header's bottom edge: drawn over it, so it never moves anything.
+					Box(Modifier.fillMaxWidth()) {
+						ScreenHeader(
+							"Home",
+							actions = {
+								if (data.rootGranted) HeaderAction(AppIcons.Power, "Reboot menu") { sheetOpen = true }
+							}
+						)
+						if (progress.refreshing) {
+							LinearProgressIndicator(
+								Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(2.dp).semantics { contentDescription = "Refreshing" },
+								color = MaterialTheme.colorScheme.primary,
+								trackColor = Color.Transparent
+							)
 						}
-					)
+					}
 					if (message != null) Banner(message, kind = BannerKind.Blocked, actionLabel = "Dismiss", onAction = onDismissMessage)
 					data.managerHooks.forEach { module ->
 						Banner(
@@ -120,16 +135,16 @@ fun HomeScreen(
 						)
 					}
 					if (staleAge != null) StaleBanner(staleAge, onRefresh = actions.onRefresh)
-					StatusRow(data, actions, wide)
+					StatusRow(data, progress.pending, actions, wide)
 					val attention = data.attention.isNotEmpty()
 					if (wide) {
 						Row(horizontalArrangement = Arrangement.spacedBy(Space.S5)) {
 							if (attention) AttentionCard(data, actions, Modifier.weight(1.1f)) { target -> pending = target }
-							CountsRow(data, actions, Modifier.weight(1f))
+							CountsRow(data, progress.pending, actions, Modifier.weight(1f))
 						}
 					} else {
 						if (attention) AttentionCard(data, actions) { target -> pending = target }
-						CountsRow(data, actions)
+						CountsRow(data, progress.pending, actions)
 					}
 					Text(
 						"Version ${data.appVersion}",
@@ -200,16 +215,19 @@ fun RebootConfirmContent(option: RebootOption, onConfirm: () -> Unit, onCancel: 
 
 /** Root and Xposed as two slim pills, each a tap target to the screen that manages it. */
 @Composable
-private fun StatusRow(data: HomeData, actions: HomeActions, wide: Boolean) {
+private fun StatusRow(data: HomeData, pending: Set<HomeSection>, actions: HomeActions, wide: Boolean) {
 	val colors = MaterialTheme.colorScheme
 	val engineName = data.engineName
 	val root: EnginePill = when {
+		HomeSection.ENGINE in pending -> EnginePill("", StatusKind.Off, AppIcons.Dash, "Root: reading", actions.onOpenEngines, placeholder = true)
 		!data.rootGranted -> EnginePill("No root access", StatusKind.Bad, AppIcons.Close, "Root: no access", actions.onOpenEngines)
 		!data.engine.installed -> EnginePill("Install $engineName", StatusKind.Off, AppIcons.Download, "Root: not installed", actions.onOpenEngines)
 		else -> EnginePill("$engineName ${data.engine.version}", StatusKind.Ok, AppIcons.Check, "Root: active", actions.onOpenEngines)
 	}
 	val f = data.framework
-	val xposed = if (f == null) {
+	val xposed = if (HomeSection.FRAMEWORK in pending) {
+		EnginePill("", StatusKind.Off, AppIcons.Dash, "Xposed: reading", actions.onOpenEngines, placeholder = true)
+	} else if (f == null) {
 		EnginePill("No framework running", StatusKind.Off, AppIcons.Dash, "Xposed: not installed", actions.onOpenEngines)
 	} else {
 		EnginePill("${data.frameworkName} ${f.version}", StatusKind.Ok, AppIcons.Check, "Xposed: active, ${f.enabledModules} modules on", actions.onOpenEngines, badge = f.enabledModules.toString())
@@ -233,7 +251,9 @@ private class EnginePill(
 	val statusGlyph: ImageVector,
 	val description: String,
 	val onClick: () -> Unit,
-	val badge: String? = null
+	val badge: String? = null,
+	/** Nothing read yet (first run only): a bar stands where the name and version go. */
+	val placeholder: Boolean = false
 )
 
 /** One slim pill: engine glyph, name and version, an optional count, a status glyph. A faint container wash, no outline. */
@@ -253,7 +273,14 @@ private fun Pill(p: EnginePill, glyph: ImageVector, wash: Color, modifier: Modif
 			horizontalArrangement = Arrangement.spacedBy(Space.S3)
 		) {
 			Icon(glyph, null, Modifier.size(22.dp), tint = colors.onSurfaceVariant)
-			Text(p.label, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall, color = colors.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+			if (p.placeholder) {
+				Box(Modifier.weight(1f).heightIn(min = 24.dp), Alignment.CenterStart) { SkeletonBar(140.dp) }
+			} else {
+				// A fresh read that changes the words fades in place.
+				Crossfade(p.label, Modifier.weight(1f), label = "pill") { label ->
+					Text(label, style = MaterialTheme.typography.titleSmall, color = colors.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+				}
+			}
 			if (p.badge != null) {
 				Box(Modifier.heightIn(min = 24.dp).background(tones.well, CircleShape).padding(horizontal = Space.S2), Alignment.Center) {
 					Text(p.badge, style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant, maxLines = 1)
@@ -301,10 +328,10 @@ private fun AttentionCard(data: HomeData, actions: HomeActions, modifier: Modifi
 
 /** Modules and root access, two tiles of the same height. Each opens its screen. */
 @Composable
-private fun CountsRow(data: HomeData, actions: HomeActions, modifier: Modifier = Modifier) {
+private fun CountsRow(data: HomeData, pending: Set<HomeSection>, actions: HomeActions, modifier: Modifier = Modifier) {
 	Row(modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(Space.S3)) {
-		ModulesTile(data, actions, Modifier.weight(1f).fillMaxHeight())
-		RootAccessTile(data, actions, Modifier.weight(1f).fillMaxHeight())
+		ModulesTile(ModulesFace(HomeSection.MODULES in pending, data.modules.size, data.modules.count { !it.enabled }, data.moduleUpdateCount), actions, Modifier.weight(1f).fillMaxHeight())
+		RootAccessTile(RootFace(HomeSection.GRANTS in pending, data.grantCounts), actions, Modifier.weight(1f).fillMaxHeight())
 	}
 }
 
@@ -322,44 +349,62 @@ private fun CountTile(title: String, glyph: ImageVector, tone: TileTone, onClick
 	}
 }
 
+/** Everything the Modules tile says. Its own value, so a fresh read that differs fades from the old face to the new. */
+private data class ModulesFace(val pending: Boolean, val total: Int, val off: Int, val updates: Int)
+
+private data class RootFace(val pending: Boolean, val counts: GrantCounts?)
+
 @Composable
-private fun ModulesTile(data: HomeData, actions: HomeActions, modifier: Modifier) {
+private fun ModulesTile(face: ModulesFace, actions: HomeActions, modifier: Modifier) {
 	val colors = MaterialTheme.colorScheme
-	val off = data.modules.count { !it.enabled }
 	CountTile("Modules", AppIcons.Modules, TileTone.Secondary, actions.onOpenModules, modifier) {
-		if (data.modules.isEmpty()) {
-			Text("None installed", style = MaterialTheme.typography.bodyLarge, color = colors.onSurfaceVariant)
-		} else {
-			Row(Modifier.semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(Space.S2)) {
-				Text("${data.modules.size}", style = MaterialTheme.typography.displayMedium, color = colors.onSurface)
-				Text("installed", Modifier.padding(bottom = Space.S3), style = MaterialTheme.typography.bodyLarge, color = colors.onSurfaceVariant)
+		Crossfade(face, label = "modules tile") { f ->
+			Column(verticalArrangement = Arrangement.spacedBy(Space.S3)) {
+				if (f.pending) {
+					SkeletonBar(56.dp, height = 36.dp)
+					SkeletonBar(120.dp)
+				} else if (f.total == 0) {
+					Text("None installed", style = MaterialTheme.typography.bodyLarge, color = colors.onSurfaceVariant)
+				} else {
+					Row(Modifier.semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(Space.S2)) {
+						Text("${f.total}", style = MaterialTheme.typography.displayMedium, color = colors.onSurface)
+						Text("installed", Modifier.padding(bottom = Space.S3), style = MaterialTheme.typography.bodyLarge, color = colors.onSurfaceVariant)
+					}
+					Row(horizontalArrangement = Arrangement.spacedBy(Space.S4)) {
+						Count(AppIcons.Check, "${f.total - f.off} on", StatusKind.Ok)
+						if (f.off > 0) Count(AppIcons.Close, "${f.off} off", StatusKind.Off)
+					}
+				}
+				if (f.updates > 0) {
+					StatusPill(StatusKind.Warn, if (f.updates == 1) "1 update" else "${f.updates} updates", glyph = AppIcons.Download)
+				}
 			}
-			Row(horizontalArrangement = Arrangement.spacedBy(Space.S4)) {
-				Count(AppIcons.Check, "${data.modules.size - off} on", StatusKind.Ok)
-				if (off > 0) Count(AppIcons.Close, "$off off", StatusKind.Off)
-			}
-		}
-		if (data.moduleUpdateCount > 0) {
-			val n = data.moduleUpdateCount
-			StatusPill(StatusKind.Warn, if (n == 1) "1 update" else "$n updates", glyph = AppIcons.Download)
 		}
 	}
 }
 
 @Composable
-private fun RootAccessTile(data: HomeData, actions: HomeActions, modifier: Modifier) {
+private fun RootAccessTile(face: RootFace, actions: HomeActions, modifier: Modifier) {
 	val colors = MaterialTheme.colorScheme
-	val counts = data.grantCounts
 	CountTile("Root access", AppIcons.Root, TileTone.Tertiary, actions.onOpenRoot, modifier) {
-		if (counts == null) {
-			Text("Unavailable: the list of apps could not be read", style = MaterialTheme.typography.bodyLarge, color = colors.onSurfaceVariant)
-		} else if (counts.allowed + counts.restricted + counts.denied == 0) {
-			Text("No app has asked yet", style = MaterialTheme.typography.bodyLarge, color = colors.onSurfaceVariant)
-		} else {
-			Column(verticalArrangement = Arrangement.spacedBy(Space.S2)) {
-				Count(AppIcons.Check, "${counts.allowed} allowed", StatusKind.Ok)
-				if (counts.restricted > 0) Count(AppIcons.Info, "${counts.restricted} restricted", StatusKind.Info)
-				Count(AppIcons.Close, "${counts.denied} denied", StatusKind.Bad)
+		Crossfade(face, label = "root tile") { f ->
+			val counts = f.counts
+			if (f.pending) {
+				Column(verticalArrangement = Arrangement.spacedBy(Space.S2)) {
+					SkeletonBar(110.dp, height = 20.dp)
+					SkeletonBar(90.dp, height = 20.dp)
+					SkeletonBar(100.dp, height = 20.dp)
+				}
+			} else if (counts == null) {
+				Text("Unavailable: the list of apps could not be read", style = MaterialTheme.typography.bodyLarge, color = colors.onSurfaceVariant)
+			} else if (counts.allowed + counts.restricted + counts.denied == 0) {
+				Text("No app has asked yet", style = MaterialTheme.typography.bodyLarge, color = colors.onSurfaceVariant)
+			} else {
+				Column(verticalArrangement = Arrangement.spacedBy(Space.S2)) {
+					Count(AppIcons.Check, "${counts.allowed} allowed", StatusKind.Ok)
+					if (counts.restricted > 0) Count(AppIcons.Info, "${counts.restricted} restricted", StatusKind.Info)
+					Count(AppIcons.Close, "${counts.denied} denied", StatusKind.Bad)
+				}
 			}
 		}
 	}

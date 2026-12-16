@@ -60,6 +60,45 @@ class ModulesViewModelTest {
 
 	private fun zip(name: String, body: String = "zip") = ZipSource(name) { f -> f.writeText(body); Outcome.unit }
 
+	private fun gated(gate: CompletableDeferred<Outcome<List<net.nateshome.rootmanager.core.engine.Module>>>, saved: ModulesSnapshot?, clock: Long = 30 * 60_000L, kept: MutableList<ModulesSnapshot> = ArrayList()): ModulesViewModel {
+		audit = AuditLog(tmp.newFile())
+		val engine = object : net.nateshome.rootmanager.core.engine.RootEngine by FakeEngine() {
+			override suspend fun modules() = gate.await()
+		}
+		return ModulesViewModel(
+			engine, null, audit, tmp.newFolder(), CoroutineScope(Dispatchers.Unconfined),
+			io = Dispatchers.Unconfined, now = { clock }, initial = saved, onSnapshot = { kept += it },
+		)
+	}
+
+	@Test fun opensOnTheSavedListAndRefreshesInPlace() {
+		val gate = CompletableDeferred<Outcome<List<net.nateshome.rootmanager.core.engine.Module>>>()
+		val kept = ArrayList<ModulesSnapshot>()
+		val vm = gated(gate, ModulesSnapshot(FakeData.modules.take(2), emptyList(), emptyMap(), at = 0L), kept = kept)
+		// The engine has not answered: the saved list is already there, and it is not marked old.
+		assertEquals(2, vm.ready().items.size)
+		assertNull((vm.state.value as Loadable.Ready).staleAge)
+		gate.complete(Outcome.ok(FakeData.modules))
+		assertEquals(FakeData.modules.size, vm.ready().items.size)
+		assertEquals(FakeData.modules.size, kept.single().rootModules.size)
+	}
+
+	@Test fun aFailedRefreshKeepsTheSavedListMarkedOld() {
+		val gate = CompletableDeferred<Outcome<List<net.nateshome.rootmanager.core.engine.Module>>>()
+		val vm = gated(gate, ModulesSnapshot(FakeData.modules.take(2), emptyList(), emptyMap(), at = 0L))
+		gate.complete(Outcome.err(OpError.CommandFailed(1, "locked")))
+		assertEquals(2, vm.ready().items.size)
+		assertEquals("30 min ago", (vm.state.value as Loadable.Ready).staleAge)
+	}
+
+	@Test fun noSavedListAndAFailedReadIsAnError() {
+		val gate = CompletableDeferred<Outcome<List<net.nateshome.rootmanager.core.engine.Module>>>()
+		val vm = gated(gate, null)
+		assertTrue(vm.state.value is Loadable.Loading)
+		gate.complete(Outcome.err(OpError.CommandFailed(1, "locked")))
+		assertTrue(vm.state.value is Loadable.Error)
+	}
+
 	@Test fun listsRootAndXposedModulesTogetherAndFilters() {
 		val vm = vm()
 		assertEquals(13, vm.ready().items.size)

@@ -1,5 +1,6 @@
 package net.nateshome.rootmanager.app.home
 
+import kotlinx.serialization.Serializable
 import net.nateshome.rootmanager.app.setup.CheckId
 import net.nateshome.rootmanager.app.setup.CheckState
 import net.nateshome.rootmanager.app.setup.SetupCheck
@@ -17,6 +18,7 @@ import net.nateshome.rootmanager.ui.icons.AppIcons
 /** Where a "needs attention" row leads. */
 enum class AttentionAction { OPEN_ENGINES, OPEN_UPDATES, OPEN_SETUP, REBOOT }
 
+@Serializable
 data class Attention(val kind: StatusKind, val title: String, val action: AttentionAction)
 
 /**
@@ -40,6 +42,15 @@ data class HomeData(
 	val attention: List<Attention> = emptyList(),
 	val rootGranted: Boolean = true
 )
+
+/** The parts of Home that arrive on their own; each one may still be missing when the screen first draws (first run only). */
+enum class HomeSection { ENGINE, FRAMEWORK, MODULES, GRANTS }
+
+/**
+ * What is going on behind the data Home shows. [refreshing] draws the thin progress line under the header.
+ * [pending] are the parts with no value at all yet (nothing saved from an earlier run): those draw as placeholders.
+ */
+data class HomeProgress(val refreshing: Boolean = false, val pending: Set<HomeSection> = emptySet())
 
 object HomeAttention {
 	/** The rows of the needs-attention list, most urgent first. Empty when all is well. */

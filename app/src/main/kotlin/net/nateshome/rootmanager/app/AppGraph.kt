@@ -10,6 +10,7 @@ import android.net.Uri
 import android.os.Build
 import androidx.compose.runtime.Stable
 import com.topjohnwu.superuser.Shell
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -20,10 +21,14 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import net.nateshome.rootmanager.adapter.magisk.MagiskEngine
 import net.nateshome.rootmanager.adapter.magisk.MagiskScripts
 import net.nateshome.rootmanager.adapter.magisk.SuLogDrop
 import net.nateshome.rootmanager.adapter.vector.VectorFramework
+import net.nateshome.rootmanager.app.home.HomeRepository
+import net.nateshome.rootmanager.app.home.HomeSnapshotStore
+import net.nateshome.rootmanager.app.home.LatestRelease
 import net.nateshome.rootmanager.app.setup.AndroidDeviceFacts
 import net.nateshome.rootmanager.app.setup.SetupChecker
 import net.nateshome.rootmanager.core.OpError
@@ -64,11 +69,15 @@ import net.nateshome.rootmanager.core.data.UpdateChannel
 import net.nateshome.rootmanager.feature.engines.ReleaseService
 import net.nateshome.rootmanager.feature.engines.UpdateChannel as EnginesChannel
 import net.nateshome.rootmanager.feature.engines.ShellHealthProbe
+import net.nateshome.rootmanager.feature.engines.latest
+import net.nateshome.rootmanager.feature.xposed.findManagerScopes
 import net.nateshome.rootmanager.feature.hide.HideEnvironment
 import net.nateshome.rootmanager.feature.hide.HideReleaseFeed
 import net.nateshome.rootmanager.feature.hide.HideUpdates
 import net.nateshome.rootmanager.feature.modules.ModulesCallbacks
+import net.nateshome.rootmanager.feature.modules.ModulesSnapshot
 import net.nateshome.rootmanager.feature.modules.ModulesViewModel
+import net.nateshome.rootmanager.feature.root.RootSnapshot
 import net.nateshome.rootmanager.feature.modules.ZipFetcher
 import net.nateshome.rootmanager.feature.modules.ZipSource
 import net.nateshome.rootmanager.feature.root.RootEnvironment
@@ -183,6 +192,35 @@ class AppGraph(private val app: Application, val demo: Boolean = false) : AskHos
 	/** Engine and framework releases that are installed and wait for a reboot; the Engines cards and Home read it. */
 	val pendingInstalls = PendingInstalls(File(stateDir, "pending-installs.txt"))
 
+	/** Set once the saved update lists are loaded; Home trusts the module-update count from then on. */
+	private val feedLoaded = CompletableDeferred<Unit>()
+
+	/** Opens once Home's own root-shell reads are done: start-up work that uses the shell waits for it ([awaitHomeData]). */
+	private val homeDataIn = CompletableDeferred<Unit>()
+
+	/**
+	 * Home's data, for the life of the process. Built on first use; [warmUp] (from the activity) starts its first read
+	 * before any screen exists. It starts from the last saved snapshot, in [stateDir].
+	 */
+	private val homeStore = HomeSnapshotStore(File(stateDir, "home-snapshot.json"))
+
+	val home: HomeRepository by lazy {
+		HomeRepository(
+			engine, framework, shell,
+			checks = { setup.run() },
+			managerHooks = { xposedEnv.findManagerScopes().getOrNull()?.map { it.module } },
+			latestRelease = ::latestEngineRelease,
+			pendingVersion = { pendingInstalls.versionFor(engine.id) },
+			moduleUpdates = feed.updates.map { it.size }.distinctUntilChanged(),
+			moduleUpdatesReady = feedLoaded,
+			appVersion = BuildConfig.VERSION_NAME,
+			store = homeStore,
+			scope = scope,
+			onVisibleData = { homeDataIn.complete(Unit) },
+			trace = StartupTrace::mark
+		)
+	}
+
 	init {
 		ioScope.launch {
 			settings.flow.collect {
@@ -208,6 +246,9 @@ class AppGraph(private val app: Application, val demo: Boolean = false) : AskHos
 		override suspend fun save(fraction: Float?) { settings.update { it.copy(listPaneFraction = fraction) } }
 	}
 
+	private val modulesSnapshot = SnapshotFile(File(stateDir, "modules-snapshot.json"), ModulesSnapshot.serializer(), ioScope)
+	private val rootSnapshot = SnapshotFile(File(stateDir, "root-snapshot.json"), RootSnapshot.serializer(), ioScope)
+
 	val modules: ModulesViewModel by lazy {
 		ModulesViewModel(
 			engine, framework, audit, app.cacheDir, scope,
@@ -226,6 +267,8 @@ class AppGraph(private val app: Application, val demo: Boolean = false) : AskHos
 			updates = feed.updates,
 			fetcher = ZipFetcher { id, update, dest -> discover.artifacts.fetch(id, update, dest) },
 			appLabel = { pkg -> runCatching { app.packageManager.getApplicationInfo(pkg, 0).loadLabel(app.packageManager).toString() }.getOrNull() },
+			initial = modulesSnapshot.cached,
+			onSnapshot = modulesSnapshot::save,
 		)
 	}
 
@@ -236,6 +279,8 @@ class AppGraph(private val app: Application, val demo: Boolean = false) : AskHos
 			authenticate = {
 				!settings.flow.first().requireAuthForGrants || pickers?.authenticate("Confirm root access change") == true
 			},
+			initial = rootSnapshot.cached,
+			onSnapshot = rootSnapshot::save,
 			noticeOff = settings.flow.map { it.rootUseNoticeOffUids }.distinctUntilChanged(),
 			setNotice = { uid, on ->
 				settings.update { s -> s.copy(rootUseNoticeOffUids = if (on) s.rootUseNoticeOffUids - uid else s.rootUseNoticeOffUids + uid) }
@@ -368,14 +413,45 @@ class AppGraph(private val app: Application, val demo: Boolean = false) : AskHos
 	/** The helper's settings for [HelperModule.install]; null when the engine has no refused-attempt log. */
 	fun helperConf() = engine.refusedLogSpec?.toAskConf(app.packageName)?.copy(rootUse = rootUseOn)
 
-	/** Update checks while the app is open: the saved result first, then a refresh every half hour. */
-	suspend fun refreshUpdatesWhileOpen() {
+	/** Starts reading Home now, so fresh values are on their way before the first screen is drawn. */
+	fun warmUp() {
+		StartupTrace.mark("warm-up")
+		home.refresh()
+	}
+
+	/** Waits for Home's own reads (at most [HOME_WAIT_MILLIS]), so other start-up work does not queue ahead of them on the root shell. */
+	suspend fun awaitHomeData() {
+		withTimeoutOrNull(HOME_WAIT_MILLIS) { homeDataIn.await() }
+	}
+
+	/**
+	 * Everything that can wait until Home has its data: the saved update lists, the helper's settings, the orphan
+	 * sweep (each touches the root shell), then the update checks (network), every half hour while the app is open.
+	 */
+	suspend fun runDeferredStartup() {
+		awaitHomeData()
+		StartupTrace.mark("deferred start-up work begins")
 		feed.loadSaved()
+		feedLoaded.complete(Unit)
+		syncHelper()
+		orphanSweeper.sweep("app start")
+		refreshUpdatesWhileOpen()
+	}
+
+	/** Update checks while the app is open: a refresh now, then every half hour. */
+	private suspend fun refreshUpdatesWhileOpen() {
 		while (true) {
 			feed.refresh()
 			hideUpdates.refresh()
 			delay(REFRESH_MILLIS)
 		}
+	}
+
+	/** A newer release of the engine than the installed one, from the release list (cached by HTTP; short wait). */
+	private suspend fun latestEngineRelease(): LatestRelease? {
+		val entry = registry.entry(engine.id) ?: return null
+		val latest = withTimeoutOrNull(8_000) { releases.feed(entry).latest } ?: return null
+		return LatestRelease(latest.version, latest.asset.url)
 	}
 
 	private fun randomToken(): String {
@@ -385,5 +461,6 @@ class AppGraph(private val app: Application, val demo: Boolean = false) : AskHos
 
 	private companion object {
 		const val REFRESH_MILLIS = 30 * 60 * 1000L
+		const val HOME_WAIT_MILLIS = 6_000L
 	}
 }

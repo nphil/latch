@@ -1,9 +1,12 @@
 package net.nateshome.rootmanager.core.engine
 
+import kotlinx.serialization.Serializable
+
 /**
  * What a policy table grants at one moment. A row whose expiry has passed grants nothing, so it is
  * counted as [expired], never as allowed, restricted or denied.
  */
+@Serializable
 data class GrantCounts(val allowed: Int, val restricted: Int, val denied: Int, val expired: Int) {
     /** Apps that can use root right now (full or restricted). */
     val active: Int get() = allowed + restricted

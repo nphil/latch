@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -51,6 +52,7 @@ import net.nateshome.rootmanager.ui.components.contentWidth
 import net.nateshome.rootmanager.ui.components.NavRow
 import net.nateshome.rootmanager.ui.components.SectionCard
 import net.nateshome.rootmanager.ui.components.Space
+import net.nateshome.rootmanager.ui.components.StaleBanner
 import net.nateshome.rootmanager.ui.components.StatusKind
 import net.nateshome.rootmanager.ui.components.StatusPill
 import net.nateshome.rootmanager.ui.icons.AppIcons
@@ -104,7 +106,7 @@ fun RootScreen(
 	confirm: GrantConfirm? = null
 ) {
 	confirm?.let { GrantConfirmDialog(it, actions.onConfirmAllow, actions.onCancelAllow) }
-	LoadableContent(state, modifier, onRetry = actions.onRefresh) { data, _ ->
+	LoadableContent(state, modifier, onRetry = actions.onRefresh) { data, staleAge ->
 		val scope = rememberCoroutineScope()
 		val navigator = rememberListDetailPaneScaffoldNavigator<Int>(
 			initialDestinationHistory = listOfNotNull(
@@ -113,9 +115,12 @@ fun RootScreen(
 			)
 		)
 		val selected = navigator.currentDestination?.takeIf { it.pane == ListDetailPaneScaffoldRole.Detail }?.contentKey
+		Column(Modifier.fillMaxSize()) {
+		// A list that could not be read again stays, with its age above it.
+		if (staleAge != null) StaleBanner(staleAge, Modifier.padding(horizontal = Space.S4, vertical = Space.S3))
 		ResizableListDetailScaffold(
 			navigator = navigator,
-			modifier = modifier,
+			modifier = modifier.weight(1f),
 			listPane = {
 				AnimatedPane {
 					RootList(data, selected, actions) { uid -> scope.launch { navigator.navigateTo(ListDetailPaneScaffoldRole.Detail, uid) } }
@@ -138,6 +143,7 @@ fun RootScreen(
 				}
 			}
 		)
+		}
 	}
 }
 

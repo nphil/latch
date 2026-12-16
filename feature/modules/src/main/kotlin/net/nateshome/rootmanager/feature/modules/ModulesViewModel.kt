@@ -17,6 +17,7 @@ import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.serialization.Serializable
 import kotlinx.coroutines.withContext
 import net.nateshome.rootmanager.core.OpError
 import net.nateshome.rootmanager.core.Outcome
@@ -34,6 +35,18 @@ import net.nateshome.rootmanager.core.xposed.XModule
 import net.nateshome.rootmanager.core.xposed.XposedFramework
 import net.nateshome.rootmanager.ui.components.Loadable
 import java.io.File
+
+/**
+ * The module lists as last read, kept by the app so the tab opens on them (no loading screen) and refreshes in place.
+ * [at] is when they were read (epoch milliseconds).
+ */
+@Serializable
+data class ModulesSnapshot(
+	val rootModules: List<Module>,
+	val xModules: List<XModule>,
+	val scopeCounts: Map<String, Int> = emptyMap(),
+	val at: Long,
+)
 
 /**
  * The combined module list, the install queue and the console. Everything runs on [scope]
@@ -54,6 +67,10 @@ class ModulesViewModel(
 	private val appLabel: (String) -> String? = { null },
 	private val io: CoroutineDispatcher = Dispatchers.IO,
 	private val now: () -> Long = System::currentTimeMillis,
+	/** The lists as last read, shown at once until the first fresh read replaces them. */
+	initial: ModulesSnapshot? = null,
+	/** Called with every successful read, for the app to keep. */
+	private val onSnapshot: (ModulesSnapshot) -> Unit = {},
 ) : ViewModel(scope) {
 	private val _state = MutableStateFlow<Loadable<ModulesState>>(Loadable.Loading)
 	val state: StateFlow<Loadable<ModulesState>> = _state.asStateFlow()
@@ -69,6 +86,9 @@ class ModulesViewModel(
 	private var changedThisSession = false
 	private var message: String? = null
 	private var loaded = false
+	/** When the lists on screen were read; the age shown if the next read fails. */
+	private var readAt = 0L
+	private var staleSince: Long? = null
 	private var sort = ModuleSort.GROUPED
 	private var reverse = false
 	private var pinUpdates = false
@@ -95,6 +115,14 @@ class ModulesViewModel(
 	private var pumping = false
 
 	init {
+		if (initial != null) {
+			rootModules = initial.rootModules
+			xModules = initial.xModules
+			scopeCounts = initial.scopeCounts
+			readAt = initial.at
+			loaded = true
+			publish()
+		}
 		scope.launch { updates.collect { updateMap = it; publish() } }
 		refresh()
 	}
@@ -174,23 +202,30 @@ class ModulesViewModel(
 		val errors = ArrayList<OpError>()
 		val root = engine.modules()
 		val x = framework?.modules()
+		// A part that could not be read keeps its last value (and the screen says it is old); only an answer replaces it.
 		if (root is Outcome.Ok) rootModules = root.value else if (root is Outcome.Err) {
-			rootModules = emptyList()
-			if (root.error !is OpError.Unsupported) errors += root.error
+			if (root.error is OpError.Unsupported) rootModules = emptyList() else errors += root.error
 		}
-		if (x is Outcome.Ok) xModules = x.value else {
-			xModules = emptyList()
-			if (x is Outcome.Err && x.error !is OpError.Unsupported) errors += x.error
+		if (x is Outcome.Ok) xModules = x.value else if (x is Outcome.Err) {
+			if (x.error is OpError.Unsupported) xModules = emptyList() else errors += x.error
 		}
-		scopeCounts = if (framework != null && FrameworkCapability.SCOPE in framework.capabilities) {
-			xModules.mapNotNull { m -> framework.scope(m.packageName).getOrNull()?.let { m.packageName to it.size } }.toMap()
-		} else emptyMap()
-		val previous = _state.value
-		if (rootModules.isEmpty() && xModules.isEmpty() && errors.isNotEmpty() && previous !is Loadable.Ready) {
+		if (errors.isEmpty()) {
+			scopeCounts = if (framework != null && FrameworkCapability.SCOPE in framework.capabilities) {
+				xModules.mapNotNull { m -> framework.scope(m.packageName).getOrNull()?.let { m.packageName to it.size } }.toMap()
+			} else emptyMap()
+		}
+		if (errors.isNotEmpty() && !loaded && rootModules.isEmpty() && xModules.isEmpty()) {
 			_state.value = Loadable.Error(errors.first().message)
 			return
 		}
-		if (errors.isNotEmpty()) message = errors.first().message
+		if (errors.isNotEmpty()) {
+			message = errors.first().message
+			staleSince = readAt
+		} else {
+			staleSince = null
+			readAt = now()
+			onSnapshot(ModulesSnapshot(rootModules, xModules, scopeCounts, readAt))
+		}
 		loaded = true
 		publish()
 	}
@@ -213,6 +248,7 @@ class ModulesViewModel(
 				sort = sort, reverse = reverse, pinUpdates = pinUpdates, pinEnabled = pinEnabled,
 				selection = selection.filterTo(HashSet()) { k -> items.any { it.key == k } },
 			),
+			staleAge = staleSince?.let { ageWords(now() - it) },
 		)
 	}
 
@@ -470,14 +506,26 @@ class ModulesViewModel(
 			updates: Flow<Map<String, Update>> = emptyFlow(),
 			fetcher: ZipFetcher? = null,
 			appLabel: (String) -> String? = { null },
+			initial: ModulesSnapshot? = null,
+			onSnapshot: (ModulesSnapshot) -> Unit = {},
 		): ViewModelProvider.Factory = viewModelFactory {
 			initializer {
 				ModulesViewModel(
 					engine, framework, audit, cacheDir,
 					CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
-					callbacks, updates, fetcher, appLabel,
+					callbacks, updates, fetcher, appLabel, initial = initial, onSnapshot = onSnapshot,
 				)
 			}
 		}
+	}
+}
+
+private fun ageWords(millis: Long): String {
+	val minutes = millis.coerceAtLeast(0) / 60_000
+	return when {
+		minutes < 1 -> "just now"
+		minutes < 60 -> "$minutes min ago"
+		minutes < 60 * 24 -> "${minutes / 60} h ago"
+		else -> "${minutes / (60 * 24)} d ago"
 	}
 }

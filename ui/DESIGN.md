@@ -33,6 +33,15 @@ Chosen 2026-12-14 (calm Lucent with Expressive's colour kept subtle, plus tinted
 - **List pane divider (`ResizableListDetailScaffold`, replaces `NavigableListDetailPaneScaffold` in every list-detail screen).** Drag continuously between 320 dp and 60% of the width; default 40% (at least 420 dp) so titles fit. One share for all screens, remembered through `LocalPaneSizeStore` (the app backs it with `AppSettings.listPaneFraction`; null = default). Double-tap or Home resets; arrows step 2% (Ctrl 10%); screen readers get "Resize list" as an adjustable value. The handle is a 4x40 dp bar in `outlineVariant` centred in a 24 dp strip; pressed or dragged it turns `primary`, grows to 115% and gets a soft primary halo (the one glow in the look; a radial fade drawn behind the bar, not a `shadow`), hover or focus show a lighter version (colour `effects()`, size `spatial()`).
 - Home shows two slim engine pills (each opens Engines), one "Needs attention" card, then count tiles.
 
+## Last known content, refreshed in place
+Screens open on their last known content; refresh in place. A top-level tab (Home, Root, Modules) is never a "Loading" page after the first run: it draws the values it saved from its last successful read in the first frame, then replaces them as fresh reads arrive.
+- **The only sign of a running refresh is a 2 dp progress line on the bottom edge of the header.** It is drawn over the header, so nothing moves when it appears or goes. No spinner, no dimming, no "Refreshing" text.
+- **Fresh values cross-fade in** (`Crossfade`, same slot, same size). A value that did not change does not move.
+- **Very first run (nothing saved): the real layout with `SkeletonBar` placeholders** where values go, sized like the text they stand in for, still (no shimmer). Never a spinner page. Each part leaves its placeholder as soon as it has been read.
+- **Honest states stay.** If the fresh read fails, the saved values stay with `StaleBanner` ("5 min ago"), never shown as current. Only with nothing saved does a failure become `ErrorState` (or "Unavailable" for a single tile).
+- Saved content lives in small JSON files in the app's files folder (`home-snapshot.json`, `root-snapshot.json`, `modules-snapshot.json`); a file that cannot be read, or is from another engine, is ignored.
+- Start-up order: Home's root-shell reads start from the activity's first line; update feeds, helper sync, orphan sweep and the other shell work wait until Home's reads are done (at most 6 s). Timings: debug builds, or a release with the file `files/startup-trace`, log `+<ms since process start> <event>` under the logcat tag `startup-trace`.
+
 ## Motion
 One system, `Motion` (M3 motion, emphasized easing, 250 ms; Compose follows the system animator scale, so 0 = none). Top-level switch (bar or rail) = `fadeThrough`; opening a deeper place = `sharedAxisX` forward; Back = the same slide reversed, driven by the predictive back gesture.
 Never hard-cut between screens: wrap any page switch in `AnimatedContent` with `Motion.drill` (depth decides direction), and keep scroll and selection with `rememberSaveable` or `SaveableStateProvider`.

@@ -8,6 +8,7 @@ import androidx.compose.animation.core.SeekableTransitionState
 import androidx.compose.animation.core.rememberTransition
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
@@ -191,7 +192,12 @@ private fun ModulesHub(graph: AppGraph, route: Route, modifier: Modifier) {
 @Composable
 private fun HomePage(graph: AppGraph, modifier: Modifier) {
 	val vm: HomeViewModel = viewModel(factory = HomeViewModel.factory(graph))
-	val state by vm.state.collectAsState()
+	val ui by vm.ui.collectAsState()
+	// The first drawn frame that carries Home's content: saved values, or placeholders on the very first run.
+	LaunchedEffect(Unit) {
+		withFrameNanos { }
+		StartupTrace.mark("home first frame (${if (ui.progress.pending.isEmpty()) "values" else "placeholders"})")
+	}
 	val message by vm.message.collectAsState()
 	LifecycleResumeEffect(vm) {
 		vm.refresh()
@@ -199,7 +205,7 @@ private fun HomePage(graph: AppGraph, modifier: Modifier) {
 	}
 	val nav = graph.navigator
 	HomeScreen(
-		state, modifier,
+		ui.state, modifier,
 		actions = HomeActions(
 			onOpenEngines = { nav.open(Dest.ENGINES) },
 			onOpenModules = { nav.selectTab(Dest.MODULES) },
@@ -211,7 +217,8 @@ private fun HomePage(graph: AppGraph, modifier: Modifier) {
 			onRemoveManagerHook = vm::removeManagerHook
 		),
 		message = message,
-		onDismissMessage = vm::dismissMessage
+		onDismissMessage = vm::dismissMessage,
+		progress = ui.progress
 	)
 }
 

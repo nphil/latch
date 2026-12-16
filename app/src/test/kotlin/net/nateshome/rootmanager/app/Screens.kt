@@ -50,6 +50,21 @@ abstract class AppScreens(device: String) : ScreenshotTest(device) {
 	@Test fun home_light() = home(false)
 	@Test fun home_dark() = home(true)
 
+	/** The very first run: the real layout, with placeholders where nothing has been read yet. */
+	@Test fun homeFirstRun_light() = shoot("states", "home-first-run", false) {
+		InShell(Destinations.HOME) {
+			HomeScreen(
+				Loadable.Ready(Fixtures.home().copy(attention = emptyList())),
+				progress = net.nateshome.rootmanager.app.home.HomeProgress(refreshing = true, pending = net.nateshome.rootmanager.app.home.HomeSection.entries.toSet())
+			)
+		}
+	}
+
+	/** Saved values on screen while a fresh read runs: only the thin line under the header says so. */
+	@Test fun homeRefreshing_dark() = shoot("states", "home-refreshing", true) {
+		InShell(Destinations.HOME) { HomeScreen(Loadable.Ready(Fixtures.home(), staleAge = null), progress = net.nateshome.rootmanager.app.home.HomeProgress(refreshing = true)) }
+	}
+
 	@Test fun homeError_dark() = shoot("states", "home-error", true) {
 		InShell(Destinations.HOME) { HomeScreen(Loadable.Error("Could not reach the root service.")) }
 	}

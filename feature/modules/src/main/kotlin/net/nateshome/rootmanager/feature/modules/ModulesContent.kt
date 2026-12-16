@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -84,6 +85,7 @@ import net.nateshome.rootmanager.ui.components.ScreenHeader
 import net.nateshome.rootmanager.ui.components.ToggleRow
 import net.nateshome.rootmanager.ui.components.SectionCard
 import net.nateshome.rootmanager.ui.components.Space
+import net.nateshome.rootmanager.ui.components.StaleBanner
 import net.nateshome.rootmanager.ui.components.StatusKind
 import net.nateshome.rootmanager.ui.components.StatusPill
 import net.nateshome.rootmanager.ui.components.shortVersion
@@ -151,7 +153,7 @@ fun ModulesContent(
 	initialSelectedKey: String? = null,
 ) {
 	Box(modifier) {
-		LoadableContent(state, Modifier, onRetry = actions.onRefresh) { data, _ ->
+		LoadableContent(state, Modifier, onRetry = actions.onRefresh) { data, staleAge ->
 			val scope = rememberCoroutineScope()
 			val navigator = rememberListDetailPaneScaffoldNavigator<String>(
 				initialDestinationHistory = listOfNotNull(
@@ -163,8 +165,12 @@ fun ModulesContent(
 			BackHandler(enabled = data.selecting, onBack = actions.onClearSelection)
 			DisposableEffect(Unit) { onDispose { actions.onClearSelection() } }
 			val selectedKey = navigator.currentDestination?.takeIf { it.pane == ListDetailPaneScaffoldRole.Detail }?.contentKey
+			Column(Modifier.fillMaxSize()) {
+			// A list that could not be read again stays, with its age above it.
+			if (staleAge != null) StaleBanner(staleAge, Modifier.padding(horizontal = Space.S4, vertical = Space.S3))
 			ResizableListDetailScaffold(
 				navigator = navigator,
+				modifier = Modifier.weight(1f),
 				listPane = {
 					AnimatedPane {
 						ModuleList(data, console, selectedKey, actions) { key ->
@@ -187,6 +193,7 @@ fun ModulesContent(
 					}
 				},
 			)
+			}
 		}
 		if (console.open && console.jobs.isNotEmpty()) {
 			val pending = (state as? Loadable.Ready)?.value?.rebootPending == true
