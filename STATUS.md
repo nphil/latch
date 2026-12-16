@@ -1,6 +1,6 @@
 # Latch status
 
-Updated 2026-12-15 20:20 EST. Resume point: **Phase 5 trial**. v0.1.6 released (versionCode 40): one home per destination (`docs/ia-plan.md`), Modules hub, Show labels, resizable remembered list pane, Hide root live HMA state + queued toggles, root shell subshell wrapper. Device checks before release: e2e update 37/37 on the new layout, all main screens, alignment. Open: Home took over 3.5 s to leave "Loading" on one cold open (not investigated); Hide root effectiveness against real detector apps not tested; backlog WebUI X extras + VX-26.
+Updated 2026-12-15 23:10 EST. Resume point: **Phase 5 trial**. v0.1.7 released (versionCode 44): Home, Root and Modules open on a saved snapshot and refresh in place (device: values at +0.1 s, fresh at +0.8 s; was 3-5 s). Open: Hide root not tested against real detector apps; backlog WebUI X extras + VX-26. Rule learned: never run CPU-hog stress loops on the shared server (cap 4 loops, nice 19, 2 min).
 
 ## Done
 - G1 granted; Phase 0 (refs, scaffold, fixtures, parity maps).
