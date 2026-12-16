@@ -76,11 +76,15 @@ class HomeRepositoryTest {
 		return HomeSnapshotStore(f)
 	}
 
+	/** Like the app at start-up: the update lists are not loaded yet, so the saved count stands until [updatesReady] completes. */
+	private val updatesReady = CompletableDeferred<Unit>()
+	private var liveUpdates = kotlinx.coroutines.flow.flowOf(0)
+
 	private fun repo(engine: RootEngine = Engine(), framework: XposedFramework = Framework(), cached: HomeSnapshot? = null) =
 		HomeRepository(
 			engine, framework, shell,
 			checks = { emptyList() }, managerHooks = { emptyList() }, latestRelease = { null },
-			pendingVersion = { null }, moduleUpdates = kotlinx.coroutines.flow.flowOf(0), moduleUpdatesReady = CompletableDeferred(Unit),
+			pendingVersion = { null }, moduleUpdates = liveUpdates, moduleUpdatesReady = updatesReady,
 			appVersion = "1.0", store = store(cached), scope = scope, clockMillis = { now }, onVisibleData = { visible.complete(Unit) }
 		)
 
@@ -129,6 +133,13 @@ class HomeRepositoryTest {
 		assertEquals(2, ui.data().modules.size)
 		assertEquals(GrantCounts(3, 1, 2, 0), ui.data().grantCounts)
 		assertEquals(1, ui.data().moduleUpdateCount)
+	}
+
+	@Test fun theSavedUpdateCountStandsUntilTheListsAreLoadedThenTheLiveOneReplacesIt() = wait {
+		val r = repo(cached = oldSnapshot())
+		assertEquals(1, r.ui.value.data().moduleUpdateCount)
+		updatesReady.complete(Unit)
+		assertEquals(0, r.ui.first { it.data().moduleUpdateCount == 0 }.data().moduleUpdateCount)
 	}
 
 	@Test fun aSnapshotOfAnotherEngineIsNotShown() {
