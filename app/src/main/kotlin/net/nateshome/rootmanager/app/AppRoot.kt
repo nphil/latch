@@ -62,7 +62,8 @@ import net.nateshome.rootmanager.ui.components.ScreenHeader
 import net.nateshome.rootmanager.ui.components.SectionTab
 import net.nateshome.rootmanager.ui.components.SectionTabs
 import net.nateshome.rootmanager.ui.components.Space
-import net.nateshome.rootmanager.ui.components.contentWidth
+import androidx.compose.foundation.layout.widthIn
+import net.nateshome.rootmanager.ui.components.Tokens
 import net.nateshome.rootmanager.ui.icons.AppIcons
 import net.nateshome.rootmanager.feature.xposed.XposedDestinations
 import net.nateshome.rootmanager.ui.screens.AskPhase
@@ -159,7 +160,8 @@ private fun ModulesHub(graph: AppGraph, route: Route, modifier: Modifier) {
 	val updates by graph.feed.updates.collectAsState()
 	val install = ModulesDestinations.rememberInstallFromFile(graph.modules)
 	Column(modifier) {
-		Column(Modifier.contentWidth().padding(horizontal = Space.S4), verticalArrangement = Arrangement.spacedBy(Space.S3)) {
+		// Full width with the list's own S4 inset, so the title starts where the list does and the actions end at the screen's end.
+		Column(Modifier.fillMaxWidth().padding(horizontal = Space.S4), verticalArrangement = Arrangement.spacedBy(Space.S3)) {
 			ScreenHeader("Modules", actions = {
 				when (segment) {
 					ModulesSegment.INSTALLED -> if (install != null) HeaderAction(AppIcons.AddApp, "Install", install)
@@ -172,7 +174,8 @@ private fun ModulesHub(graph: AppGraph, route: Route, modifier: Modifier) {
 			})
 			SectionTabs(
 				ModulesSegment.entries.map { SectionTab(it.id, it.label, if (it == ModulesSegment.UPDATES && updates.isNotEmpty()) updates.size.toString() else null) },
-				selected, { selected = it }
+				selected, { selected = it },
+				Modifier.widthIn(max = Tokens.ContentMaxWidth)
 			)
 		}
 		AnimatedContent(segment, Modifier.weight(1f).fillMaxWidth(), transitionSpec = { Motion.fadeThrough() }, label = "modules-segment") { seg ->
