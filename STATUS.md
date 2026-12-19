@@ -1,8 +1,8 @@
 # Latch status
 
-Updated 2026-12-15 23:10 EST. Resume point: **Phase 5 trial**. v0.1.7 released (versionCode 44): Home, Root and Modules open on a saved snapshot and refresh in place (device: values at +0.1 s, fresh at +0.8 s; was 3-5 s). Open: Hide root not tested against real detector apps; backlog WebUI X extras + VX-26. Rule learned: never run CPU-hog stress loops on the shared server (cap 4 loops, nice 19, 2 min).
+Updated 2026-12-16 EST. Resume point: **Phase 5 trial**; v0.1.8 released (versionCode 47, Hardware bridge, Nitin's G3 OK; signer SHA-256 96ba35fb...600d, APK SHA-256 2f007e22...56c5); waiting for Nitin's tablet steps (install, helper 1.5, Turn on, one reboot, MediaTek display test). Before it, v0.1.7 (versionCode 44): Home, Root and Modules open on a saved snapshot and refresh in place (device: values at +0.1 s, fresh at +0.8 s; was 3-5 s). Open: Hide root not tested against real detector apps; backlog WebUI X extras + VX-26. Rule learned: never run CPU-hog stress loops on the shared server (cap 4 loops, nice 19, 2 min).
 
-## Hardware bridge (2026-12-16, unreleased, uncommitted-to-release; nothing run on hardware)
+## Hardware bridge (v0.1.8, released 2026-12-16; nothing run on hardware yet)
 - Built: `feature/bridge` (screen, view model, hook policy, libxposed 101 module `BridgeModule` in system_server only), helper 1.5 (`bridge.sh` started by `service.sh`), one Root tab row (its own card under the Hide root card; the Hide root card is unchanged). Details, file protocol and open risks in `docs/hardware-bridge.md`.
 - Tested: unit tests (model, events, view model, hook policy, `BridgeScriptTest` fake sysfs) and Roborazzi snapshots in `feature/bridge/src/test/snapshots/bridge/`. NOT tested: any hook on a real system_server, the helper on the tablet, any USB device.
 - Resume: Nitin installs the build, updates the helper to 1.5 in Setup, taps "Turn on" on the Hardware bridge screen (module + System framework scope), reboots once, plugs in the MediaTek display, then reads "Recently plugged in". Fix hook signatures from `logcat -s Vector` if a hook reports a miss.
