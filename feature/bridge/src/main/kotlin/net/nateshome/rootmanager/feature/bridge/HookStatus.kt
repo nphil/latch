@@ -66,6 +66,7 @@ object HookIds {
 	const val FREEZER = "freezer"
 	const val GREEZE = "greeze"
 	const val KILL = "kill"
+	const val ATTACH = "attach"
 
 	/** Without these two a browser cannot use a flashing device, so the bridge is not "ready". */
 	val CORE = listOf(PERMISSION, SERIAL)
@@ -77,6 +78,7 @@ object HookIds {
 		FREEZER -> "Keep awake (Android)"
 		GREEZE -> "Keep awake (Xiaomi)"
 		KILL -> "Keep from being closed"
+		ATTACH -> "Free the port before Chrome sees it"
 		else -> id
 	}
 }

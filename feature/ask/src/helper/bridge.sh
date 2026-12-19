@@ -14,9 +14,20 @@
 #            is on. Patterns: vvvv:pppp, vvvv:*, class:cc/ss/pp. No config: nothing is listed.
 #   active   written here: one `vid:pid` line per listed device plugged in now; empty when none.
 #   events   appended here and by the hooks: time|event|vid:pid|classes|product|kind|actions
+#   listening      written here while the kernel event listener runs: the hook may wait for `ready-*`.
+#   ready-BBB-DDD  written here for a listed device (bus BBB, device number DDD) once all its interfaces have
+#            been probed and the serial drivers are off them. The system_server hook holds the device back from
+#            apps until this file exists (at most a moment), so a browser never sees it while cdc_acm holds it.
 # Own state, under $STATE: `saved` (what keep-alive changed, so it can be undone, also after a crash).
 #
-# Test overrides: BR_SYS BR_DIR BR_STATE BR_PROC BR_PARENT BR_IDLE BR_FAST BR_TICKS BR_CMD BR_SETTINGS BR_AM.
+# Speed: a driver binds a fraction of a second after the device appears and a browser claims the device a few
+# milliseconds after Android announces it, so polling cannot win. The kernel's own events do: `uevent` runs this
+# script (`bridge.sh uevent`) for every kernel event, and a bind of a serial driver to a listed device is undone
+# right there. The loop below stays for everything that is not urgent (attach log, power, keep-alive) and as a
+# second chance for the drivers.
+#
+# Test overrides: BR_SYS BR_DIR BR_STATE BR_PROC BR_PARENT BR_IDLE BR_FAST BR_TICKS BR_CMD BR_SETTINGS BR_AM
+# BR_UEVENT (the listener command; empty: none).
 
 SYS=${BR_SYS:-/sys}
 DIR=${BR_DIR:-/data/system/hwbridge}
@@ -36,13 +47,18 @@ ACTIVE=$DIR/active
 EVENTS=$DIR/events
 SAVED=$STATE/saved
 # Kernel drivers that may be taken off an interface of a listed device. Nothing else is ever unbound.
-UNBIND="cdc_acm ftdi_sio usbserial_generic cp210x ch341 pl2303"
+UNBIND="cdc_acm ftdi_sio usbserial_generic cp210x ch341 pl2303 option qcserial usb_serial_simple"
+LISTENING=$DIR/listening
 AWAKE_MS=1800000
 # How long the loop stays quick after something changed: a driver binds a moment after the device appears.
 FAST_SECONDS=4
 
 SEEN=
+# Interfaces freed and not yet seen without a driver: one "Freed" event per bind, a rebind is freed again.
 FREED=
+# Interfaces of listed devices held by a driver that is not ours to take, already logged.
+HELD=
+IN_UEVENT=
 ACTIVE_NOW=
 FAST_UNTIL=0
 KIND=
@@ -115,21 +131,121 @@ browsers() {
 }
 
 # free_interfaces DEVDIR NAME ID KIND: takes allowlisted kernel drivers off the device's interfaces.
+# CDC control interfaces (class 02) go first: cdc_acm holds the data interface through the control one, so
+# freeing interface 0 releases both.
 free_interfaces() {
 	for _i in "$1/$2":*; do
-		[ -L "$_i/driver" ] || continue
-		_t=$(readlink "$_i/driver")
-		_drv=${_t##*/}
-		case " $UNBIND " in
-			*" $_drv "*)
-				case " $FREED " in *" ${_i##*/} "*) continue ;; esac
-				if [ -w "$DRIVERS/$_drv/unbind" ] && printf '%s' "${_i##*/}" > "$DRIVERS/$_drv/unbind" 2> /dev/null; then
-					FREED="$FREED ${_i##*/}"
-					event hook "$3" "" "" "$4" "unbind:$_drv"
-				fi
-				;;
-		esac
+		[ -d "$_i" ] || continue
+		_c=
+		read -r _c < "$_i/bInterfaceClass" 2> /dev/null
+		[ "$_c" = 02 ] && free_one "$_i" "$3" "$4"
 	done
+	for _i in "$1/$2":*; do
+		[ -d "$_i" ] || continue
+		_c=
+		read -r _c < "$_i/bInterfaceClass" 2> /dev/null
+		[ "$_c" = 02 ] || free_one "$_i" "$3" "$4"
+	done
+}
+
+# free_one IFDIR ID KIND: one interface. Logs the driver it took off (`unbind:<driver>@<interface>`), why it
+# could not (`unbind-failed:<driver>@<interface>:<error>`) or, once, which other driver holds it (`driver:`).
+free_one() {
+	_if=${1##*/}
+	_num=${_if##*.}
+	if [ ! -L "$1/driver" ]; then
+		case " $FREED " in *" $_if "*) FREED=$(printf ' %s ' $FREED | sed "s| $_if | |") ;; esac
+		return 0
+	fi
+	_t=$(readlink "$1/driver")
+	_drv=${_t##*/}
+	case " $UNBIND " in
+		*" $_drv "*) ;;
+		*)
+			# usbfs is the browser itself.
+			[ "$_drv" = usbfs ] && return 0
+			[ -n "$IN_UEVENT" ] && return 0
+			case " $HELD " in *" $_if=$_drv "*) return 0 ;; esac
+			HELD="$HELD $_if=$_drv"
+			event hook "$2" "" "" "$3" "driver:$_drv@$_num"
+			return 0
+			;;
+	esac
+	case " $FREED " in *" $_if "*) return 0 ;; esac
+	if _err=$({ printf '%s' "$_if" > "$DRIVERS/$_drv/unbind"; } 2>&1); then
+		FREED="$FREED $_if"
+		event hook "$2" "" "" "$3" "unbind:$_drv@$_num"
+	else
+		_err=$(printf '%s' "${_err##*: }" | tr -d '|,\r\n')
+		event hook "$2" "" "" "$3" "unbind-failed:$_drv@$_num:${_err:-error}"
+	fi
+}
+
+# ready_mark DEVDIR BUSNUM DEVNUM: tells the system_server hook that a listed device may be shown to apps.
+ready_mark() {
+	[ -n "$2" ] && [ -n "$3" ] || return 0
+	# sysfs says `1`, the kernel event `001`: the same name either way, without leading zeros read as octal.
+	_b=${2#"${2%%[!0]*}"}
+	_dn=${3#"${3%%[!0]*}"}
+	_f=$DIR/$(printf 'ready-%03d-%03d' "${_b:-0}" "${_dn:-0}")
+	[ -f "$_f" ] && return 0
+	: > "$_f" 2> /dev/null
+	chmod 644 "$_f" 2> /dev/null
+}
+
+# listed DEVDIR NAME: sets ID, CLASSES and KIND for a device; true when the config lists it.
+listed() {
+	_v= _p=
+	read -r _v < "$1/idVendor" 2> /dev/null
+	read -r _p < "$1/idProduct" 2> /dev/null
+	[ -n "$_v" ] && [ -n "$_p" ] || return 1
+	ID=$_v:$_p
+	classes_of "$1" "$2"
+	match "$ID"
+	[ -n "$KIND" ]
+}
+
+# on_uevent: one kernel event (environment from `uevent`). Acts only on USB binds of listed devices.
+on_uevent() {
+	IN_UEVENT=1
+	[ "$SUBSYSTEM" = usb ] || return 0
+	case $ACTION:$DEVTYPE in
+		bind:usb_interface)
+			case " $UNBIND " in *" $DRIVER "*) ;; *) return 0 ;; esac
+			_d=$SYS${DEVPATH%/*}
+			listed "$_d" "${_d##*/}" || return 0
+			free_interfaces "$_d" "${_d##*/}" "$ID" "$KIND"
+			;;
+		bind:usb_device)
+			# Sent after every interface of the device was probed: the last moment a serial driver can appear.
+			_d=$SYS$DEVPATH
+			listed "$_d" "${_d##*/}" || return 0
+			free_interfaces "$_d" "${_d##*/}" "$ID" "$KIND"
+			ready_mark "$_d" "$BUSNUM" "$DEVNUM"
+			;;
+		remove:usb_device)
+			[ -n "$BUSNUM" ] && [ -n "$DEVNUM" ] && rm -f "$DIR/ready-$BUSNUM-$DEVNUM"
+			;;
+	esac
+	return 0
+}
+
+UEV_PID=
+
+# listen: starts the kernel event listener (again, if it died).
+listen() {
+	[ -n "$UEVENT" ] || return 0
+	if [ -n "$UEV_PID" ] && [ -d "$PROC/$UEV_PID" ]; then return 0; fi
+	$UEVENT sh "$0" uevent < /dev/null > /dev/null 2>&1 &
+	UEV_PID=$!
+	printf '%s\n' "$UEV_PID" > "$LISTENING" 2> /dev/null
+	chmod 644 "$LISTENING" 2> /dev/null
+}
+
+unlisten() {
+	[ -n "$UEV_PID" ] && kill "$UEV_PID" 2> /dev/null
+	UEV_PID=
+	rm -f "$LISTENING" "$DIR"/ready-* 2> /dev/null
 }
 
 # no_autosuspend DEVDIR ID KIND
@@ -234,13 +350,17 @@ scan() {
 		[ -d "$_d" ] || continue
 		_n=${_d##*/}
 		case $_n in usb* | *:*) continue ;; esac
-		_v= _p= _k=
+		_v= _p= _k= _bus= _dev=
 		read -r _v < "$_d/idVendor" 2> /dev/null
 		read -r _p < "$_d/idProduct" 2> /dev/null
 		read -r _k < "$_d/bDeviceClass" 2> /dev/null
+		read -r _bus < "$_d/busnum" 2> /dev/null
+		read -r _dev < "$_d/devnum" 2> /dev/null
 		[ -n "$_v" ] && [ -n "$_p" ] || continue
 		[ "$_k" = 09 ] && continue
+		# The device number changes on every plug-in, so a quick unplug and replug counts as a new device.
 		_id=$_v:$_p
+		_tok=$_n=$_id${_dev:+@$_dev}
 		classes_of "$_d" "$_n"
 		case " $SEEN " in
 			*" $_n="*)
@@ -259,9 +379,9 @@ scan() {
 				;;
 		esac
 		match "$_id"
-		_seen="$_seen $_n=$_id"
+		_seen="$_seen $_tok"
 		case " $SEEN " in
-			*" $_n="*) ;;
+			*" $_tok "*) ;;
 			*)
 				_name=
 				read -r _name < "$_d/product" 2> /dev/null
@@ -274,21 +394,28 @@ scan() {
 		if [ -n "$KIND" ]; then
 			_active="$_active $_n=$_id"
 			no_autosuspend "$_d" "$_id" "$KIND"
-			# New device or a recent change: drivers bind a moment after the device shows up.
-			if [ "$(now)" -le "$FAST_UNTIL" ]; then free_interfaces "$_d" "$_n" "$_id" "$KIND"; fi
+			# Every pass, not only after a change: a driver can bind again (a device reset, a second probe).
+			free_interfaces "$_d" "$_n" "$_id" "$KIND"
+			# Interfaces probed (the device has its driver): the hook may let apps see it.
+			[ -L "$_d/driver" ] && ready_mark "$_d" "$_bus" "$_dev"
 		fi
 	done
 	for _tok in $SEEN; do
 		case " $_seen " in
 			*" $_tok "*) ;;
 			*)
-				event detach "${_tok#*=}" "" "" "" ""
+				_gone=${_tok#*=}
+				event detach "${_gone%@*}" "" "" "" ""
 				FAST_UNTIL=$(($(now) + FAST_SECONDS))
 				;;
 		esac
 	done
 	SEEN=$_seen
-	[ -n "$SEEN" ] || FREED=
+	if [ -z "$SEEN" ]; then
+		FREED=
+		HELD=
+		rm -f "$DIR"/ready-* 2> /dev/null
+	fi
 	set_active "${_active# }"
 }
 
@@ -300,17 +427,34 @@ main() {
 	keepalive_off
 	: > "$ACTIVE" 2> /dev/null
 	chmod 644 "$ACTIVE" 2> /dev/null
+	rm -f "$DIR"/ready-* 2> /dev/null
+	trap 'unlisten; keepalive_off; : > "$ACTIVE"; exit 0' TERM INT HUP
 	_loops=0
 	while [ -d "$PROC/$PARENT" ]; do
+		listen
 		scan
 		_loops=$((_loops + 1))
 		if [ "$TICKS" -gt 0 ] && [ "$_loops" -ge "$TICKS" ]; then break; fi
 		if [ "$(now)" -le "$FAST_UNTIL" ]; then sleep "$FAST"; else sleep "$IDLE"; fi
 	done
+	unlisten
 	keepalive_off
 	: > "$ACTIVE" 2> /dev/null
 }
 
-if [ -z "${BR_LIB_ONLY:-}" ]; then
+# The listener: Magisk's busybox applet (the script runs in its shell), else the busybox binary itself.
+if [ -n "${BR_UEVENT+set}" ]; then
+	UEVENT=$BR_UEVENT
+elif command -v uevent > /dev/null 2>&1; then
+	UEVENT=uevent
+elif [ -x /data/adb/magisk/busybox ]; then
+	UEVENT="/data/adb/magisk/busybox uevent"
+else
+	UEVENT=
+fi
+
+if [ "${1:-}" = uevent ]; then
+	on_uevent
+elif [ -z "${BR_LIB_ONLY:-}" ]; then
 	main
 fi

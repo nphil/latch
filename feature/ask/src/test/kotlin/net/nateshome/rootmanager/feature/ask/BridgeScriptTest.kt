@@ -91,7 +91,7 @@ class BridgeScriptTest {
 		pb.environment().putAll(
 			mapOf(
 				"BR_SYS" to sys.path, "BR_DIR" to dir.path, "BR_STATE" to state.path, "BR_PROC" to proc.path, "BR_PARENT" to "4242",
-				"BR_IDLE" to "0.05", "BR_FAST" to "0.05", "BR_TICKS" to "$ticks",
+				"BR_IDLE" to "0.05", "BR_FAST" to "0.05", "BR_TICKS" to "$ticks", "BR_UEVENT" to "",
 				"BR_CMD" to File(fakes, "cmd").path, "BR_AM" to File(fakes, "am").path, "BR_SETTINGS" to File(fakes, "settings").path,
 				"CALLS" to calls.path, "SETTING_FILE" to File(tmp.root, "timeout").path, "FAKE_APPOP" to "RUN_IN_BACKGROUND: ignore; time=+1d"
 			) + extra
@@ -126,8 +126,8 @@ class BridgeScriptTest {
 		assertEquals("auto", File(sys, "bus/usb/devices/1-2/power/control").readText().trim())
 		val ev = events()
 		assertTrue(ev.any { it.contains("|attach|0e8d:2000|02/02/00,0a/00/00|MT65xx Preloader|mediatek|") })
-		assertEquals("each interface is freed once", 1, ev.count { it.endsWith("|unbind:cdc_acm") })
-		assertEquals(1, ev.count { it.endsWith("|unbind:ftdi_sio") })
+		assertEquals("each interface is freed once", 1, ev.count { it.endsWith("|unbind:cdc_acm@0") })
+		assertEquals(1, ev.count { it.endsWith("|unbind:ftdi_sio@1") })
 		assertTrue(ev.any { it.contains("|attach|046d:c31c|") && it.contains("|Keyboard||") })
 		assertFalse(ev.any { it.contains("|attach|05e3:0610|") })
 	}
@@ -199,7 +199,7 @@ class BridgeScriptTest {
 		pb.environment().putAll(
 			mapOf(
 				"BR_SYS" to sys.path, "BR_DIR" to dir.path, "BR_STATE" to state.path, "BR_PROC" to proc.path, "BR_PARENT" to "4242",
-				"BR_IDLE" to "0.05", "BR_FAST" to "0.05",
+				"BR_IDLE" to "0.05", "BR_FAST" to "0.05", "BR_UEVENT" to "",
 				"BR_CMD" to File(fakes, "cmd").path, "BR_AM" to File(fakes, "am").path, "BR_SETTINGS" to File(fakes, "settings").path,
 				"CALLS" to calls.path, "SETTING_FILE" to File(tmp.root, "timeout").path, "FAKE_APPOP" to "RUN_IN_BACKGROUND: allow"
 			)
@@ -215,6 +215,109 @@ class BridgeScriptTest {
 			File(proc, "4242").deleteRecursively()
 			assertTrue("ends with its parent", p.waitFor(30, TimeUnit.SECONDS))
 		}
+	}
+
+	/** Runs [body] with the script's functions loaded (BR_LIB_ONLY) against the fake sysfs. */
+	private fun lib(body: String, env: Map<String, String> = emptyMap()): String {
+		val pb = ProcessBuilder("/bin/sh", "-c", ". \"${script.path}\"\n$body").redirectErrorStream(true)
+		pb.environment().putAll(
+			mapOf("BR_SYS" to sys.path, "BR_DIR" to dir.path, "BR_STATE" to state.path, "BR_PROC" to proc.path, "BR_LIB_ONLY" to "1", "BR_UEVENT" to "") + env
+		)
+		val p = pb.start()
+		val out = p.inputStream.bufferedReader().readText()
+		assertTrue("script timed out", p.waitFor(60, TimeUnit.SECONDS))
+		assertEquals("script failed:\n$out", 0, p.exitValue())
+		return out
+	}
+
+	@Test fun the_cdc_control_interface_is_freed_before_the_data_interface() {
+		config("browsers=com.android.chrome", "mediatek=0e8d:2000")
+		// Data interface first in sysfs order, control second: the control one must still go first.
+		device("1-1", "0e8d", "2000", "MT65xx Preloader", Triple("0a", "00", "ftdi_sio"), Triple("02", "02", "cdc_acm"))
+		run(ticks = 1)
+		val tags = events().filter { it.contains("|unbind:") }.map { it.substringAfterLast('|') }
+		assertEquals(listOf("unbind:cdc_acm@1", "unbind:ftdi_sio@0"), tags)
+	}
+
+	@Test fun a_failed_unbind_is_logged_with_its_driver_and_error() {
+		config("browsers=com.android.chrome", "mediatek=0e8d:2000")
+		device("1-1", "0e8d", "2000", "MT65xx Preloader", modem)
+		// A folder where the kernel's write-only file would be: the write fails, as for any root.
+		File(sys, "bus/usb/drivers/cdc_acm/unbind").apply { delete(); mkdirs() }
+		run(ticks = 1)
+		val failed = events().map { it.substringAfterLast('|') }.single { it.startsWith("unbind-failed:") }
+		assertTrue(failed, failed.startsWith("unbind-failed:cdc_acm@0:") && failed.length > "unbind-failed:cdc_acm@0:".length)
+		assertFalse(failed.contains(','))
+	}
+
+	@Test fun a_driver_that_is_not_ours_is_named_once_and_left_alone() {
+		config("browsers=com.android.chrome", "mediatek=0e8d:2000")
+		device("1-1", "0e8d", "2000", "Odd", Triple("03", "00", "usbhid"))
+		run(ticks = 3)
+		assertEquals("", unbound("usbhid"))
+		assertEquals(1, events().count { it.endsWith("|driver:usbhid@0") })
+	}
+
+	@Test fun a_driver_that_binds_again_is_freed_again() {
+		config("browsers=com.android.chrome", "mediatek=0e8d:2000")
+		device("1-1", "0e8d", "2000", "MT65xx Preloader", modem)
+		val iface = File(sys, "bus/usb/devices/1-1/1-1:1.0")
+		val d = File(sys, "bus/usb/devices/1-1").path
+		lib(
+			"""
+			free_interfaces "$d" 1-1 0e8d:2000 mediatek
+			free_interfaces "$d" 1-1 0e8d:2000 mediatek
+			rm "${iface.path}/driver"
+			free_interfaces "$d" 1-1 0e8d:2000 mediatek
+			ln -s "${File(sys, "bus/usb/drivers/cdc_acm").path}" "${iface.path}/driver"
+			free_interfaces "$d" 1-1 0e8d:2000 mediatek
+			"""
+		)
+		assertEquals("freed on the first bind and again after the rebind", 2, events().count { it.endsWith("|unbind:cdc_acm@0") })
+	}
+
+	private fun uevent(vararg env: Pair<String, String>) {
+		val pb = ProcessBuilder("/bin/sh", script.path, "uevent").redirectErrorStream(true)
+		pb.environment().putAll(mapOf("BR_SYS" to sys.path, "BR_DIR" to dir.path, "BR_STATE" to state.path, "BR_UEVENT" to "", "SUBSYSTEM" to "usb") + env)
+		val p = pb.start()
+		val out = p.inputStream.bufferedReader().readText()
+		assertTrue(p.waitFor(30, TimeUnit.SECONDS))
+		assertEquals("uevent failed:\n$out", 0, p.exitValue())
+	}
+
+	@Test fun a_kernel_bind_event_frees_a_listed_device_at_once_and_marks_it_ready() {
+		config("browsers=com.android.chrome", "mediatek=0e8d:2000")
+		device("1-1", "0e8d", "2000", "MT65xx Preloader", modem, Triple("0a", "00", null))
+		uevent("ACTION" to "bind", "DEVTYPE" to "usb_interface", "DRIVER" to "cdc_acm", "DEVPATH" to "/bus/usb/devices/1-1/1-1:1.0")
+		assertEquals("1-1:1.0", unbound("cdc_acm"))
+		assertTrue(events().any { it.endsWith("|unbind:cdc_acm@0") })
+		assertFalse("not ready before all interfaces are probed", File(dir, "ready-001-005").exists())
+		uevent("ACTION" to "bind", "DEVTYPE" to "usb_device", "DEVPATH" to "/bus/usb/devices/1-1", "BUSNUM" to "001", "DEVNUM" to "005")
+		assertTrue(File(dir, "ready-001-005").exists())
+		uevent("ACTION" to "remove", "DEVTYPE" to "usb_device", "DEVPATH" to "/bus/usb/devices/1-1", "BUSNUM" to "001", "DEVNUM" to "005")
+		assertFalse(File(dir, "ready-001-005").exists())
+	}
+
+	@Test fun a_kernel_event_for_an_unlisted_device_does_nothing() {
+		config("browsers=com.android.chrome", "edl=05c6:9008")
+		device("1-1", "1234", "abcd", "Gadget", modem)
+		uevent("ACTION" to "bind", "DEVTYPE" to "usb_device", "DEVPATH" to "/bus/usb/devices/1-1", "BUSNUM" to "001", "DEVNUM" to "006")
+		assertEquals("", unbound("cdc_acm"))
+		assertFalse(File(dir, "ready-001-006").exists())
+		assertTrue(events().isEmpty())
+	}
+
+	@Test fun the_loop_marks_a_probed_listed_device_ready() {
+		config("browsers=com.android.chrome", "mediatek=0e8d:2000")
+		device("1-1", "0e8d", "2000", "MT65xx Preloader", modem)
+		val d = File(sys, "bus/usb/devices/1-1")
+		File(d, "busnum").writeText("1\n")
+		File(d, "devnum").writeText("12\n")
+		File(sys, "bus/usb/drivers/usb").mkdirs()
+		java.nio.file.Files.createSymbolicLink(File(d, "driver").toPath(), File(sys, "bus/usb/drivers/usb").toPath())
+		lib("scan", mapOf("BR_CMD" to File(fakes, "cmd").path, "BR_AM" to File(fakes, "am").path, "BR_SETTINGS" to File(fakes, "settings").path, "CALLS" to calls.path))
+		assertTrue(File(dir, "ready-001-012").exists())
+		assertEquals("1-1:1.0", unbound("cdc_acm"))
 	}
 
 	private fun waitFor(check: () -> Boolean): Boolean {

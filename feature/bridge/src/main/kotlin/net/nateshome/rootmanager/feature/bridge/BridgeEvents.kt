@@ -44,7 +44,13 @@ fun actionLabel(tag: String): String? = when {
 	tag == "grant" || tag.startsWith("grant:") -> "Chrome allowed"
 	tag == "serial" -> "Serial number added"
 	tag == "picker" -> "Open-with skipped"
-	tag.startsWith("unbind:") -> "Freed from ${tag.removePrefix("unbind:")}"
+	tag.startsWith("unbind:") -> "Freed from ${tag.removePrefix("unbind:").substringBefore('@')}"
+	tag.startsWith("unbind-failed:") -> tag.removePrefix("unbind-failed:").let {
+		"Not freed from ${it.substringBefore('@')}: ${it.substringAfter(':', "error")}"
+	}
+	tag.startsWith("driver:") -> "Held by ${tag.removePrefix("driver:").substringBefore('@')}"
+	tag.startsWith("gate:") -> "Held back ${tag.removePrefix("gate:")} ms until freed"
+	tag == "gate-timeout" -> "Shown before it was freed"
 	tag == "power" -> "Autosuspend off"
 	tag == "keepalive" -> "Chrome and screen kept awake"
 	else -> null

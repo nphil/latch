@@ -1,6 +1,6 @@
 id=rootmanager_helper
 name=Root request helper
-version=1.5
-versionCode=6
+version=1.6
+versionCode=7
 author=rootmanager
 description=Opens the root request window when an app is refused root, signals the app when root is used, and runs the Hardware bridge.

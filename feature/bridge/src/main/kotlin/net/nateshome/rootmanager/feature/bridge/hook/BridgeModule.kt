@@ -12,6 +12,7 @@ import net.nateshome.rootmanager.feature.bridge.HookState
 import net.nateshome.rootmanager.feature.bridge.HookStatus
 import net.nateshome.rootmanager.feature.bridge.IfaceClass
 import net.nateshome.rootmanager.feature.bridge.UsbId
+import net.nateshome.rootmanager.feature.bridge.signatureFromDescriptors
 import java.io.File
 import java.lang.reflect.Field
 import java.lang.reflect.Method
@@ -25,6 +26,7 @@ import java.lang.reflect.Method
  *  3. No "Open with" picker for a listed device.
  *  4. While a listed device is plugged in, a chosen browser is not frozen (Android's and Xiaomi's freezers) and
  *     not killed as a cached or empty process.
+ *  5. A listed device is announced to apps only once the helper has taken serial drivers off it.
  *
  * What counts as "listed" comes from [HookPolicy] (the app's config file). The class and method names are
  * Android 16's (read from the device's own services.jar and miui-services.jar).
@@ -49,6 +51,7 @@ class BridgeModule : XposedModule() {
 		install(HookIds.FREEZER) { hookAndroidFreezer(cl) }
 		install(HookIds.GREEZE) { hookGreeze(cl) }
 		install(HookIds.KILL) { hookKill(cl) }
+		install(HookIds.ATTACH) { hookAttach(cl) }
 		// After the report, so "alive" always comes with a `hooks` file that says what loaded.
 		policy.markAlive()
 	}
@@ -214,6 +217,26 @@ class BridgeModule : XposedModule() {
 			val reason = chain.getArg(ints[0]) as Int
 			val sub = chain.getArg(ints[1]) as Int
 			if (reason == other && sub in trimmed && processServed(chain.thisObject)) null else chain.proceed()
+		}
+	}
+
+	// 5. A listed device reaches apps only after the helper took the serial drivers off it. A browser claims the
+	// device a few milliseconds after Android announces it, while cdc_acm binds up to a fifth of a second after the
+	// device appears; held here (on the USB host thread, before the device is added), the browser never races it.
+
+	private fun hookAttach(cl: ClassLoader): Int {
+		val cls = load(cl, "com.android.server.usb.UsbHostManager") ?: return 0
+		val shape = { m: Method -> m.parameterTypes.map { it.name } == listOf("java.lang.String", "int", "int", "[B") }
+		return hookAll(methods(cls, "usbDeviceAdded", shape)) { chain ->
+			val sig = signatureFromDescriptors(chain.getArg(3) as? ByteArray)
+			if (sig != null && policy.kindOf(sig) != null) {
+				when (val waited = policy.awaitReady(chain.getArg(0) as? String)) {
+					null -> Unit
+					-1L -> policy.record(sig, "gate-timeout")
+					else -> policy.record(sig, "gate:$waited")
+				}
+			}
+			chain.proceed()
 		}
 	}
 

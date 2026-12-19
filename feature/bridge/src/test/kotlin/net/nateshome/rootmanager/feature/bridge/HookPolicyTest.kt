@@ -75,6 +75,20 @@ class HookPolicyTest {
 		assertEquals("mediatek", BridgeEvent.parse(lines[0])!!.kind)
 	}
 
+	@Test fun aListedDeviceWaitsForTheHelpersReadyFileAndNoLonger() {
+		val address = "/dev/bus/usb/001/005"
+		assertNull("no helper listening: nothing to wait for", policy.awaitReady(address) { now += it })
+		File(dir, "listening").writeText("123\n")
+		assertEquals("gives up after the limit", -1L, policy.awaitReady(address, limitMs = 50) { now += it })
+		var polls = 0
+		val waited = policy.awaitReady(address) {
+			now += it
+			if (++polls == 3) File(dir, "ready-001-005").writeText("")
+		}
+		assertEquals(15L, waited)
+		assertNull("an address of another form", policy.awaitReady("weird") { now += it })
+	}
+
 	@Test fun markAliveWritesTheRevision() {
 		policy.markAlive()
 		assertEquals(BridgeFiles.HOOK_REVISION.toString(), File(dir, "alive").readText())

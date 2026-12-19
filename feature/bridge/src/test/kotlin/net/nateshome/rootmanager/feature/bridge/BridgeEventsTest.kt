@@ -9,6 +9,15 @@ import org.junit.Test
 class BridgeEventsTest {
 	private val config = BridgeConfig.of(BridgeSettings())
 
+	@Test fun driverTagsSayWhatHappened() {
+		assertEquals("Freed from cdc_acm", actionLabel("unbind:cdc_acm@0"))
+		assertEquals("Freed from cdc_acm", actionLabel("unbind:cdc_acm"))
+		assertEquals("Not freed from cdc_acm: Device or resource busy", actionLabel("unbind-failed:cdc_acm@0:Device or resource busy"))
+		assertEquals("Held by usbhid", actionLabel("driver:usbhid@1"))
+		assertEquals("Held back 12 ms until freed", actionLabel("gate:12"))
+		assertEquals("Shown before it was freed", actionLabel("gate-timeout"))
+	}
+
 	@Test fun parsesTheLineFormatAndSkipsGarbage() {
 		val e = BridgeEvent.parse("1700000000|attach|0e8d:2000|02/02/00,0a/00/00|MT65xx Preloader|mediatek|")!!
 		assertEquals(UsbId(0x0e8d, 0x2000), e.id)

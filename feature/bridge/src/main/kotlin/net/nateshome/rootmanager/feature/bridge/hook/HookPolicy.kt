@@ -3,6 +3,7 @@ package net.nateshome.rootmanager.feature.bridge.hook
 import net.nateshome.rootmanager.feature.bridge.BridgeConfig
 import net.nateshome.rootmanager.feature.bridge.BridgeFiles
 import net.nateshome.rootmanager.feature.bridge.DeviceSignature
+import net.nateshome.rootmanager.feature.bridge.readyFileName
 import net.nateshome.rootmanager.feature.bridge.syntheticSerial
 import java.io.File
 import java.io.FileOutputStream
@@ -85,6 +86,24 @@ class HookPolicy(private val dir: File, private val clock: () -> Long = System::
 		}
 	}
 
+	/**
+	 * Holds a listed device back until the helper says its serial drivers are off it (the `ready-BBB-DDD` file for
+	 * the usbfs [address]), so a browser never gets it while cdc_acm still holds an interface. Returns the
+	 * milliseconds waited, -1 when [limitMs] ran out, or null when there is nothing to wait for (no helper listening,
+	 * an address of another form).
+	 */
+	fun awaitReady(address: String?, limitMs: Long = GATE_MS, pause: (Long) -> Unit = Thread::sleep): Long? {
+		val name = readyFileName(address) ?: return null
+		if (!File(dir, "listening").isFile) return null
+		val ready = File(dir, name)
+		val start = clock()
+		while (true) {
+			if (ready.exists()) return clock() - start
+			if (clock() - start >= limitMs) return -1
+			pause(GATE_STEP_MS)
+		}
+	}
+
 	/** Tells the app which hook revision started, so it can say whether a restart is still needed. */
 	fun markAlive() {
 		runCatching {
@@ -97,5 +116,9 @@ class HookPolicy(private val dir: File, private val clock: () -> Long = System::
 		const val CACHE_MS = 2_000L
 		const val ATTACHED_CACHE_MS = 1_000L
 		const val DEDUPE_MS = 30_000L
+
+		/** The longest a listed device is held back. A MediaTek preloader waits about 2.7 s for its handshake. */
+		const val GATE_MS = 800L
+		const val GATE_STEP_MS = 5L
 	}
 }

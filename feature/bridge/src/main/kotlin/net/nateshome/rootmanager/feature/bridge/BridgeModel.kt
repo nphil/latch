@@ -201,8 +201,8 @@ object BridgeFiles {
 	const val HOOKS = "$DIR/hooks"
 
 	/** Bump when the hooks change, so the app can say "restart to load the update". */
-	const val HOOK_REVISION = 2
+	const val HOOK_REVISION = 3
 
 	/** Helper module version code that carries `bridge.sh`. */
-	const val HELPER_VERSION_CODE = 6
+	const val HELPER_VERSION_CODE = 7
 }

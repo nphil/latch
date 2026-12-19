@@ -12,7 +12,7 @@ KEY="${HOME}/.ssh/cody_xiaomipad"
 KNOWN="${HOME}/.ssh/known_hosts_xiaomipad"
 HOST=u0_a350@192.168.1.35
 APP=net.nateshome.rootmanager
-REVISION=2
+REVISION=$(grep -o "HOOK_REVISION = [0-9]*" "$(dirname "$0")/../feature/bridge/src/main/kotlin/net/nateshome/rootmanager/feature/bridge/BridgeModel.kt" | grep -o "[0-9]*$")
 
 out=$(ssh -i "$KEY" -p 8022 -o "UserKnownHostsFile=$KNOWN" -o BatchMode=yes -o ConnectTimeout=15 "$HOST" "su -c '
 echo @@uptime; uptime
@@ -43,12 +43,12 @@ echo "== last events"; section events
 bad=0
 [[ $alive == "$REVISION" ]] || { echo "PROBLEM: alive is '${alive:-none}', not $REVISION: restart not done yet, or the module/scope is off" >&2; bad=1; }
 hooks=$(section hooks)
-for id in permission serial picker freezer greeze kill; do
+for id in permission serial picker freezer greeze kill attach; do
   line=$(printf '%s\n' "$hooks" | grep "^$id|" | head -n1)
   state=${line#*|}; state=${state%%|*}
   if [[ -z $line ]]; then echo "PROBLEM: no line for hook $id" >&2; bad=1
   elif [[ $state != on ]]; then echo "PROBLEM: hook $id is $state ($line)" >&2; bad=1; fi
 done
 [[ -z $(section crashes) ]] || { echo "PROBLEM: the Vector logs mention a hook crash (see above)" >&2; bad=1; }
-[[ $bad == 0 ]] && echo "OK: all six hooks are on" || echo "NOT OK" >&2
+[[ $bad == 0 ]] && echo "OK: all seven hooks are on" || echo "NOT OK" >&2
 exit $bad
