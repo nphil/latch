@@ -152,6 +152,30 @@ class BridgeScriptTest {
 		assertTrue(ev.any { it.contains("|attach|18d1:4ee0|") && it.contains("|fastboot|") })
 	}
 
+	@Test fun rockchip_is_listed_by_vendor_and_rockusb_interface_only() {
+		config("browsers=com.android.chrome", "rockchip=2207:*:ff/06/05")
+		device("1-1", "2207", "350e", "RK3576", Triple("ff", "06", null))
+		File(sys, "bus/usb/devices/1-1/1-1:1.0/bInterfaceProtocol").writeText("05\n")
+		// The same vendor in Android: ADB (ff/42/01) must stay untouched.
+		device("1-2", "2207", "0006", "Rockchip ADB", Triple("ff", "42", null))
+		File(sys, "bus/usb/devices/1-2/1-2:1.0/bInterfaceProtocol").writeText("01\n")
+		// The same interface class from another vendor is not Rockchip.
+		device("1-3", "1234", "350e", "Other", Triple("ff", "06", null))
+		File(sys, "bus/usb/devices/1-3/1-3:1.0/bInterfaceProtocol").writeText("05\n")
+		run()
+		val ev = events()
+		assertTrue(ev.any { it.contains("|attach|2207:350e|ff/06/05|RK3576|rockchip|") })
+		assertTrue(ev.any { it.contains("|attach|2207:0006|ff/42/01|Rockchip ADB||") })
+		assertTrue(ev.any { it.contains("|attach|1234:350e|ff/06/05|Other||") })
+		assertEquals("on", File(sys, "bus/usb/devices/1-1/power/control").readText().trim())
+		assertEquals("auto", File(sys, "bus/usb/devices/1-2/power/control").readText().trim())
+		assertEquals("auto", File(sys, "bus/usb/devices/1-3/power/control").readText().trim())
+		uevent("ACTION" to "bind", "DEVTYPE" to "usb_device", "DEVPATH" to "/bus/usb/devices/1-1", "BUSNUM" to "001", "DEVNUM" to "007")
+		assertTrue("a Rockchip with no driver to free is shown to apps at once", File(dir, "ready-001-007").exists())
+		uevent("ACTION" to "bind", "DEVTYPE" to "usb_device", "DEVPATH" to "/bus/usb/devices/1-2", "BUSNUM" to "001", "DEVNUM" to "008")
+		assertFalse(File(dir, "ready-001-008").exists())
+	}
+
 	@Test fun a_device_that_is_not_listed_is_only_logged() {
 		config("browsers=com.android.chrome", "edl=05c6:9008")
 		device("1-1", "1234", "abcd", "Gadget", modem)

@@ -18,7 +18,7 @@ Root access, modules, and updates in one Android app.
 - Shows the Ask window when an app wants root for the first time.
 - Lists your modules; turn them on or off, remove them, install from a file, and see which have updates.
 - Manages Vector (Xposed) modules and scopes.
-- Hardware bridge (Root tab): lets Chrome flash MediaTek, Qualcomm EDL, ESP32 and USB-serial devices over WebUSB with no permission dialog. Needs the Vector module turned on with the System framework scope, then one reboot. See `docs/hardware-bridge.md`.
+- Hardware bridge (Root tab): lets Chrome flash MediaTek, Qualcomm EDL, ESP32, Rockchip and USB-serial devices over WebUSB with no permission dialog. Needs the Vector module turned on with the System framework scope, then one reboot. See `docs/hardware-bridge.md`.
 - Keeps a log of what Latch did and which root requests were refused.
 - Checks for updates and reboots the device when asked.
 

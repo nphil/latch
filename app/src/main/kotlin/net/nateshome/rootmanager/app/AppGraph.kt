@@ -258,7 +258,7 @@ class AppGraph(private val app: Application, val demo: Boolean = false) : AskHos
 	private val bridgeSettingsFile = SnapshotFile(File(stateDir, "bridge-settings.json"), BridgeSettings.serializer(), ioScope)
 
 	/** What the user chose in Hardware bridge; the helper and the system hooks read a copy of it on the device. */
-	@Volatile private var bridgeSettings: BridgeSettings = bridgeSettingsFile.cached ?: BridgeSettings()
+	@Volatile private var bridgeSettings: BridgeSettings = (bridgeSettingsFile.cached ?: BridgeSettings()).withNewKinds()
 
 	val modules: ModulesViewModel by lazy {
 		ModulesViewModel(

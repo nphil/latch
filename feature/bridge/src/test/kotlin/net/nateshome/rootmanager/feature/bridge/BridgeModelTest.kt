@@ -9,6 +9,34 @@ import org.junit.Test
 class BridgeModelTest {
 	private fun dev(id: String, vararg ifaces: String) = DeviceSignature(UsbId.parse(id)!!, ifaces.map { IfaceClass.parse(it)!! })
 
+	@Test fun rockchipListsOnlyItsRockusbInterface() {
+		val c = BridgeConfig.of(BridgeSettings())
+		assertEquals("rockchip", c.kindOf(dev("2207:350e", "ff/06/05")))
+		assertEquals("another chip in MaskROM", "rockchip", c.kindOf(dev("2207:350b", "ff/06/05")))
+		assertNull("Rockchip ADB stays untouched", c.kindOf(dev("2207:0006", "ff/42/01")))
+		assertNull("Rockchip fastboot stays untouched", c.kindOf(dev("2207:0006", "ff/42/03")))
+		assertNull("Rockchip MTP plus ADB stays untouched", c.kindOf(dev("2207:0011", "06/01/01", "ff/42/01")))
+		assertNull("the same interface class from another vendor", c.kindOf(dev("1234:350e", "ff/06/05")))
+	}
+
+	@Test fun productPatternWithInterfaceNeedsBoth() {
+		assertTrue(matchesPattern("2207:350e:ff/06/05", dev("2207:350e", "ff/06/05")))
+		assertFalse(matchesPattern("2207:350e:ff/06/05", dev("2207:350b", "ff/06/05")))
+		assertFalse(matchesPattern("2207:350e:ff/06/05", dev("2207:350e", "ff/42/01")))
+		assertFalse("a malformed class never matches", matchesPattern("2207:*:ff/06", dev("2207:350e", "ff/06/05")))
+	}
+
+	@Test fun settingsSavedBeforeRockchipTurnItOnButKeepUserChoices() {
+		// A file from before Rockchip existed: no "offered", the user had turned ESP off.
+		val old = BridgeSettings(types = setOf(DeviceKind.MEDIATEK, DeviceKind.EDL, DeviceKind.SERIAL))
+		val now = old.withNewKinds()
+		assertTrue(DeviceKind.ROCKCHIP in now.types)
+		assertFalse("a type the user turned off stays off", DeviceKind.ESP in now.types)
+		// Once offered, turning Rockchip off sticks.
+		val off = now.copy(types = now.types - DeviceKind.ROCKCHIP)
+		assertEquals(off, off.withNewKinds())
+	}
+
 	@Test fun defaultsListTheFourKinds() {
 		val c = BridgeConfig.of(BridgeSettings())
 		assertEquals("mediatek", c.kindOf(dev("0e8d:0003")))

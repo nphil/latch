@@ -48,6 +48,9 @@ enum class DeviceKind(val id: String, val label: String, val inSentence: String,
 	MEDIATEK("mediatek", "MediaTek", "MediaTek", "BootROM, Preloader and ADB modes", listOf("0e8d:0003", "0e8d:2000", "0e8d:2001", "0e8d:201c", "0e8d:3000")),
 	EDL("edl", "Qualcomm EDL", "Qualcomm EDL", "Emergency download mode, 9008", listOf("05c6:9008")),
 	ESP("esp", "ESP32", "ESP32", "Espressif boards and chips", listOf("303a:*")),
+	// Rockchip's own vendor id, but only its rockusb interface: the same vendor id also carries ADB (ff/42/01) and
+	// fastboot (ff/42/03), which stay untouched.
+	ROCKCHIP("rockchip", "Rockchip", "Rockchip", "MaskROM and Loader modes", listOf("2207:*:ff/06/05")),
 	SERIAL(
 		"serial", "Serial adapters", "serial adapters", "FTDI, CP210x, CH340 and Prolific",
 		listOf("0403:*", "10c4:ea60", "10c4:ea70", "10c4:ea71", "1a86:7522", "1a86:7523", "1a86:55d4", "1a86:5523", "067b:2303", "067b:23a3")
@@ -62,7 +65,8 @@ enum class DeviceKind(val id: String, val label: String, val inSentence: String,
 const val CUSTOM_KIND = "custom"
 
 /**
- * `vvvv:pppp`, `vvvv:*` (any product of a vendor) or `class:cc/ss/pp` (any device with such an interface).
+ * `vvvv:pppp`, `vvvv:*` (any product of a vendor), `class:cc/ss/pp` (any device with such an interface), or
+ * either of the first two followed by `:cc/ss/pp` (that device or vendor, and only with such an interface).
  * Same rule in Kotlin, in the hooks and in the helper script.
  */
 fun matchesPattern(pattern: String, device: DeviceSignature): Boolean {
@@ -72,11 +76,13 @@ fun matchesPattern(pattern: String, device: DeviceSignature): Boolean {
 		return device.ifaces.any { it == want }
 	}
 	val parts = p.split(':')
-	if (parts.size != 2) return false
+	if (parts.size != 2 && parts.size != 3) return false
 	val vid = parts[0].takeIf { it.length == 4 }?.toIntOrNull(16) ?: return false
 	if (vid != device.id.vid) return false
-	if (parts[1] == "*") return true
-	return parts[1].length == 4 && parts[1].toIntOrNull(16) == device.id.pid
+	if (parts[1] != "*" && (parts[1].length != 4 || parts[1].toIntOrNull(16) != device.id.pid)) return false
+	if (parts.size == 2) return true
+	val want = IfaceClass.parse(parts[2]) ?: return false
+	return device.ifaces.any { it == want }
 }
 
 /** A device the user added from "Recently plugged in". [name] is what it called itself then. */
@@ -88,10 +94,21 @@ data class CustomDevice(val id: UsbId, val name: String = "")
 data class BridgeSettings(
 	val types: Set<DeviceKind> = DeviceKind.entries.toSet(),
 	val custom: List<CustomDevice> = emptyList(),
-	val browsers: Set<String> = setOf(DEFAULT_BROWSER)
+	val browsers: Set<String> = setOf(DEFAULT_BROWSER),
+	/** Device types this settings file has already offered. A file saved before a type existed lacks it. */
+	val offered: Set<DeviceKind> = FIRST_KINDS
 ) {
+	/** Turns on device types added since these settings were saved; a type the user turned off stays off. */
+	fun withNewKinds(): BridgeSettings {
+		val added = DeviceKind.entries - offered
+		return if (added.isEmpty()) this else copy(types = types + added, offered = DeviceKind.entries.toSet())
+	}
+
 	companion object {
 		const val DEFAULT_BROWSER = "com.android.chrome"
+
+		/** The types of the first release, before [offered] was saved. Never add to this set. */
+		private val FIRST_KINDS = setOf(DeviceKind.MEDIATEK, DeviceKind.EDL, DeviceKind.ESP, DeviceKind.SERIAL)
 	}
 }
 
@@ -201,8 +218,8 @@ object BridgeFiles {
 	const val HOOKS = "$DIR/hooks"
 
 	/** Bump when the hooks change, so the app can say "restart to load the update". */
-	const val HOOK_REVISION = 3
+	const val HOOK_REVISION = 4
 
 	/** Helper module version code that carries `bridge.sh`. */
-	const val HELPER_VERSION_CODE = 7
+	const val HELPER_VERSION_CODE = 8
 }

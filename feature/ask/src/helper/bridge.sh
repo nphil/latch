@@ -11,7 +11,8 @@
 #
 # Files, all under $DIR (/data/system/hwbridge, owned by the system process so the hooks can read them):
 #   config   written by the app: `browsers=pkg,pkg` and one `<kind>=<pattern>,...` line per device type that
-#            is on. Patterns: vvvv:pppp, vvvv:*, class:cc/ss/pp. No config: nothing is listed.
+#            is on. Patterns: vvvv:pppp, vvvv:*, class:cc/ss/pp, and vvvv:pppp:cc/ss/pp or vvvv:*:cc/ss/pp
+#            (that device or vendor, only with such an interface). No config: nothing is listed.
 #   active   written here: one `vid:pid` line per listed device plugged in now; empty when none.
 #   events   appended here and by the hooks: time|event|vid:pid|classes|product|kind|actions
 #   listening      written here while the kernel event listener runs: the hook may wait for `ready-*`.
@@ -117,6 +118,11 @@ match() {
 				class:*) case " $CLASSES " in *" ${_pat#class:} "*) KIND=$_group; return 0 ;; esac ;;
 				"$1") KIND=$_group; return 0 ;;
 				"$_vid":\*) KIND=$_group; return 0 ;;
+				*:*:*)
+					# vvvv:pppp:cc/ss/pp or vvvv:*:cc/ss/pp: that device or vendor, only with such an interface.
+					case " $CLASSES " in *" ${_pat##*:} "*) ;; *) continue ;; esac
+					case ${_pat%:*} in "$1" | "$_vid:*") KIND=$_group; return 0 ;; esac
+					;;
 			esac
 		done
 	done < "$CONFIG"

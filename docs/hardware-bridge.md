@@ -1,20 +1,20 @@
 # Hardware bridge
 
-Lets Chrome on the tablet use USB hardware over WebUSB with no permission dialog, for flashing tools (MediaTek `0e8d:0003/2000/201c`, Qualcomm EDL `05c6:9008`, Espressif `303a:*`, USB-serial adapters: FTDI, CP210x, CH340, Prolific, CDC-ACM). Screen: Root tab > Hardware bridge (`feature/bridge`).
+Lets Chrome on the tablet use USB hardware over WebUSB with no permission dialog, for flashing tools (MediaTek `0e8d:0003/2000/201c`, Qualcomm EDL `05c6:9008`, Espressif `303a:*`, Rockchip MaskROM/Loader `2207:*:ff/06/05`, USB-serial adapters: FTDI, CP210x, CH340, Prolific, CDC-ACM). Screen: Root tab > Hardware bridge (`feature/bridge`).
 
 ## Parts
 | Part | Runs as | Does |
 |------|---------|------|
 | `feature/bridge` screen and view model | app | switches, browsers, "Recently plugged in", "Add"; writes `/data/system/hwbridge/config` through root |
 | `hook/BridgeModule` (libxposed API 101, scope `system`) | system_server | hooks 1, 3, 5, 6, 7 below |
-| `feature/ask/src/helper/bridge.sh` (started by helper `service.sh`, helper 1.6) | root | detaches drivers (kernel-event listener plus a 1 s loop), power control, keep-alive, event log |
+| `feature/ask/src/helper/bridge.sh` (started by helper `service.sh`, helper 1.7) | root | detaches drivers (kernel-event listener plus a 1 s loop), power control, keep-alive, event log |
 
 The Kotlin catalog (`BridgeModel.kt`, `DeviceKind`) is the single source of truth. The app renders it into `config`; the hook (`HookPolicy`) and `bridge.sh` both read that file. No shared preferences.
 
 ## Files in `/data/system/hwbridge/` (owner system, SELinux-restored)
-- `config`: written by the app. `browsers=pkg,pkg` and one `<kind>=<vid>:<pid>,<vid>:*,class:cc/ss/pp` line per kind.
+- `config`: written by the app. `browsers=pkg,pkg` and one `<kind>=<pattern>,...` line per kind. Patterns: `vvvv:pppp`, `vvvv:*`, `class:cc/ss/pp`, and `vvvv:pppp:cc/ss/pp` / `vvvv:*:cc/ss/pp` (that device or vendor, only with such an interface). Rockchip uses the last form: its vendor id `2207` also carries ADB (`ff/42/01`) and fastboot (`ff/42/03`), which are never listed. A kind added in a later version is turned on once when the app loads older settings (`BridgeSettings.offered`); a kind the user turned off stays off.
 - `active`: written by `bridge.sh`, ids of listed devices plugged in now.
-- `alive`: written by the hook on start (after `hooks`), holds `HOOK_REVISION` (now 3); the screen shows the hooks as live only when it matches.
+- `alive`: written by the hook on start (after `hooks`), holds `HOOK_REVISION` (now 4); the screen shows the hooks as live only when it matches.
 - `listening`: written by `bridge.sh` while its kernel-event listener (`busybox uevent`) runs; removed when it stops.
 - `ready-BBB-DDD`: written by `bridge.sh` for a listed device (bus, device number, 3 digits) once all its interfaces were probed and the serial drivers are off them; removed on unplug. Hook 7 waits for it.
 - `hooks`: one line per hook, `id|state|count|detail`; ids `permission serial picker freezer greeze kill attach`; states `on`, `missing` (class or method not in this firmware), `error` (install threw), `failing` (threw while running, stock Android answered), `disabled` (5 failures in a row, the hook now only passes through). Rewritten at start and, at most every 5 s, when a hook starts or stops failing.
@@ -40,8 +40,13 @@ Helper: ready when `versionCode >= 6`. Hooks: live when the module is on, `syste
 ## Targets checked on the Xiaomi Pad 8 Pro (Android 16, HyperOS 3, read from its own `services.jar`, `miui-services.jar`, `framework.jar`)
 `UsbUserPermissionManager.hasPermission/checkPermission(UsbDevice,String,int,int)`, `UsbSerialReader.getSerial(String)` and field `mDevice`, `UsbProfileGroupSettingsManager.resolveActivity(Intent,UsbDevice,boolean)`, `CachedAppOptimizer.freezeAppAsyncLSP`/`freezeAppAsyncInternalLSP`/`freezeAppAsyncAtEarliestLSP`/`freezeAppAsyncImmediateLSP`/`forceFreezeAppAsyncLSP(ProcessRecord,..)`, `GreezeManagerService.freezeUids(int[],..)`/`freezeUid(int,..)`/`freezeAction(int,..)`, `ProcessRecord.killLocked(..int,int..)` and public field `info`, `ApplicationExitInfo.REASON_OTHER` and the five `SUBREASON_*` trim constants: all present. Another firmware may lack some; the screen then says so.
 
+## Chrome's own device chooser (set by hand, not by Latch)
+The hooks remove Android's USB permission dialog. Chrome's WebUSB chooser is separate: a page still gets a picker unless Chrome's managed setting `WebUsbAllowDevicesForUrls` names the device for that site. On the tablet that setting is written by hand as Chrome's app restrictions file `/data/system/users/0/res_com.android.chrome.xml` (read at Chrome start and on `APPLICATION_RESTRICTIONS_CHANGED`; Chrome then shows "Managed by your organisation"). Undo: delete the file and restart Chrome. It allows `https://cody.nateshome.net` vendors `0e8d`, `303a`, `0403`, `10c4`, `1a86`, `067b`, `05c6:9008`, and Rockchip `2207` by product id only: the setting cannot filter by interface, and a vendor-wide entry would also cover Rockchip ADB/fastboot devices. Rockchip ids (MaskROM/Loader, from xrock's chip table): `110c 180a 281a 290a 292a 292c 300a 300b 301a 310a 310b 310c 320a 320b 320c 330a 330c 330d 330e 350a 350b 350d 350e 350f`. A Rockchip chip outside that list still works through the bridge but Chrome shows its picker once.
+
+Kernel drivers and Rockchip: no driver on the tablet binds `2207` rockusb (checked 2026-12-19: no `v2207` or `icFFisc06ip05` entry in the vendor modules.alias, and none of the built-in USB drivers listed in `/sys/bus/usb/drivers` matches it), so nothing is unbound for it; the bridge only keeps autosuspend off and serves Chrome.
+
 ## Not verified
-Nothing has run on hardware. Hook entry points are matched from the tablet's firmware (see above), each hook installs on its own and a miss shows on the screen and in the `hooks` file. Whether the hooks act correctly on a live system is only known after a restart with the fixed build; kill suppression and Greeze are the least certain.
+Rockchip has not been plugged in yet. Otherwise nothing has run on hardware. Hook entry points are matched from the tablet's firmware (see above), each hook installs on its own and a miss shows on the screen and in the `hooks` file. Whether the hooks act correctly on a live system is only known after a restart with the fixed build; kill suppression and Greeze are the least certain.
 
 ## Tests
 `./gradlew :feature:bridge:testDebugUnitTest :feature:ask:testDebugUnitTest` (fake sysfs for the script). Snapshots: `:feature:bridge:recordRoborazziDebug`.
