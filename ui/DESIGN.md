@@ -61,7 +61,8 @@ A raised 400 dp dialog (32 dp corners, 24 dp padding). Header: the app's own 48 
 - DenyList: keep the name, with hint "Hide root from these apps".
 - Updates: one place (Discover > Updates). Reboot banner text: "Reboot to apply".
 - Refresh: the one word for re-checking or reloading (never "Check now", "Check again", "Reload"). Done: leaving a console or finished flow (never "Close"). Open WebUI: a module's web page (never a bare "Open").
-- One glyph per concept, never reused: Xposed, Engines, HideRoot, Apps (scope), Sources, Updates, Refresh, AddApp, Diagnostics, Root (the terminal prompt), Modules (four squares), Discover (search).
+- Hardware bridge: the screen's name, with hint "Let Chrome flash USB devices". Kinds are MediaTek, Qualcomm EDL, ESP32, Serial adapters, Fastboot (no glyphs on those rows). Pills say what was done in plain words ("Chrome allowed", "Serial number added", "Open-with skipped", "Freed from <driver>", "Autosuspend off", "Chrome and screen kept awake"). Unknown devices get one tonal "Add" button; devices it never touches show "Left alone".
+- One glyph per concept, never reused: Usb (the hardware bridge), Xposed, Engines, HideRoot, Apps (scope), Sources, Updates, Refresh, AddApp, Diagnostics, Root (the terminal prompt), Modules (four squares), Discover (search).
 - Dangerous actions: "Hold to <verb>". Notices: "Dismiss".
 - Every action ends with visible feedback: a result card or snackbar with the one next step.
 - Jargon settings (Zygisk, mount namespace, multiuser, dm-verity, forced encryption) get a one-line plain hint.

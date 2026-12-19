@@ -41,6 +41,8 @@ class RootEnvironment(
 	val setNotice: suspend (uid: Int, on: Boolean) -> Unit = { _, _ -> },
 	/** Opens the Hide root screens; null hides the entry on the Root list. */
 	val onOpenHide: (() -> Unit)? = null,
+	/** Opens the Hardware bridge screen; null hides the entry on the Root list. */
+	val onOpenBridge: (() -> Unit)? = null,
 	/** An app's launcher icon by package; null shows the neutral glyph tile. */
 	val icon: suspend (packageName: String) -> ImageBitmap? = { null },
 	/** The Root list as last read (null on the first run): the tab opens on it and refreshes in place. */
@@ -137,6 +139,7 @@ object RootDestinations {
 						onAllowRefused = vm::requestAllowRefused, onConfirmAllow = vm::confirmAllow, onCancelAllow = vm::cancelConfirm, onClearRefused = vm::clearRefused,
 						onAdd = { section = RootSection.PICKER },
 						onOpenHide = env.onOpenHide,
+						onOpenBridge = env.onOpenBridge,
 						onRefresh = vm::refresh
 					)
 				)

@@ -52,6 +52,7 @@ import net.nateshome.rootmanager.core.Brand
 import net.nateshome.rootmanager.core.data.AuditEntry
 import net.nateshome.rootmanager.feature.discover.DiscoverDestinations
 import net.nateshome.rootmanager.feature.engines.EnginesDestinations
+import net.nateshome.rootmanager.feature.bridge.BridgeDestinations
 import net.nateshome.rootmanager.feature.hide.HideDestinations
 import net.nateshome.rootmanager.feature.modules.ModulesDestinations
 import net.nateshome.rootmanager.feature.root.RootDestinations
@@ -131,6 +132,7 @@ private fun Screen(graph: AppGraph, route: Route, fill: Modifier) {
 		Dest.ENGINE_SETTINGS -> RootDestinations.EngineSettings(graph.rootEnv, nav::back, fill)
 		Dest.ENGINES -> EnginesDestinations.Content(graph.enginesEnv, fill)
 		Dest.HIDE -> HideDestinations.Content(graph.hideEnv, fill)
+		Dest.BRIDGE -> BridgeDestinations.Content(graph.bridgeEnv, fill)
 		Dest.SETUP -> SetupPage(graph, fill)
 		Dest.AUDIT -> AuditPage(graph, fill)
 		Dest.ASK_PREVIEW -> AskPreview(fill)

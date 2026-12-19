@@ -71,6 +71,12 @@ import net.nateshome.rootmanager.feature.engines.UpdateChannel as EnginesChannel
 import net.nateshome.rootmanager.feature.engines.ShellHealthProbe
 import net.nateshome.rootmanager.feature.engines.latest
 import net.nateshome.rootmanager.feature.xposed.findManagerScopes
+import net.nateshome.rootmanager.feature.bridge.BridgeCommands
+import net.nateshome.rootmanager.feature.bridge.BridgeConfig
+import net.nateshome.rootmanager.feature.bridge.BridgeEnvironment
+import net.nateshome.rootmanager.feature.bridge.BridgeFiles
+import net.nateshome.rootmanager.feature.bridge.BridgeSettings
+import net.nateshome.rootmanager.feature.bridge.BridgeSnapshot
 import net.nateshome.rootmanager.feature.hide.HideEnvironment
 import net.nateshome.rootmanager.feature.hide.HideReleaseFeed
 import net.nateshome.rootmanager.feature.hide.HideUpdates
@@ -248,6 +254,11 @@ class AppGraph(private val app: Application, val demo: Boolean = false) : AskHos
 
 	private val modulesSnapshot = SnapshotFile(File(stateDir, "modules-snapshot.json"), ModulesSnapshot.serializer(), ioScope)
 	private val rootSnapshot = SnapshotFile(File(stateDir, "root-snapshot.json"), RootSnapshot.serializer(), ioScope)
+	private val bridgeSnapshot = SnapshotFile(File(stateDir, "bridge-snapshot.json"), BridgeSnapshot.serializer(), ioScope)
+	private val bridgeSettingsFile = SnapshotFile(File(stateDir, "bridge-settings.json"), BridgeSettings.serializer(), ioScope)
+
+	/** What the user chose in Hardware bridge; the helper and the system hooks read a copy of it on the device. */
+	@Volatile private var bridgeSettings: BridgeSettings = bridgeSettingsFile.cached ?: BridgeSettings()
 
 	val modules: ModulesViewModel by lazy {
 		ModulesViewModel(
@@ -286,6 +297,7 @@ class AppGraph(private val app: Application, val demo: Boolean = false) : AskHos
 				settings.update { s -> s.copy(rootUseNoticeOffUids = if (on) s.rootUseNoticeOffUids - uid else s.rootUseNoticeOffUids + uid) }
 			},
 			onOpenHide = { navigator.open(Dest.HIDE) },
+			onOpenBridge = { navigator.open(Dest.BRIDGE) },
 			icon = { pkg -> xposedEnv.hints.icon(pkg) }
 		)
 	}
@@ -343,6 +355,21 @@ class AppGraph(private val app: Application, val demo: Boolean = false) : AskHos
 			openUrl = ::openUrl
 		)
 	}
+
+	val bridgeEnv: BridgeEnvironment by lazy {
+		BridgeEnvironment(
+			shell, framework, app.packageName,
+			settings = bridgeSettings,
+			saveSettings = { next -> bridgeSettings = next; bridgeSettingsFile.save(next) },
+			installedPackages = { installedBridgePackages() },
+			onOpenSetup = { navigator.open(Dest.SETUP) },
+			initial = bridgeSnapshot.cached,
+			onSnapshot = bridgeSnapshot::save
+		)
+	}
+
+	private fun installedBridgePackages(): Set<String> = net.nateshome.rootmanager.feature.bridge.KNOWN_BROWSERS
+		.map { it.packageName }.filter { pkg -> runCatching { app.packageManager.getPackageInfo(pkg, 0) }.isSuccess }.toSet()
 
 	// ---- Actions shared by screens ----
 
@@ -403,6 +430,8 @@ class AppGraph(private val app: Application, val demo: Boolean = false) : AskHos
 	 */
 	suspend fun syncHelper() {
 		if (!shell.isRootAvailable()) return
+		// The bridge's list of devices and browsers: the helper and the system hooks read it from the device.
+		shell.run(BridgeCommands.write(BridgeFiles.CONFIG, BridgeConfig.of(bridgeSettings).render()))
 		if (helper.status().getOrNull() == HelperStatus.NOT_INSTALLED) return
 		val conf = engine.refusedLogSpec?.toAskConf(app.packageName) ?: return
 		helper.writeConf(conf.copy(rootUse = rootUseOn))

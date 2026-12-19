@@ -461,6 +461,13 @@ wait_boot() {
 	done
 }
 
+# bridge_start: the Hardware bridge worker (bridge.sh next to this file), a child that ends with this process.
+bridge_start() {
+	_b=${ASK_BRIDGE:-${0%/*}/bridge.sh}
+	[ -f "$_b" ] || return 0
+	BR_PARENT=$MAIN_PID sh "$_b" > /dev/null 2>&1 < /dev/null &
+}
+
 main() {
 	mkdir -p "$BASE/asked" "$BASE/deny" 2> /dev/null
 	chmod 700 "$BASE" 2> /dev/null
@@ -473,6 +480,7 @@ main() {
 	wait_boot
 	rm -f "$BASE/ru.pending" "$BASE/ru.quiet" "$BASE/ru.rate" "$BASE/ru.stamp" 2> /dev/null
 	root_use_watch &
+	bridge_start
 	_next=0
 	while :; do
 		load_conf

@@ -12,7 +12,7 @@ import androidx.compose.ui.unit.dp
  * The icon set: 24x24 line glyphs, 2 wide, round caps. Built from circles, bars
  * and chevrons only, so the family stays quiet. Tint at the call site. One glyph per concept: never
  * borrow another concept's glyph (Xposed, Engines, HideRoot, Apps, Sources, Updates, Refresh, AddApp,
- * Diagnostics each have their own).
+ * Diagnostics, Usb each have their own).
  */
 object AppIcons {
 	private fun glyph(name: String, vararg paths: String): ImageVector =
@@ -71,5 +71,7 @@ object AppIcons {
 	val Play by lazy { glyph("Play", "M8 5v14l11 -7Z") }
 	val OpenOut by lazy { glyph("OpenOut", "M14 4h6v6", "M20 4l-9 9", "M18 14v5H5V6h5") }
 	val More by lazy { glyph("More", "M12 6v0.01", "M12 12v0.01", "M12 18v0.01") }
+	/** A USB plug: stem, arrow tip, and the circle, square and dot the symbol is known by. */
+	val Usb by lazy { glyph("Usb", "M12 3.5v15", "M10 5.5l2 -2l2 2", "M12 18.5a2 2 0 1 0 0 4a2 2 0 1 0 0 -4Z", "M12 14l-4 -3v-2", "M8 6.2a1.4 1.4 0 1 0 0 2.8a1.4 1.4 0 1 0 0 -2.8Z", "M12 11l4 -2.5V7.4", "M14.8 5h2.4v2.4h-2.4Z") }
 	val Plus by lazy { glyph("Plus", "M12 5v14", "M5 12h14") }
 }

@@ -15,7 +15,7 @@ dependencies {
 	implementation(project(":ui"))
 	implementation(project(":adapter:magisk"))
 	implementation(project(":adapter:vector"))
-	for (f in listOf("root", "modules", "xposed", "discover", "webui", "ask", "engines", "hide")) {
+	for (f in listOf("root", "modules", "xposed", "discover", "webui", "ask", "engines", "hide", "bridge")) {
 		implementation(project(":feature:$f"))
 	}
 	implementation(libs.okhttp)
