@@ -9,7 +9,7 @@ import org.junit.Test
 class BridgeModelTest {
 	private fun dev(id: String, vararg ifaces: String) = DeviceSignature(UsbId.parse(id)!!, ifaces.map { IfaceClass.parse(it)!! })
 
-	@Test fun defaultsListTheFourRequiredKindsAndLeaveFastbootOff() {
+	@Test fun defaultsListTheFourKinds() {
 		val c = BridgeConfig.of(BridgeSettings())
 		assertEquals("mediatek", c.kindOf(dev("0e8d:0003")))
 		assertEquals("mediatek", c.kindOf(dev("0e8d:201c")))
@@ -18,7 +18,7 @@ class BridgeModelTest {
 		assertEquals("serial", c.kindOf(dev("0403:6001")))
 		assertEquals("serial", c.kindOf(dev("1a86:7523")))
 		assertEquals("serial", c.kindOf(dev("10c4:ea60")))
-		assertNull("fastboot is off by default", c.kindOf(dev("18d1:4ee0", "ff/42/03")))
+		assertNull("fastboot is not listed", c.kindOf(dev("18d1:4ee0", "ff/42/03")))
 		assertNull(c.kindOf(dev("046d:c31c", "03/01/01")))
 		assertNull("only the listed Silicon Labs product", c.kindOf(dev("10c4:8108")))
 	}
@@ -29,11 +29,9 @@ class BridgeModelTest {
 		assertEquals("edl", c.kindOf(dev("05c6:9008")))
 	}
 
-	@Test fun fastbootMatchesByInterfaceClassAndCustomDevicesByIds() {
-		val s = BridgeSettings(types = setOf(DeviceKind.FASTBOOT), custom = listOf(CustomDevice(UsbId(0x1234, 0xabcd), "Gadget")))
+	@Test fun customDevicesMatchByIds() {
+		val s = BridgeSettings(custom = listOf(CustomDevice(UsbId(0x1234, 0xabcd), "Gadget")))
 		val c = BridgeConfig.of(s)
-		assertEquals("fastboot", c.kindOf(dev("18d1:4ee0", "ff/42/03")))
-		assertNull(c.kindOf(dev("18d1:4ee0", "ff/42/01")))
 		assertEquals(CUSTOM_KIND, c.kindOf(dev("1234:abcd")))
 		assertNull(c.kindOf(dev("1234:abce")))
 	}

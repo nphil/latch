@@ -1,6 +1,6 @@
 # Hardware bridge
 
-Lets Chrome on the tablet use USB hardware over WebUSB with no permission dialog, for flashing tools (MediaTek `0e8d:0003/2000/201c`, Qualcomm EDL `05c6:9008`, Espressif `303a:*`, USB-serial adapters: FTDI, CP210x, CH340, Prolific, CDC-ACM; fastboot is a switch, off by default). Screen: Root tab > Hardware bridge (`feature/bridge`).
+Lets Chrome on the tablet use USB hardware over WebUSB with no permission dialog, for flashing tools (MediaTek `0e8d:0003/2000/201c`, Qualcomm EDL `05c6:9008`, Espressif `303a:*`, USB-serial adapters: FTDI, CP210x, CH340, Prolific, CDC-ACM). Screen: Root tab > Hardware bridge (`feature/bridge`).
 
 ## Parts
 | Part | Runs as | Does |

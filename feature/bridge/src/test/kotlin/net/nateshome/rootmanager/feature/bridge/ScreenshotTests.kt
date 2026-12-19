@@ -42,10 +42,10 @@ private val keyboard = recent(0x046d, 0xc31c, "USB Keyboard", null, 26 * 3600, f
 
 private fun data(
 	helper: HelperCheck = HelperCheck.READY, hook: HookCheck = HookCheck.ACTIVE, recent: List<RecentDevice> = listOf(mediatek, serialAdapter, unknown, keyboard),
-	settings: BridgeSettings = BridgeSettings(), attached: Int = 1
+	settings: BridgeSettings = BridgeSettings(), attached: Int = 1, browsers: List<Browser> = listOf(Browser("com.android.chrome", "Chrome"))
 ) = BridgeData(
 	settings,
-	listOf(Browser("com.android.chrome", "Chrome"), Browser("com.chrome.beta", "Chrome Beta")),
+	browsers,
 	helper, hook, recent, attached, NOW
 )
 
@@ -75,6 +75,7 @@ abstract class BridgeScreenshots(private val device: String) {
 		Loadable.Ready(
 			data(
 				settings = BridgeSettings(types = setOf(DeviceKind.MEDIATEK, DeviceKind.EDL), custom = listOf(CustomDevice(UsbId(0x2e8a, 0x0003), "RP2 Boot")), browsers = setOf("com.android.chrome", "com.chrome.beta")),
+				browsers = listOf(Browser("com.android.chrome", "Chrome"), Browser("com.chrome.beta", "Chrome Beta")),
 				recent = listOf(mediatek, recent(0x2e8a, 0x0003, "RP2 Boot", "Added by you", 3600, false, listOf("Chrome allowed"), custom = true), keyboard)
 			),
 			staleAge = "4 min ago"

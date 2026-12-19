@@ -44,17 +44,14 @@ data class IfaceClass(val cls: Int, val sub: Int, val proto: Int) {
 data class DeviceSignature(val id: UsbId, val ifaces: List<IfaceClass> = emptyList())
 
 /** One device type with its own switch. [patterns] are matched by [matchesPattern]. */
-enum class DeviceKind(val id: String, val label: String, val inSentence: String, val hint: String, val defaultOn: Boolean, val patterns: List<String>) {
-	MEDIATEK("mediatek", "MediaTek", "MediaTek", "BootROM, Preloader and ADB modes", true, listOf("0e8d:0003", "0e8d:2000", "0e8d:2001", "0e8d:201c", "0e8d:3000")),
-	EDL("edl", "Qualcomm EDL", "Qualcomm EDL", "Emergency download mode, 9008", true, listOf("05c6:9008")),
-	ESP("esp", "ESP32", "ESP32", "Espressif boards and chips", true, listOf("303a:*")),
+enum class DeviceKind(val id: String, val label: String, val inSentence: String, val hint: String, val patterns: List<String>) {
+	MEDIATEK("mediatek", "MediaTek", "MediaTek", "BootROM, Preloader and ADB modes", listOf("0e8d:0003", "0e8d:2000", "0e8d:2001", "0e8d:201c", "0e8d:3000")),
+	EDL("edl", "Qualcomm EDL", "Qualcomm EDL", "Emergency download mode, 9008", listOf("05c6:9008")),
+	ESP("esp", "ESP32", "ESP32", "Espressif boards and chips", listOf("303a:*")),
 	SERIAL(
-		"serial", "Serial adapters", "serial adapters", "FTDI, CP210x, CH340 and Prolific", true,
+		"serial", "Serial adapters", "serial adapters", "FTDI, CP210x, CH340 and Prolific",
 		listOf("0403:*", "10c4:ea60", "10c4:ea70", "10c4:ea71", "1a86:7522", "1a86:7523", "1a86:55d4", "1a86:5523", "067b:2303", "067b:23a3")
-	),
-
-	/** Any device in Android fastboot mode (interface class ff/42/03). Off until the user asks for it. */
-	FASTBOOT("fastboot", "Fastboot", "fastboot", "Any device in fastboot mode", false, listOf("class:ff/42/03"));
+	);
 
 	companion object {
 		fun of(id: String): DeviceKind? = entries.firstOrNull { it.id == id }
@@ -89,7 +86,7 @@ data class CustomDevice(val id: UsbId, val name: String = "")
 /** What the user chose: device types, devices added by hand, and which browsers may use the hardware. */
 @Serializable
 data class BridgeSettings(
-	val types: Set<DeviceKind> = DeviceKind.entries.filter { it.defaultOn }.toSet(),
+	val types: Set<DeviceKind> = DeviceKind.entries.toSet(),
 	val custom: List<CustomDevice> = emptyList(),
 	val browsers: Set<String> = setOf(DEFAULT_BROWSER)
 ) {

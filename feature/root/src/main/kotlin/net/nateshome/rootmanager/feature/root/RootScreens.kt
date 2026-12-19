@@ -161,13 +161,11 @@ private fun RootList(data: RootData, selected: Int?, actions: RootActions, onOpe
 				if (Capability.GRANTS in caps) ActionButton("Add app", actions.onAdd, glyph = AppIcons.AddApp)
 			})
 		}
-		if (actions.onOpenHide != null || actions.onOpenBridge != null) {
-			item {
-				SectionCard {
-					actions.onOpenHide?.let { NavRow("Hide root", it, glyph = AppIcons.HideRoot, caption = "Hide root from chosen apps") }
-					actions.onOpenBridge?.let { NavRow("Hardware bridge", it, glyph = AppIcons.Usb, caption = "Let Chrome flash USB devices") }
-				}
-			}
+		actions.onOpenHide?.let { open ->
+			item { SectionCard { NavRow("Hide root", open, glyph = AppIcons.HideRoot, caption = "Hide root from chosen apps") } }
+		}
+		actions.onOpenBridge?.let { open ->
+			item { SectionCard { NavRow("Hardware bridge", open, glyph = AppIcons.Usb, caption = "Let Chrome flash USB devices") } }
 		}
 		if (Capability.REFUSED_ATTEMPTS in caps && data.refused.isNotEmpty()) {
 			item { RefusedCard(data.refused, actions) }
