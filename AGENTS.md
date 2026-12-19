@@ -2,6 +2,8 @@
 
 Latch is one Android app for root access, modules and updates. It is a shell over stock tools (Magisk and Vector today). The plan is `PLAN.md`; progress and the resume point are in `STATUS.md`. Read `STATUS.md` and only the phase in progress; do not re-read or re-verify the rest.
 
+**Sync first.** Work can land on `origin/main` from other chats (for example through a worktree such as `/data/home/Latch-bridge-fix`). Start every session with `git fetch` and `git status -sb`; when the checkout is behind `origin/main` and clean, fast-forward it (`git pull --ff-only`) before reading `STATUS.md` or editing. If the workspace refuses the pull, say so to Nitin and read `git show origin/main:STATUS.md` instead of the stale copy.
+
 ## Tablet hardware rules (Xiaomi Pad 8 Pro, `piano`; these travel with the device)
 
 Preserve the ability to enter **bootloader Fastboot with physical buttons**, even if Android and recovery no longer boot. This applies to every experiment on Nitin's tablet, regardless of tool or connection.
