@@ -197,8 +197,11 @@ object BridgeFiles {
 	/** The hooks write their revision here when system_server starts, so the app can tell they loaded. */
 	const val ALIVE = "$DIR/alive"
 
+	/** One line per hook (`id|state|count|detail`), written next to [ALIVE]: what was installed and what was not. */
+	const val HOOKS = "$DIR/hooks"
+
 	/** Bump when the hooks change, so the app can say "restart to load the update". */
-	const val HOOK_REVISION = 1
+	const val HOOK_REVISION = 2
 
 	/** Helper module version code that carries `bridge.sh`. */
 	const val HELPER_VERSION_CODE = 6

@@ -26,6 +26,8 @@ data class BridgeData(
 	val browsers: List<Browser>,
 	val helper: HelperCheck,
 	val hook: HookCheck,
+	/** What the module says about each system hook; empty until it has started. */
+	val hooks: List<HookStatus>,
 	val recent: List<RecentDevice>,
 	/** Listed devices plugged in right now. */
 	val attached: Int,
@@ -35,8 +37,14 @@ data class BridgeData(
 	/** Turned-on device types, in screen order. */
 	val types: List<DeviceKind> get() = DeviceKind.entries.filter { it in settings.types }
 
+	/** The hooks that are not doing their job, once the module is running: the screen names each one. */
+	val hookProblems: List<HookStatus> get() = if (hook == HookCheck.ACTIVE) hooks.filter { !it.healthy } else emptyList()
+
+	/** True when a hook a flashing device cannot do without is not working. */
+	val coreBroken: Boolean get() = hookProblems.any { it.id in HookIds.CORE }
+
 	/** True when a plugged-in listed device would be served: the helper and the hooks are running and a type and a browser are on. */
-	val ready: Boolean get() = helper == HelperCheck.READY && hook == HookCheck.ACTIVE && types.isNotEmpty() && settings.browsers.isNotEmpty()
+	val ready: Boolean get() = helper == HelperCheck.READY && hook == HookCheck.ACTIVE && !coreBroken && types.isNotEmpty() && settings.browsers.isNotEmpty()
 }
 
 data class BridgeState(
@@ -54,6 +62,7 @@ class BridgeViewModel(
 	private var events: List<BridgeEvent> = env.initial?.events.orEmpty()
 	private var helper = env.initial?.helper ?: HelperCheck.MISSING
 	private var hook = env.initial?.hook ?: HookCheck.OFF
+	private var hooks = env.initial?.hooks.orEmpty()
 	private var attached = env.initial?.attached ?: 0
 	private var onDevice: String? = null
 	private var readAt = env.initial?.at ?: 0L
@@ -78,7 +87,7 @@ class BridgeViewModel(
 	private fun build() = BridgeData(
 		settings,
 		KNOWN_BROWSERS.filter { it.packageName == BridgeSettings.DEFAULT_BROWSER || it.packageName in env.installedPackages() || it.packageName in settings.browsers },
-		helper, hook,
+		helper, hook, hooks,
 		recentDevices(events, BridgeConfig.of(settings)),
 		attached,
 		readAt / 1000
@@ -109,6 +118,7 @@ class BridgeViewModel(
 		}
 		val reading = BridgeCommands.parse(r.stdout)
 		helper = reading.helper
+		hooks = reading.hooks
 		attached = reading.attached
 		events = reading.events
 		onDevice = reading.config.trim()
@@ -122,7 +132,7 @@ class BridgeViewModel(
 		syncConfig()
 		readAt = env.clockMillis()
 		publish()
-		env.onSnapshot(BridgeSnapshot(events.takeLast(SNAPSHOT_EVENTS), helper, hook, attached, readAt))
+		env.onSnapshot(BridgeSnapshot(events.takeLast(SNAPSHOT_EVENTS), helper, hook, attached, readAt, hooks))
 	}
 
 	/** True when this app is a turned-on Xposed module with the system scope; null when Vector cannot be asked. */

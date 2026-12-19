@@ -20,6 +20,7 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
       - run: tools/check-brand.sh
       - run: ./gradlew --no-daemon assembleDebug testDebugUnitTest
+      - run: ./gradlew --no-daemon :app:checkReleaseHooks
   brand:
     runs-on: ubuntu-latest
     steps:

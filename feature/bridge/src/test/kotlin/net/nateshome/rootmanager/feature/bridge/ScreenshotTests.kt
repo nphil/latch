@@ -42,11 +42,12 @@ private val keyboard = recent(0x046d, 0xc31c, "USB Keyboard", null, 26 * 3600, f
 
 private fun data(
 	helper: HelperCheck = HelperCheck.READY, hook: HookCheck = HookCheck.ACTIVE, recent: List<RecentDevice> = listOf(mediatek, serialAdapter, unknown, keyboard),
-	settings: BridgeSettings = BridgeSettings(), attached: Int = 1, browsers: List<Browser> = listOf(Browser("com.android.chrome", "Chrome"))
+	settings: BridgeSettings = BridgeSettings(), attached: Int = 1, browsers: List<Browser> = listOf(Browser("com.android.chrome", "Chrome")),
+	hooks: List<HookStatus> = emptyList()
 ) = BridgeData(
 	settings,
 	browsers,
-	helper, hook, recent, attached, NOW
+	helper, hook, hooks, recent, attached, NOW
 )
 
 /** Hardware bridge screens in light and dark, written to `src/test/snapshots/bridge/`. */
@@ -70,6 +71,17 @@ abstract class BridgeScreenshots(private val device: String) {
 	private val ready = BridgeState(Loadable.Ready(data()))
 	private val needsSetup = BridgeState(Loadable.Ready(data(helper = HelperCheck.OUTDATED, hook = HookCheck.OFF, recent = emptyList(), attached = 0)))
 	private val restart = BridgeState(Loadable.Ready(data(hook = HookCheck.RESTART, recent = emptyList(), attached = 0)))
+	private val hooksProblem = BridgeState(
+		Loadable.Ready(
+			data(
+				hooks = listOf(
+					HookStatus(HookIds.PERMISSION, HookState.ON, 2), HookStatus(HookIds.SERIAL, HookState.MISSING, 0, "class UsbSerialReader"),
+					HookStatus(HookIds.GREEZE, HookState.FAILING, 3, "IllegalStateException: x")
+				),
+				recent = emptyList(), attached = 0
+			)
+		)
+	)
 	private val empty = BridgeState(Loadable.Ready(data(recent = emptyList(), attached = 0)))
 	private val partial = BridgeState(
 		Loadable.Ready(
@@ -87,6 +99,8 @@ abstract class BridgeScreenshots(private val device: String) {
 	@Test fun needsSetup_light() = shoot("needs-setup", false, needsSetup)
 	@Test fun needsSetup_dark() = shoot("needs-setup", true, needsSetup)
 	@Test fun restart_light() = shoot("restart", false, restart)
+	@Test fun hooksProblem_light() = shoot("hooks-problem", false, hooksProblem)
+	@Test fun hooksProblem_dark() = shoot("hooks-problem", true, hooksProblem)
 	@Test fun empty_light() = shoot("empty", false, empty)
 	@Test fun empty_dark() = shoot("empty", true, empty)
 	@Test fun partial_light() = shoot("partial", false, partial)

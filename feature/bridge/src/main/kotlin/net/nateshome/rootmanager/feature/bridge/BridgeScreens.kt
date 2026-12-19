@@ -55,6 +55,7 @@ private fun status(d: BridgeData): Status = when {
 		Status("Not ready yet", "The helper module needs " + if (d.helper == HelperCheck.MISSING) "installing" else "its update", false)
 	d.hook == HookCheck.OFF -> Status("Not ready yet", "The system hooks are off", false)
 	d.hook == HookCheck.RESTART -> Status("Almost ready", "Restart once to start the system hooks", false)
+	d.coreBroken -> Status("Not fully working", "A system hook Chrome needs is not working", false)
 	else -> Status(
 		"Ready: " + d.types.joinToString(", ") { it.inSentence },
 		if (d.attached > 0) (if (d.attached == 1) "1 device is plugged in now" else "${d.attached} devices are plugged in now") else "Plug a device in and the browser can use it",
@@ -140,6 +141,7 @@ fun BridgeScreen(
 						actionLabel = "Turn on", onAction = actions.onTurnOnHooks
 					)
 				}
+				for (h in d.hookProblems) Banner("${HookIds.label(h.id)}: ${h.problem}", kind = BannerKind.Caution)
 				SectionCard("Devices") {
 					for (k in DeviceKind.entries) ToggleRow(k.label, k in d.settings.types, { actions.onType(k, it) }, caption = k.hint)
 					for (c in d.settings.custom) {

@@ -41,5 +41,6 @@ data class BridgeSnapshot(
 	val helper: HelperCheck,
 	val hook: HookCheck,
 	val attached: Int,
-	val at: Long
+	val at: Long,
+	val hooks: List<HookStatus> = emptyList()
 )

@@ -7,6 +7,9 @@ import io.github.libxposed.api.XposedModule
 import io.github.libxposed.api.XposedModuleInterface
 import net.nateshome.rootmanager.feature.bridge.BridgeFiles
 import net.nateshome.rootmanager.feature.bridge.DeviceSignature
+import net.nateshome.rootmanager.feature.bridge.HookIds
+import net.nateshome.rootmanager.feature.bridge.HookState
+import net.nateshome.rootmanager.feature.bridge.HookStatus
 import net.nateshome.rootmanager.feature.bridge.IfaceClass
 import net.nateshome.rootmanager.feature.bridge.UsbId
 import java.io.File
@@ -27,35 +30,56 @@ import java.lang.reflect.Method
  * Android 16's (read from the device's own services.jar and miui-services.jar).
  */
 class BridgeModule : XposedModule() {
-	private val policy = HookPolicy(File(BridgeFiles.DIR))
+	private val dir = File(BridgeFiles.DIR)
+	private val policy = HookPolicy(dir)
+	private val report = HookReport(dir)
 	private val uidCache = HashMap<Int, Pair<Long, Boolean>>()
+
+	/** Set while one hook is being installed: the parts of it this firmware does not have. */
+	private val notFound = ArrayList<String>()
+
+	/** Set while one hook is being installed: its id, for the hookers it creates. */
+	private var installing = ""
 
 	override fun onSystemServerStarting(param: XposedModuleInterface.SystemServerStartingParam) {
 		val cl = param.classLoader
+		install(HookIds.PERMISSION) { hookPermission(cl) }
+		install(HookIds.SERIAL) { hookSerial(cl) }
+		install(HookIds.PICKER) { hookPicker(cl) }
+		install(HookIds.FREEZER) { hookAndroidFreezer(cl) }
+		install(HookIds.GREEZE) { hookGreeze(cl) }
+		install(HookIds.KILL) { hookKill(cl) }
+		// After the report, so "alive" always comes with a `hooks` file that says what loaded.
 		policy.markAlive()
-		attempt("permission") { hookPermission(cl) }
-		attempt("serial") { hookSerial(cl) }
-		attempt("picker") { hookPicker(cl) }
-		attempt("freezer") { hookAndroidFreezer(cl) }
-		attempt("greeze") { hookGreeze(cl) }
-		attempt("kill") { hookKill(cl) }
 	}
 
-	private fun attempt(what: String, block: () -> Int) {
-		try {
-			log(Log.INFO, TAG, "$what: hooked ${block()} method(s)")
+	/** Installs one hook and tells the app how it went. A failure here is logged and reported, never thrown. */
+	private fun install(id: String, block: () -> Int) {
+		notFound.clear()
+		installing = id
+		val status = try {
+			val n = block()
+			if (n > 0) {
+				HookStatus(id, HookState.ON, n, notFound.joinToString(", ").let { if (it.isEmpty()) "" else "not found: $it" })
+			} else {
+				HookStatus(id, HookState.MISSING, 0, notFound.joinToString(", ").ifEmpty { "nothing to hook" })
+			}
 		} catch (t: Throwable) {
-			log(Log.WARN, TAG, "$what: skipped", t)
+			HookStatus(id, HookState.ERROR, 0, HookReport.describe(t))
 		}
+		report.installed(status)
+		log(if (status.healthy) Log.INFO else Log.WARN, TAG, "$id: ${status.state.word} ${status.count} ${status.detail}")
 	}
 
-	private fun load(cl: ClassLoader, name: String): Class<*>? = runCatching { Class.forName(name, false, cl) }.getOrNull()
+	/** A class this hook needs; when it is not in this firmware the hook is reported as missing. */
+	private fun load(cl: ClassLoader, name: String): Class<*>? =
+		runCatching { Class.forName(name, false, cl) }.getOrNull().also { if (it == null) notFound += "class ${name.substringAfterLast('.')}" }
 
 	private fun methods(cls: Class<*>, name: String, accept: (Method) -> Boolean = { true }): List<Method> =
-		cls.declaredMethods.filter { it.name == name && accept(it) }
+		cls.declaredMethods.filter { it.name == name && accept(it) }.also { if (it.isEmpty()) notFound += "method $name" }
 
-	private fun hookAll(list: List<Method>, body: XposedInterface.Hooker): Int {
-		for (m in list) hook(m).setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE).intercept(body)
+	private fun hookAll(list: List<Method>, body: (XposedInterface.Chain) -> Any?): Int {
+		for (m in list) hook(m).setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE).intercept(ChainHooker(installing, m.name, report, body))
 		return list.size
 	}
 
@@ -93,7 +117,8 @@ class BridgeModule : XposedModule() {
 
 	private fun hookSerial(cl: ClassLoader): Int {
 		val cls = load(cl, "com.android.server.usb.UsbSerialReader") ?: return 0
-		val device: Field = cls.getDeclaredField("mDevice").apply { isAccessible = true }
+		val device: Field = runCatching { cls.getDeclaredField("mDevice").apply { isAccessible = true } }.getOrNull()
+			?: return 0.also { notFound += "field mDevice" }
 		return hookAll(methods(cls, "getSerial") { it.parameterTypes.size == 1 }) { chain ->
 			val reported = chain.proceed() as? String
 			val sig = signature(device.get(chain.thisObject) as? UsbDevice)
@@ -183,6 +208,7 @@ class BridgeModule : XposedModule() {
 		val other = exit.getField("REASON_OTHER").getInt(null)
 		val trimmed = listOf("SUBREASON_TOO_MANY_CACHED", "SUBREASON_TOO_MANY_EMPTY", "SUBREASON_TRIM_EMPTY", "SUBREASON_LARGE_CACHED", "SUBREASON_CACHED_IDLE_FORCED_APP_STANDBY")
 			.mapNotNull { name -> runCatching { exit.getField(name).getInt(null) }.getOrNull() }.toSet()
+		if (trimmed.isEmpty()) return 0.also { notFound += "exit reasons" }
 		return hookAll(methods(cls, "killLocked") { m -> m.parameterTypes.count { it == Int::class.javaPrimitiveType } >= 2 }) { chain ->
 			val ints = chain.executable.parameterTypes.indices.filter { chain.executable.parameterTypes[it] == Int::class.javaPrimitiveType }
 			val reason = chain.getArg(ints[0]) as Int

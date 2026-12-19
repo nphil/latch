@@ -21,13 +21,14 @@ object BridgeCommands {
 	val read: String = listOf(
 		"echo @@helper", "grep -s '^versionCode=' $HELPER/module.prop", "[ -e $HELPER/disable ] && echo disabled",
 		"echo @@alive", "cat ${Quote.path(BridgeFiles.ALIVE)} 2>/dev/null; echo",
+		"echo @@hooks", "cat ${Quote.path(BridgeFiles.HOOKS)} 2>/dev/null",
 		"echo @@config", "cat ${Quote.path(BridgeFiles.CONFIG)} 2>/dev/null",
 		"echo @@active", "cat ${Quote.path(BridgeFiles.ACTIVE)} 2>/dev/null",
 		"echo @@events", "tail -n 200 ${Quote.path(BridgeFiles.EVENTS)} 2>/dev/null"
 	).joinToString("; ") + "; true"
 
 	/** What one [read] printed. */
-	data class Reading(val helper: HelperCheck, val alive: Int?, val config: String, val attached: Int, val events: List<BridgeEvent>)
+	data class Reading(val helper: HelperCheck, val alive: Int?, val hooks: List<HookStatus>, val config: String, val attached: Int, val events: List<BridgeEvent>)
 
 	fun parse(lines: List<String>): Reading {
 		val sections = HashMap<String, MutableList<String>>()
@@ -45,6 +46,7 @@ object BridgeCommands {
 		return Reading(
 			helper,
 			sections["alive"].orEmpty().firstOrNull { it.isNotBlank() }?.trim()?.toIntOrNull(),
+			HookStatus.parseAll(sections["hooks"].orEmpty().joinToString("\n")),
 			sections["config"].orEmpty().joinToString("\n"),
 			sections["active"].orEmpty().count { it.isNotBlank() },
 			BridgeEvent.parseAll(sections["events"].orEmpty().joinToString("\n"))

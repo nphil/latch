@@ -14,7 +14,8 @@ The Kotlin catalog (`BridgeModel.kt`, `DeviceKind`) is the single source of trut
 ## Files in `/data/system/hwbridge/` (owner system, SELinux-restored)
 - `config`: written by the app. `browsers=pkg,pkg` and one `<kind>=<vid>:<pid>,<vid>:*,class:cc/ss/pp` line per kind.
 - `active`: written by `bridge.sh`, ids of listed devices plugged in now.
-- `alive`: written by the hook on start, holds `HOOK_REVISION`; the screen shows the hooks as live only when it matches.
+- `alive`: written by the hook on start (after `hooks`), holds `HOOK_REVISION` (now 2); the screen shows the hooks as live only when it matches.
+- `hooks`: one line per hook, `id|state|count|detail`; ids `permission serial picker freezer greeze kill`; states `on`, `missing` (class or method not in this firmware), `error` (install threw), `failing` (threw while running, stock Android answered), `disabled` (5 failures in a row, the hook now only passes through). Rewritten at start and, at most every 5 s, when a hook starts or stops failing.
 - `events`: shared log, `time|event|vid:pid|classes|product|kind|actions`. The screen reads the tail.
 Helper state (saved settings for keep-alive) is in `/data/adb/rootmanager/bridge/`.
 
@@ -27,10 +28,17 @@ Helper state (saved settings for keep-alive) is in `/data/adb/rootmanager/bridge
 6. Picker: `UsbProfileGroupSettingsManager.resolveActivity` returns no activity for listed devices.
 
 ## Status check on the screen
-Helper: ready when `versionCode >= 6`. Hooks: live when the module is on, `system` is in its scope and `alive == HOOK_REVISION`; otherwise "Turn on" (module and scope, one tap) or "restart needed".
+Helper: ready when `versionCode >= 6`. Hooks: live when the module is on, `system` is in its scope and `alive == HOOK_REVISION`; otherwise "Turn on" (module and scope, one tap) or "restart needed". Once live, every hook that is not `on` gets a caution line ("Serial number: not supported on this firmware"); if `permission` or `serial` is not on, the status says "Not fully working" instead of Ready.
+
+## How the hooks stay safe
+- All hooks run through one named class, `hook/ChainHooker`, in protective mode. If our code throws, it is reported (`hooks` file) and rethrown so Vector runs the stock method; what the stock method itself throws (for example a permission error) is passed on untouched and is not counted. Five failures in a row switch that hook to pass-through.
+- Never use a Kotlin lambda as a `Hooker` (R8 turns it into a synthetic class). Release 0.1.8 did, R8 removed its `intercept` method, and Vector skipped every hook with `AbstractMethodError`. Fixes: the single named class, keep rules in `app/proguard-rules.pro`, and `tools/check-hooks.py` (task `:app:checkReleaseHooks`, run by `assembleRelease` and CI) which reads the minified dex with `dexdump` and fails when a module or Hooker class lost its entry points or was renamed. Run the same script on an APK to audit a shipped build: `python3 tools/check-hooks.py app.apk app/src/main/resources/META-INF/xposed/java_init.list`.
+
+## Targets checked on the Xiaomi Pad 8 Pro (Android 16, HyperOS 3, read from its own `services.jar`, `miui-services.jar`, `framework.jar`)
+`UsbUserPermissionManager.hasPermission/checkPermission(UsbDevice,String,int,int)`, `UsbSerialReader.getSerial(String)` and field `mDevice`, `UsbProfileGroupSettingsManager.resolveActivity(Intent,UsbDevice,boolean)`, `CachedAppOptimizer.freezeAppAsyncLSP`/`freezeAppAsyncInternalLSP`/`freezeAppAsyncAtEarliestLSP`/`freezeAppAsyncImmediateLSP`/`forceFreezeAppAsyncLSP(ProcessRecord,..)`, `GreezeManagerService.freezeUids(int[],..)`/`freezeUid(int,..)`/`freezeAction(int,..)`, `ProcessRecord.killLocked(..int,int..)` and public field `info`, `ApplicationExitInfo.REASON_OTHER` and the five `SUBREASON_*` trim constants: all present. Another firmware may lack some; the screen then says so.
 
 ## Not verified
-Nothing has run on hardware. Hook entry points are matched from the tablet's firmware, each hook installs on its own and a miss only shows in `logcat -s Vector` and as a missing action pill. Kill suppression and Greeze hooks are the least certain.
+Nothing has run on hardware. Hook entry points are matched from the tablet's firmware (see above), each hook installs on its own and a miss shows on the screen and in the `hooks` file. Whether the hooks act correctly on a live system is only known after a restart with the fixed build; kill suppression and Greeze are the least certain.
 
 ## Tests
 `./gradlew :feature:bridge:testDebugUnitTest :feature:ask:testDebugUnitTest` (fake sysfs for the script). Snapshots: `:feature:bridge:recordRoborazziDebug`.

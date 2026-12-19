@@ -17,10 +17,11 @@ class BridgeViewModelTest {
 	private val own = "net.nateshome.rootmanager"
 	private val now = 1_700_000_300_000L
 
-	private fun reading(helperCode: Int?, alive: Int?, config: String, active: String, events: String): String = buildString {
+	private fun reading(helperCode: Int?, alive: Int?, config: String, active: String, events: String, hooks: String = ""): String = buildString {
 		append("@@helper\n")
 		if (helperCode != null) append("versionCode=$helperCode\n")
 		append("@@alive\n").append(alive?.toString().orEmpty()).append("\n")
+		append("@@hooks\n").append(hooks)
 		append("@@config\n").append(config)
 		append("@@active\n").append(active)
 		append("@@events\n").append(events)
@@ -60,6 +61,35 @@ class BridgeViewModelTest {
 		assertEquals(listOf("com.android.chrome", "com.chrome.beta"), d.browsers.map { it.packageName })
 		assertEquals(1, r.snaps.size)
 		assertFalse("config already matches: nothing is written", r.shell.commands.any { it.startsWith("mkdir") })
+	}
+
+	@Test fun aMissingCoreHookMeansNotReadyAndNamesTheProblem() = runBlocking {
+		val cfg = BridgeConfig.of(BridgeSettings()).render()
+		val hooks = "permission|on|2|\nserial|missing|0|class UsbSerialReader\npicker|on|1|\nkill|failing|1|IllegalStateException: x\n"
+		val (vm, _) = rig(reading(BridgeFiles.HELPER_VERSION_CODE, BridgeFiles.HOOK_REVISION, cfg, "", "", hooks), enabled = true, scope = true)
+		vm.settle()
+		val d = vm.data()
+		assertEquals(HookCheck.ACTIVE, d.hook)
+		assertTrue(d.coreBroken)
+		assertFalse(d.ready)
+		assertEquals(listOf("serial", "kill"), d.hookProblems.map { it.id })
+	}
+
+	@Test fun aBrokenOptionalHookIsShownButTheBridgeIsStillReady() = runBlocking {
+		val cfg = BridgeConfig.of(BridgeSettings()).render()
+		val hooks = "permission|on|2|\nserial|on|1|\ngreeze|missing|0|class GreezeManagerService\n"
+		val (vm, _) = rig(reading(BridgeFiles.HELPER_VERSION_CODE, BridgeFiles.HOOK_REVISION, cfg, "", "", hooks), enabled = true, scope = true)
+		vm.settle()
+		assertTrue(vm.data().ready)
+		assertEquals(listOf("greeze"), vm.data().hookProblems.map { it.id })
+	}
+
+	@Test fun anOldHookFileIsIgnoredUntilTheRestart() = runBlocking {
+		val cfg = BridgeConfig.of(BridgeSettings()).render()
+		val (vm, _) = rig(reading(BridgeFiles.HELPER_VERSION_CODE, BridgeFiles.HOOK_REVISION - 1, cfg, "", "", "permission|missing|0|\n"), enabled = true, scope = true)
+		vm.settle()
+		assertEquals(HookCheck.RESTART, vm.data().hook)
+		assertTrue(vm.data().hookProblems.isEmpty())
 	}
 
 	@Test fun notReadyUntilTheHooksRunAndTheHelperIsCurrent() = runBlocking {
